@@ -52,6 +52,7 @@
     "docker:scan": "node scripts/src/docker-packaging.ts scan",
     "docker:verify": "node scripts/src/docker-packaging.ts verify",
     "test:visual": "node --experimental-strip-types --test tests/visual/visual-regression.test.ts",
+    "test:load": "npx ts-node tests/load/indexer-load.test.ts",
     "test:contracts": "cargo test --manifest-path contracts/Cargo.toml",
     "check:api": "npm run check:api --workspace=sdk",
     "verify:fast": "node scripts/verify.cjs fast",
