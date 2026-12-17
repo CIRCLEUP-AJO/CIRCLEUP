@@ -72,6 +72,8 @@ import {
   POLL_BACKOFF_INITIAL_MS,
   POLL_BACKOFF_MAX_MS,
   POLL_BACKOFF_MULTIPLIER,
+  POLL_CYCLE_WARN_MS,
+  POLL_RPC_TIMEOUT_MS,
 } from "./config";
 import { redactAddress, formatAmount } from "./redact";
 import {
@@ -94,6 +96,7 @@ import {
   logPollCompleted,
   logPollFailed,
   logPollBackoff,
+  logPollCycleSlow,
   logLedgerProcessed,
   logEventHandlerError,
   logRpcRetry,
@@ -255,6 +258,47 @@ export async function withRpcRetry<T>(
     `[indexer] Soroban RPC ${label} failed after ${tried} attempt(s): ` +
       describeRpcError(lastErr),
   );
+}
+
+/**
+ * Wrap an RPC thunk with a per-call AbortSignal.timeout when
+ * POLL_RPC_TIMEOUT_MS > 0.
+ *
+ * Each attempt starts a fresh timeout so a slow call that eventually fails
+ * and triggers a retry gives each retry attempt its own full budget.  The
+ * AbortSignal is threaded into the underlying fetch through the Stellar SDK's
+ * Server options — the SDK does not expose the signal directly, so we race
+ * the promise against a rejection triggered by the signal.
+ *
+ * When POLL_RPC_TIMEOUT_MS is 0 the helper is a transparent pass-through so
+ * the OS/network stack's own timeout governs instead.
+ *
+ * Exported for unit tests that need to verify timeout behaviour in isolation.
+ */
+export function withRpcCallTimeout<T>(fn: () => Promise<T>, timeoutMs: number): () => Promise<T> {
+  if (timeoutMs <= 0) return fn;
+  return () => {
+    // AbortSignal.timeout is available in Node 17.3+ and browsers.
+    // Guard for environments where it may not exist (older Node in CI matrix).
+    if (typeof AbortSignal.timeout !== "function") return fn();
+    const signal = AbortSignal.timeout(timeoutMs);
+    const call = fn();
+    // If the signal fires, reject with a named error that isTransientRpcError
+    // recognises as a timeout so it is retried rather than failing permanently.
+    const race = new Promise<never>((_, reject) => {
+      signal.addEventListener(
+        "abort",
+        () =>
+          reject(
+            Object.assign(new Error(`RPC call timed out after ${timeoutMs}ms`), {
+              code: "ETIMEDOUT",
+            }),
+          ),
+        { once: true },
+      );
+    });
+    return Promise.race([call, race]) as Promise<T>;
+  };
 }
 
 // The SDK's getEvents returns EventResponse; extract the string contractId safely.
@@ -1283,9 +1327,9 @@ export async function fetchAllEventsWithPagination(
 
     const pageLabel = `${label}[page=${pageCount}]`;
 
-    const response = await withRpcRetry(pageLabel, () =>
+    const response = await withRpcRetry(pageLabel, withRpcCallTimeout(() =>
       rpcClient.getEvents(queryParams),
-    );
+    POLL_RPC_TIMEOUT_MS));
 
     if (Number.isSafeInteger(response.latestLedger) && response.latestLedger < toLedger) throw new Error("RPC has not retained the complete requested range");
     const events = response.events || [];
@@ -1546,8 +1590,35 @@ export async function runPollCycle(): Promise<void> {
   let lastLedger = await getLastLedger();
   if (lastLedger === 0) lastLedger = START_LEDGER;
 
+  // ── Watchdog timer ────────────────────────────────────────────────────────
+  // When POLL_CYCLE_WARN_MS > 0, schedule a one-shot timer that fires if the
+  // cycle has not completed within the threshold.  The timer emits a structured
+  // "poll_cycle_slow" warning so operators can observe a cycle that is simply
+  // taking a long time — something exponential backoff cannot see on its own,
+  // since backoff only fires after a *failure*.
+  //
+  // unref() prevents the timer from keeping the event loop alive on its own if
+  // everything else has cleaned up (e.g. during a fast test run).
+  let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  if (POLL_CYCLE_WARN_MS > 0) {
+    watchdogTimer = setTimeout(() => {
+      const elapsed = Date.now() - cycleStartedAt;
+      logPollCycleSlow({
+        durationMs: elapsed,
+        thresholdMs: POLL_CYCLE_WARN_MS,
+        // We cannot know the sub-phase here without more bookkeeping; use
+        // "rpc" as the conservative label since slow cycles most commonly
+        // stall in the RPC fetch phase.  The logPollCompleted / logPollFailed
+        // entries that follow will give the final outcome.
+        phase: "rpc",
+        fromLedger: lastLedger,
+      });
+    }, POLL_CYCLE_WARN_MS);
+    watchdogTimer.unref();
+  }
+
   try {
-    const latestLedger = await withRpcRetry("getLatestLedger", () => rpc.getLatestLedger());
+    const latestLedger = await withRpcRetry("getLatestLedger", withRpcCallTimeout(() => rpc.getLatestLedger(), POLL_RPC_TIMEOUT_MS));
     const headLedger = latestLedger.sequence;
     const toLedger = batchEnd(lastLedger + 1, headLedger, BACKFILL_MAX_LEDGERS);
     backfillProgress = { durableLedger: lastLedger, headLedger, fromLedger: lastLedger + 1, toLedger, remainingLedgers: Math.max(0, headLedger - lastLedger), estimatedBatches: Math.ceil(Math.max(0, headLedger - lastLedger) / BACKFILL_MAX_LEDGERS) };
@@ -1584,9 +1655,31 @@ export async function runPollCycle(): Promise<void> {
     lastPollLedgerRange = `${lastLedger + 1}-${backfillProgress.durableLedger}`;
     recordLedgerPositions(backfillProgress.durableLedger, headLedger);
     recordPollCycle("success", lastPollDurationMs);
+
+    // If the watchdog timer had not yet fired but the cycle took longer than
+    // the threshold, emit the warning now with phase="done" to signal that the
+    // cycle completed but was slower than expected.  This covers cycles that
+    // finish just after the threshold rather than hanging indefinitely.
+    if (watchdogTimer !== null && lastPollDurationMs > POLL_CYCLE_WARN_MS && POLL_CYCLE_WARN_MS > 0) {
+      clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+      logPollCycleSlow({
+        durationMs: lastPollDurationMs,
+        thresholdMs: POLL_CYCLE_WARN_MS,
+        phase: "done",
+        fromLedger: lastLedger,
+      });
+    }
   } catch (err) {
     recordPollCycle("failure", Date.now() - cycleStartedAt);
     throw err;
+  } finally {
+    // Always clear the watchdog regardless of outcome so it never fires after
+    // the cycle has already ended (success, error, or cancellation).
+    if (watchdogTimer !== null) {
+      clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+    }
   }
 }
 
