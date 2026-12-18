@@ -500,6 +500,7 @@ one(s) relevant to your change before opening a PR.
 
 | Document | When to read it |
 |---|---|
+| [docs/API_ROUTE_CHECKLIST.md](./docs/API_ROUTE_CHECKLIST.md) | When adding any new route to `indexer/src/api.ts`; covers input bounds, query plan, response size, error shape, rate-limit bucket, cache policy, logging, and deprecation signalling |
 | [docs/DEPRECATION_POLICY.md](./docs/DEPRECATION_POLICY.md) | Before removing or renaming any REST field, SDK export, contract event topic/field, or error message |
 | [docs/DATA_DICTIONARY.md](./docs/DATA_DICTIONARY.md) | When adding or changing indexer schema columns, migrations, or API response fields; or to understand units, nullability, and rebuildability for any table |
 | [docs/DEPLOYMENT_LIFECYCLE.md](./docs/DEPLOYMENT_LIFECYCLE.md) | Before redeploying contracts to any network; defines how to archive superseded manifests and update profiles |
