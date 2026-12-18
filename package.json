@@ -18,6 +18,8 @@
     "check:workspaces": "node scripts/check-workspaces.cjs",
     "ci:install": "npm ci",
     "ci:verify": "npm run check:lockfile && npm run check:workspaces",
+    "ci:cache:key": "node scripts/ci-cache-key.cjs",
+    "ci:summary": "node scripts/ci-summary.cjs",
     "install:all": "npm install",
     "build:sdk": "npm run build --workspace=sdk",
     "build:app": "npm run build --workspace=app",

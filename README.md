@@ -26,6 +26,7 @@ CircleUp brings Rotating Savings & Credit Associations (ROSCAs) — known as **A
 - [API Reference](#api-reference)
 - [Demo Flow](#demo-flow)
 - [Tech Stack](#tech-stack)
+- [Test Data and Fixtures](#test-data-and-fixtures)
 - [Contributing](#contributing)
 
 ---
@@ -840,6 +841,20 @@ Step 4: Explorer
 
 ---
 
+## Test Data and Fixtures
+
+Fixtures for contract XDR, incident scenarios, event replay, and UI behaviour are shared across packages, so ownership and update rules are documented in one place: [`docs/FIXTURE_OWNERSHIP.md`](./docs/FIXTURE_OWNERSHIP.md).
+
+Key points for contributors:
+
+- **Canonical fixtures only.** Each fixture family has a single canonical location and source schema/generator listed in the guide. Do not fork a fixture into a package-local copy; update the canonical one and regenerate.
+- **Deterministic by default.** Fixtures must be reproducible — fixed seeds, fixed ledger sequences, and stable ordering — so tests do not flake or produce noisy diffs.
+- **Synthetic data only.** Use synthetic Stellar addresses and synthetic amounts. Never commit secrets, private keys, seed phrases, API tokens, or unredacted production identifiers (real wallet addresses, emails, or user IDs). Redact or replace production-derived data before it enters a fixture.
+- **Updating fixtures.** When a schema or event shape changes, regenerate the fixture from its generator (or update it intentionally) and note the change in the PR. Reviewers should confirm the diff is explainable by the schema change and that no real identifiers were introduced.
+- **Compatibility tests.** The guide lists the tests that validate fixture compatibility; run them when touching a fixture or its source schema.
+
+---
+
 ## Contributing
 
 1. Fork the repo
@@ -848,7 +863,8 @@ Step 4: Explorer
 4. For contract changes: `cargo test` in `contracts/`
 5. For TS changes: `npx tsc --noEmit` in the relevant package
 6. To estimate fees for a new contract entry-point: `stellar contract invoke --cost` (see [Gas and Storage Estimation](#gas-and-storage-estimation))
-7. Submit a pull request
+7. If you add or change a fixture, follow [`docs/FIXTURE_OWNERSHIP.md`](./docs/FIXTURE_OWNERSHIP.md) — synthetic addresses only, no secrets or production identifiers
+8. Submit a pull request
 
 ---
 

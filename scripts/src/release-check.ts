@@ -594,6 +594,216 @@ export function checkSdkCompatibilityPolicy(): CheckResult {
   return pass('sdk-policy', 'SDK compatibility and semantic versioning policy is documented and linked');
 }
 
+// ── Release-note validation (Issue #1094) ─────────────────────────────────────
+
+/**
+ * Categories of change that require a CHANGELOG entry.  These are the agreed
+ * release-relevant categories; anything else (tests, docs, CI, tooling) is
+ * optional and never blocks a pull request.
+ */
+export const RELEASE_NOTE_CATEGORIES = [
+  'contract-behavior',
+  'api-change',
+  'env-var',
+  'migration',
+  'user-visible-flow',
+] as const;
+
+export type ReleaseNoteCategory = (typeof RELEASE_NOTE_CATEGORIES)[number];
+
+/**
+ * Explicit PR marker convention.  Pull requests declare their release-note
+ * intent with a line in the PR body, e.g.
+ *
+ *   Release-Note: required
+ *   Release-Note: not-applicable — test-only change
+ *
+ * Accepted values: `required`, `not-applicable` (or `n/a`), `optional`.
+ */
+export type ReleaseNoteMarker = 'required' | 'not-applicable' | 'optional' | 'missing';
+
+export interface ReleaseNoteInput {
+  /** Paths changed by the pull request, relative to the repository root. */
+  changedFiles: string[];
+  /** Labels applied to the pull request (e.g. `release-note:required`). */
+  labels?: string[];
+  /** Raw pull request body, scanned for a `Release-Note:` marker. */
+  prBody?: string;
+  /** Contents of the [Unreleased] changelog section, if available. */
+  changelogEntry?: string;
+}
+
+export interface ReleaseNoteValidation {
+  pass: boolean;
+  marker: ReleaseNoteMarker;
+  /** Categories inferred from the changed files. */
+  detectedCategories: ReleaseNoteCategory[];
+  /** True when only test/doc/CI files changed. */
+  testOnly: boolean;
+  message: string;
+  detail?: string;
+}
+
+/** File-path signals mapped to the agreed release-relevant categories. */
+const CATEGORY_PATH_PATTERNS: Record<ReleaseNoteCategory, RegExp[]> = {
+  'contract-behavior': [
+    /^contracts\/.*\.(rs|toml)$/i,
+    /^contracts\/.*\.wasm$/i,
+  ],
+  'api-change': [
+    /openapi\.(ya?ml|json)$/i,
+    /swagger\.(ya?ml|json)$/i,
+    /^indexer\/src\/api\//i,
+    /^sdk\/src\//i,
+  ],
+  'env-var': [
+    /\.env\.example$/i,
+    /^indexer\/src\/config\//i,
+    /^app\/src\/config\//i,
+    /^sdk\/src\/config\//i,
+  ],
+  'migration': [
+    /^indexer\/src\/db\/migrate\.ts$/i,
+    /^indexer\/src\/db\/schema\.sql$/i,
+    /^indexer\/src\/db\/migrations\//i,
+  ],
+  'user-visible-flow': [
+    /^app\/src\/(pages|components|routes)\//i,
+    /^app\/src\/App\.(tsx?|jsx?)$/i,
+  ],
+};
+
+/** Paths that never require a release note on their own. */
+const NON_RELEASE_PATH_PATTERNS = [
+  /(^|\/)(__tests__|tests?|spec)\//i,
+  /\.(test|spec)\.[cm]?[jt]sx?$/i,
+  /^\.github\//i,
+  /^docs\//i,
+  /^scripts\/src\/.*\.test\.ts$/i,
+  /(^|\/)README\.md$/i,
+  /(^|\/)CHANGELOG\.md$/i,
+];
+
+/** Labels that explicitly declare release-note intent. */
+const LABEL_REQUIRED = /^release[-_ ]?note\s*[:/]?\s*required$/i;
+const LABEL_NOT_APPLICABLE = /^release[-_ ]?note\s*[:/]?\s*(not[-_ ]?applicable|n\/?a)$/i;
+const LABEL_OPTIONAL = /^release[-_ ]?note\s*[:/]?\s*optional$/i;
+
+/**
+ * Parse the `Release-Note:` marker from a pull request body.
+ * Returns `missing` when no marker line is present.
+ */
+export function parseReleaseNoteMarker(prBody?: string): ReleaseNoteMarker {
+  if (!prBody) return 'missing';
+  const match = prBody.match(/^\s*release[-_ ]?note\s*:\s*(.+)$/im);
+  if (!match) return 'missing';
+  const value = match[1].trim().toLowerCase();
+  if (/^(required|yes|true)$/.test(value)) return 'required';
+  if (/^(not[-_ ]?applicable|n\/?a|none|no|false)\b/.test(value)) return 'not-applicable';
+  if (/^optional\b/.test(value)) return 'optional';
+  return 'missing';
+}
+
+/** Infer the release-relevant categories touched by a set of changed files. */
+export function detectReleaseCategories(changedFiles: string[]): ReleaseNoteCategory[] {
+  const detected = new Set<ReleaseNoteCategory>();
+  for (const raw of changedFiles) {
+    const file = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    for (const category of RELEASE_NOTE_CATEGORIES) {
+      if (CATEGORY_PATH_PATTERNS[category].some(p => p.test(file))) {
+        detected.add(category);
+      }
+    }
+  }
+  return RELEASE_NOTE_CATEGORIES.filter(c => detected.has(c));
+}
+
+/** True when every changed file is a test, doc, CI, or tooling file. */
+export function isTestOnlyChange(changedFiles: string[]): boolean {
+  if (changedFiles.length === 0) return false;
+  return changedFiles.every(raw => {
+    const file = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    return NON_RELEASE_PATH_PATTERNS.some(p => p.test(file));
+  });
+}
+
+/**
+ * Validate that release-relevant changes carry a changelog entry.
+ *
+ * Rules:
+ *   • Test/doc/CI-only changes are never blocked.
+ *   • An explicit `Release-Note: not-applicable` marker (or label) unblocks
+ *     the change even when release-relevant files are touched.
+ *   • When release-relevant categories are detected, a non-empty changelog
+ *     entry (or `Release-Note: required` plus an entry) is required.
+ *   • Exact prose is never enforced — any non-empty entry satisfies the check.
+ */
+export function validateReleaseNotes(input: ReleaseNoteInput): ReleaseNoteValidation {
+  const changedFiles = input.changedFiles ?? [];
+  const labels = input.labels ?? [];
+  const detectedCategories = detectReleaseCategories(changedFiles);
+  const testOnly = isTestOnlyChange(changedFiles);
+
+  let marker = parseReleaseNoteMarker(input.prBody);
+  if (labels.some(l => LABEL_NOT_APPLICABLE.test(l))) marker = 'not-applicable';
+  else if (labels.some(l => LABEL_REQUIRED.test(l)) && marker === 'missing') marker = 'required';
+  else if (labels.some(l => LABEL_OPTIONAL.test(l)) && marker === 'missing') marker = 'optional';
+
+  const entry = (input.changelogEntry ?? '').trim();
+  const hasEntry = entry.length > 0;
+
+  if (testOnly) {
+    return {
+      pass: true,
+      marker,
+      detectedCategories,
+      testOnly,
+      message: 'Test-only change — release note not required',
+    };
+  }
+
+  if (marker === 'not-applicable') {
+    return {
+      pass: true,
+      marker,
+      detectedCategories,
+      testOnly,
+      message: 'Release note explicitly marked not-applicable',
+    };
+  }
+
+  if (detectedCategories.length === 0) {
+    return {
+      pass: true,
+      marker,
+      detectedCategories,
+      testOnly,
+      message: 'No release-relevant categories detected — release note optional',
+    };
+  }
+
+  if (hasEntry) {
+    return {
+      pass: true,
+      marker,
+      detectedCategories,
+      testOnly,
+      message: `Release note present for: ${detectedCategories.join(', ')}`,
+    };
+  }
+
+  return {
+    pass: false,
+    marker,
+    detectedCategories,
+    testOnly,
+    message: `Missing release note for: ${detectedCategories.join(', ')}`,
+    detail:
+      'Add an entry to the [Unreleased] section of CHANGELOG.md describing the user-visible effect.\n' +
+      'If this change is genuinely not user-visible, add "Release-Note: not-applicable — <reason>" to the PR body.',
+  };
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 function runChecks(): void {

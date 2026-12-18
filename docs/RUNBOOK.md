@@ -1913,6 +1913,47 @@ Any future change to a guard listed in either test file requires updating the co
   ```
   Suppressions must state a reason. Blanket file-level suppression is not supported.
 
+**Running the documentation link checker**
+
+Run the checker locally before opening a PR that touches documentation:
+
+```bash
+npm run check:docs
+# Exits 0 when every repository-local Markdown link resolves.
+# Exits non-zero and prints, for each failure, the source file, line number,
+# and the link text/target that could not be resolved.
+```
+
+The checker is narrow by design. It validates only repository-relative Markdown
+links and fragments; everything else is ignored:
+
+| Link form | Behaviour |
+|---|---|
+| `[text](./RUNBOOK.md)` or `[text](../README.md)` | Resolved relative to the source file. The target must exist (file or directory). |
+| `[text](./INDEXER_RETENTION.md#backup)` | The path must exist and the fragment must match a heading in the target file. |
+| `[text](#system-overview)` | Resolved against headings in the same file. |
+| `[text](./docs/my%20file.md)` | Percent-encoded paths are decoded before resolution. |
+| `[text](https://example.com)` / `mailto:` / other schemes | Ignored. External URLs are never fetched in CI. |
+| Links inside fenced code blocks or inline code spans | Ignored. Code examples are not treated as file paths. |
+| Links to generated or intentionally unavailable targets | Ignored when preceded by a `docs-check-ignore` comment with a reason. |
+
+Fragment matching is case-insensitive and tolerant of punctuation and spacing
+differences (GitHub-style slugging), so heading capitalization changes do not
+break valid anchors. A fragment that matches no heading in the target file is
+reported as a broken link.
+
+Exceptions are declared on the line immediately above the link:
+
+```markdown
+<!-- docs-check-ignore: generated at deploy time -->
+[deployment manifest](./generated/deployed-manifest.json)
+```
+
+The reason after the colon is required; a bare `docs-check-ignore` comment is
+itself reported as an error. File-level or directory-level suppression is not
+supported — each exception must be attached to the specific link it covers.
+=======
+
 **Branching and commits**
 - Follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(scope): description`, `fix(scope): description`, etc.
 - One feature or fix per PR. Keep PRs focused to make review tractable.
