@@ -107,7 +107,7 @@ import { requestTracing } from "./requestTracing";
 import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
-import { query, queryOne, queryExact, withTransaction } from "./db/pool";
+import { query, queryOne, queryExact, withTransaction, PoolSaturationError } from "./db/pool";
 import { rpc, USDC, getIndexerMetrics, isIndexerRunning } from "./indexer";
 import { STELLAR_RPC_URL } from "./config";
 import {
@@ -341,6 +341,22 @@ function sendError(res: Response, status: number, message: string, details?: unk
       details: details ?? null,
     },
   });
+}
+
+/**
+ * Handle a thrown error from a database operation or API handler, converting
+ * it to an appropriate HTTP response. PoolSaturationError returns 503 (Service
+ * Unavailable) to signal backpressure; other errors return 500.
+ */
+function handleRequestError(res: Response, err: unknown, defaultMessage: string): void {
+  if (err instanceof PoolSaturationError) {
+    sendError(res, 503, "Service unavailable: database connection pool is saturated", {
+      poolMax: err.poolMax,
+      timeoutMs: err.timeoutMs,
+    });
+    return;
+  }
+  sendError(res, 500, defaultMessage, getErrorMessage(err));
 }
 
 // ── Deprecation signalling (issue #149) ─────────────────────────────────────
