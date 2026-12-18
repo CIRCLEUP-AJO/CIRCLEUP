@@ -30,10 +30,15 @@ import { requestTracing } from "./requestTracing";
  * GET /indexer/state                   → indexer audit: last ledger + event counts + entity totals
  * GET /indexer/schema                  → schema versioning and migration status diagnostics
  * GET /indexer/deprecations            → active API deprecations (route, since, sunset, replacement)
- * GET /indexer/failures                → open event-handler failures (skipped events)
- *                                        ?ledger=   restrict to one ledger
- *                                        ?eventId=  look up one RPC event id
- *                                        ?limit=    1–100 (default: 20)
+ * GET /indexer/failures                → quarantined event-handler failures (skipped events)
+ *                                        ?ledger=     restrict to one ledger
+ *                                        ?eventId=    look up one RPC event id
+ *                                        ?category=   decoder failure category
+ *                                        ?replayStatus= pending|replayed|failed|skipped
+ *                                        ?limit=      1–100 (default: 20)
+ * POST /indexer/failures/:eventId/replay → mark a quarantined event for replay
+ *                                        (bounded, idempotent; never advances the
+ *                                        projection twice)
  * GET /health                          → health check (db + RPC status)
  *
  * DB helpers used: query<T> (many rows), queryOne<T> (0‥1 rows → T|null),
@@ -129,7 +134,15 @@ import {
 } from "./circleReconciliation";
 import { groupCircleRounds } from "./groupRounds";
 import { runAllHealthChecks, checkLiveness, checkReadiness } from "./health";
-import { isUndefinedTable, listOpenEventFailures } from "./eventFailures";
+import {
+  FAILURE_CATEGORIES,
+  REPLAY_STATUSES,
+  isUndefinedTable,
+  listOpenEventFailures,
+  markFailureForReplay,
+  type FailureCategory,
+  type ReplayStatus,
+} from "./eventFailures";
 import { redactAddress } from "./redact";
 import { logApiCorsRejected, logApiRequest, logApiRequestError } from "./logger";
 import type { MigrationHealth } from "./db/migrate";

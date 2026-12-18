@@ -7,7 +7,14 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { parseDbIdentity, isLocalDatabase, assertLocalDatabase } from "./dbGuard";
+import {
+  parseDbIdentity,
+  isLocalDatabase,
+  assertLocalDatabase,
+  assertDeploymentIdentity,
+  deploymentIdentityKey,
+  type DeploymentIdentity,
+} from "./dbGuard";
 
 // ─── parseDbIdentity ─────────────────────────────────────────────────────────
 
@@ -183,5 +190,129 @@ describe("assertLocalDatabase", () => {
     }
     assert.ok(caught !== null, "expected error to be thrown");
     assert.doesNotMatch(caught.message, /topsecret123/);
+  });
+});
+
+// ─── deployment identity guard ───────────────────────────────────────────────
+
+describe("deploymentIdentityKey", () => {
+  const base: DeploymentIdentity = {
+    network: "testnet",
+    contractIds: ["CAAA", "CBBB"],
+  };
+
+  test("is stable regardless of contract ordering", () => {
+    const reordered: DeploymentIdentity = {
+      network: "testnet",
+      contractIds: ["CBBB", "CAAA"],
+    };
+    assert.equal(deploymentIdentityKey(base), deploymentIdentityKey(reordered));
+  });
+
+  test("normalises network casing and whitespace", () => {
+    const upper: DeploymentIdentity = {
+      network: "  TESTNET ",
+      contractIds: ["CAAA", "CBBB"],
+    };
+    assert.equal(deploymentIdentityKey(base), deploymentIdentityKey(upper));
+  });
+
+  test("deduplicates repeated contract ids", () => {
+    const duped: DeploymentIdentity = {
+      network: "testnet",
+      contractIds: ["CAAA", "CAAA", "CBBB"],
+    };
+    assert.equal(deploymentIdentityKey(base), deploymentIdentityKey(duped));
+  });
+
+  test("differs when the network differs", () => {
+    const other: DeploymentIdentity = {
+      network: "mainnet",
+      contractIds: ["CAAA", "CBBB"],
+    };
+    assert.notEqual(deploymentIdentityKey(base), deploymentIdentityKey(other));
+  });
+
+  test("differs when the contract set differs", () => {
+    const other: DeploymentIdentity = {
+      network: "testnet",
+      contractIds: ["CAAA", "CCCC"],
+    };
+    assert.notEqual(deploymentIdentityKey(base), deploymentIdentityKey(other));
+  });
+});
+
+describe("assertDeploymentIdentity", () => {
+  const identity: DeploymentIdentity = {
+    network: "testnet",
+    contractIds: ["CAAA", "CBBB"],
+  };
+
+  test("succeeds on a fresh database (no stored identity)", () => {
+    assert.doesNotThrow(() => assertDeploymentIdentity(identity, null));
+  });
+
+  test("succeeds when the stored identity matches", () => {
+    const stored = deploymentIdentityKey(identity);
+    assert.doesNotThrow(() => assertDeploymentIdentity(identity, stored));
+  });
+
+  test("succeeds when the stored identity matches with reordered contracts", () => {
+    const stored = deploymentIdentityKey({
+      network: "testnet",
+      contractIds: ["CBBB", "CAAA"],
+    });
+    assert.doesNotThrow(() => assertDeploymentIdentity(identity, stored));
+  });
+
+  test("fails when the stored network differs", () => {
+    const stored = deploymentIdentityKey({
+      network: "mainnet",
+      contractIds: ["CAAA", "CBBB"],
+    });
+    assert.throws(
+      () => assertDeploymentIdentity(identity, stored),
+      /deployment identity mismatch/i,
+    );
+  });
+
+  test("fails when the stored contract set differs", () => {
+    const stored = deploymentIdentityKey({
+      network: "testnet",
+      contractIds: ["CAAA", "CCCC"],
+    });
+    assert.throws(
+      () => assertDeploymentIdentity(identity, stored),
+      /deployment identity mismatch/i,
+    );
+  });
+
+  test("error message names the conflicting network", () => {
+    const stored = deploymentIdentityKey({
+      network: "mainnet",
+      contractIds: ["CAAA", "CBBB"],
+    });
+    assert.throws(
+      () => assertDeploymentIdentity(identity, stored),
+      /mainnet/,
+    );
+  });
+
+  test("rejects an identity with an empty network", () => {
+    assert.throws(
+      () =>
+        assertDeploymentIdentity(
+          { network: "   ", contractIds: ["CAAA"] },
+          null,
+        ),
+      /network/i,
+    );
+  });
+
+  test("rejects an identity with no contract ids", () => {
+    assert.throws(
+      () => assertDeploymentIdentity({ network: "testnet", contractIds: [] }, null),
+      /contract/i,
+    );
   });
 });

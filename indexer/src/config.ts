@@ -26,6 +26,87 @@ const CONTRACT_ADDRESS_VARS = [
   "USDC_ADDRESS",
 ] as const;
 
+/**
+ * Canonical deployment identity for this indexer process.
+ *
+ * Isolation model: one database per deployment. The schema does not carry a
+ * network/deployment namespace, so a shared database would silently mix rows
+ * from distinct networks or contract sets. To make that invariant explicit,
+ * the indexer derives a stable identity from the configured network and
+ * contract addresses and records it in the database at startup; a mismatch
+ * against an already-initialized database aborts boot instead of combining
+ * records from different deployments.
+ */
+export interface DeploymentIdentity {
+  /** Network name (e.g. "testnet", "mainnet", "futurenet"). */
+  network: string;
+  /** Soroban RPC endpoint the indexer polls. */
+  rpcUrl: string;
+  /** Contract addresses that define the deployment's event sources. */
+  contracts: {
+    circleFactory: string;
+    reputation: string;
+    usdc: string;
+  };
+  /** Stable, order-independent fingerprint of the identity. */
+  fingerprint: string;
+}
+
+/** Default network name when STELLAR_NETWORK is unset. */
+export const DEFAULT_STELLAR_NETWORK = "testnet";
+
+/**
+ * Parse STELLAR_NETWORK. Returns the trimmed value, or the default when unset.
+ * Exported for unit testing.
+ */
+export function parseStellarNetwork(raw: string | undefined): string {
+  const value = raw?.trim();
+  return value ? value : DEFAULT_STELLAR_NETWORK;
+}
+
+/**
+ * Compute a stable fingerprint for a deployment identity. The fingerprint is
+ * derived from the network, RPC URL, and contract set so any change to the
+ * deployment configuration produces a different value. Exported for unit
+ * testing.
+ */
+export function computeDeploymentFingerprint(
+  identity: Omit<DeploymentIdentity, "fingerprint">,
+): string {
+  const canonical = [
+    identity.network,
+    identity.rpcUrl,
+    identity.contracts.circleFactory,
+    identity.contracts.reputation,
+    identity.contracts.usdc,
+  ].join("|");
+  // FNV-1a 64-bit hash rendered as hex; deterministic and dependency-free.
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  for (let i = 0; i < canonical.length; i++) {
+    hash ^= BigInt(canonical.charCodeAt(i));
+    hash = (hash * prime) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+/**
+ * Build the canonical deployment identity from an env map. Exported for unit
+ * testing.
+ */
+export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentity {
+  const base = {
+    network: parseStellarNetwork(env.STELLAR_NETWORK),
+    rpcUrl: (env.STELLAR_RPC_URL ?? "").trim(),
+    contracts: {
+      circleFactory: (env.CIRCLE_FACTORY_ADDRESS ?? "").trim(),
+      reputation: (env.REPUTATION_ADDRESS ?? "").trim(),
+      usdc: (env.USDC_ADDRESS ?? "").trim(),
+    },
+  };
+  return { ...base, fingerprint: computeDeploymentFingerprint(base) };
+}
+
 /** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
 const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
 
@@ -254,6 +335,8 @@ export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
 export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
 export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
 export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
+export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
+export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
 
 export const PORT = parsePositiveIntEnv("PORT", process.env.PORT, 3001);
 export const START_LEDGER = parseStartLedger(process.env.START_LEDGER);

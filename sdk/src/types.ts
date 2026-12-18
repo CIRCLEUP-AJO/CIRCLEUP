@@ -580,6 +580,127 @@ export interface TxFailure {
 /** Discriminated union of all possible transaction outcomes. */
 export type TxResult = TxSuccess | TxFailure;
 
+// ─── Write idempotency classification & safe recovery ─────────────────────────
+//
+// Contract calls are often protected against duplicate actions, but a client
+// failure can occur *after* a wallet has signed or an RPC has accepted a
+// transaction.  In that situation the caller must not automatically call the
+// mutation again: the original write may already be applied, and a rebuilt
+// transaction uses the next sequence number, so it would apply the write a
+// second time.
+//
+// The types below describe:
+//
+//   • {@link WriteIdempotency} — whether a public write is guarded at the
+//     contract level against duplicate application, and what that means for
+//     retries.
+//   • {@link RecoveryResult} — the outcome of a *read-only* recovery check
+//     (look up a known transaction hash, or refresh the relevant read state).
+//     The union deliberately has no variant that constructs, signs or submits
+//     a transaction, so a recovery action can never resubmit a write.
+
+/**
+ * Contract-level duplicate guard for a public write operation.
+ *
+ * | Value | Meaning | Retry implication |
+ * |-------|---------|-------------------|
+ * | `"on_chain_idempotent"` | The contract itself rejects a duplicate application of the same logical action (e.g. a member who already contributed in a round, or a round already paid out). | A retry cannot apply the write twice, but it will still fail (or be a no-op) — inspect state first to avoid a wasted fee. |
+ * | `"caller_checked"` | The contract has no duplicate guard for this action; applying it twice is possible. | Never resubmit blindly. Look up the transaction hash and/or refresh the relevant read state before deciding. |
+ *
+ * In both cases the safe recovery procedure is the same: observe the known
+ * transaction hash (see `CircleUpClient.lookupTransaction`) and/or refresh the
+ * relevant read state, then decide.  Automatic resubmission after a timeout,
+ * `stale_rpc` or `outcome_unknown` failure is never safe.
+ */
+export type WriteIdempotency = "on_chain_idempotent" | "caller_checked";
+
+/**
+ * Classification of a public write operation by its contract-level duplicate
+ * guard and the resulting retry implications.
+ *
+ * `operation` names the public SDK write method; `idempotency` is its
+ * {@link WriteIdempotency} class; `stateToInspect` lists the read methods a
+ * caller should refresh to confirm whether the write was applied.
+ */
+export interface WriteIdempotencyInfo {
+  /** Public write method name, e.g. `"join"`, `"contribute"`, `"payout"`. */
+  readonly operation:
+    | "createCircle"
+    | "join"
+    | "contribute"
+    | "payout"
+    | "markDefault"
+    | "close"
+    | "cancel";
+  /** Contract-level duplicate guard for this write. */
+  readonly idempotency: WriteIdempotency;
+  /**
+   * Read methods whose result reflects whether this write was applied.
+   * Refresh these (or look up the transaction hash) instead of resubmitting.
+   */
+  readonly stateToInspect: readonly string[];
+  /** Short description of the duplicate guard and retry implication. */
+  readonly guidance: string;
+}
+
+/**
+ * Outcome of a read-only recovery check for a write whose result is unknown.
+ *
+ * Every variant is derived from observation only — a transaction lookup by
+ * hash and/or a refresh of read state.  There is intentionally **no** variant
+ * that represents building, signing or submitting a new transaction: a
+ * recovery helper can never resubmit a write.
+ *
+ * - `"confirmed"` — the known transaction hash was found and succeeded
+ *   on-chain.  The write is applied; do not resubmit.
+ * - `"failed"` — the known transaction hash was found and failed on-chain.
+ *   The write ran and failed; inspect state before deciding whether to retry.
+ * - `"not_found"` — the hash is not (yet) included.  Definitive only once the
+ *   observed ledger close time is past the transaction's time bound; until
+ *   then the transaction may still be in flight.
+ * - `"state_refreshed"` — no hash was available (or the status endpoint was
+ *   unavailable), so the relevant read state was refreshed instead.  Inspect
+ *   `state` to decide whether the write was applied.
+ * - `"unavailable"` — neither the transaction lookup nor the read refresh
+ *   could be completed (e.g. the status endpoint is down).  The outcome is
+ *   still unknown; retry the *recovery check*, never the write.
+ */
+export type RecoveryResult =
+  | {
+      readonly outcome: "confirmed";
+      readonly txHash: string;
+      readonly ledger: number;
+      /** Decoded contract return value, `undefined` when absent or undecodable. */
+      readonly returnValue?: unknown;
+      readonly latestLedger?: number;
+      readonly latestLedgerCloseTime?: number;
+    }
+  | {
+      readonly outcome: "failed";
+      readonly txHash: string;
+      readonly ledger: number;
+      readonly latestLedger?: number;
+      readonly latestLedgerCloseTime?: number;
+    }
+  | {
+      readonly outcome: "not_found";
+      readonly txHash: string;
+      readonly latestLedger?: number;
+      readonly latestLedgerCloseTime?: number;
+    }
+  | {
+      readonly outcome: "state_refreshed";
+      /** The read state that was refreshed, as returned by the read method. */
+      readonly state: unknown;
+    }
+  | {
+      readonly outcome: "unavailable";
+      /** Human-readable reason the recovery check could not complete. */
+      readonly reason: string;
+      /** The last network error observed, already formatted for display. */
+      readonly lastError?: string;
+    };
+
 /**
  * Type-guard — narrows `TxResult` to `TxSuccess`.
  *

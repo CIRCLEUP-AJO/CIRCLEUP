@@ -259,3 +259,124 @@ export async function settle(client: CircleUpClient, result: TxResult): Promise<
 
 /** Writes never resend a new transaction automatically; reads retry a bounded number of times. */
 export const sendRetries = RETRY_POLICY.submission.retries; // "same_envelope"
+
+// ─── Transaction idempotency & safe recovery (issue #921) ────────────────────
+//
+// Contract calls are protected against duplicate actions, but a *client* can
+// fail after the wallet signed or after the RPC accepted the transaction. In
+// that window the mutation may already be on-chain. Never call the mutation
+// again to "check" — observe the original hash or refresh read state instead.
+//
+// Write classification (contract-level duplicate guard / retry implications):
+//
+// | Write operation            | Contract duplicate guard                     | Retry implication                                              |
+// |----------------------------|----------------------------------------------|----------------------------------------------------------------|
+// | createCircle               | None — each call mints a new circle id       | UNSAFE to auto-resubmit; look up the hash, then list circles.  |
+// | contribute                 | Per-round guard (one contribution per member) | Duplicate attempt is rejected on-chain; safe to retry only after |
+// |                            |                                              | confirming the first attempt did not land.                     |
+// | withdraw                   | Balance/state guard (cannot exceed claimable) | Duplicate attempt rejected; inspect circle state before retry. |
+// | claim / finalize           | Status guard (must be in claimable state)    | Duplicate attempt rejected; refresh status read first.        |
+// | cancelCircle               | Status guard (only Active circles)           | Duplicate attempt rejected; refresh status read first.        |
+// | updateMetadata             | None — last write wins                       | UNSAFE to auto-resubmit; last-writer-wins makes retries racy.  |
+//
+// Rule of thumb: guarded writes reject duplicates on-chain, but the caller must
+// still confirm the original attempt's outcome before retrying. Unguarded
+// writes (createCircle, updateMetadata) must never be automatically resubmitted.
+
+import {
+  isTxFailure as isFailedTx,
+  type TxLifecycle as RecoveryLifecycle,
+} from "@circleup/sdk";
+
+/** Outcome of a safe recovery attempt — never a new transaction. */
+export type RecoveryOutcome =
+  | { kind: "confirmed"; txHash: string; lifecycle: RecoveryLifecycle }
+  | { kind: "pending"; txHash: string; lifecycle: RecoveryLifecycle }
+  | { kind: "failed"; txHash: string; lifecycle: RecoveryLifecycle }
+  | { kind: "unavailable"; txHash: string | null; reason: string };
+
+/**
+ * Safe recovery helper for a write that timed out or returned an ambiguous
+ * submission result.
+ *
+ * It NEVER constructs, signs, or submits a new transaction. Given a known
+ * transaction hash it resumes status polling and falls back to a single
+ * lookup; without a hash it reports `unavailable` so the caller can refresh
+ * the relevant read state (e.g. `client.getCircle(id)` or the indexer) and
+ * decide manually whether a retry is warranted.
+ */
+export async function recoverWrite(
+  client: CircleUpClient,
+  input: { txHash?: string; result?: TxResult; validUntil?: number },
+): Promise<RecoveryOutcome> {
+  const txHash =
+    input.txHash ??
+    (input.result && isFailedTx(input.result) ? input.result.diagnostics?.txHash : undefined) ??
+    input.result?.txHash;
+
+  if (!txHash) {
+    return {
+      kind: "unavailable",
+      txHash: null,
+      reason: "no transaction hash available — refresh read state instead of resubmitting",
+    };
+  }
+
+  const validUntil =
+    input.validUntil ??
+    (input.result && isFailedTx(input.result) ? input.result.diagnostics?.validUntil : undefined);
+
+  let lifecycle: RecoveryLifecycle;
+  try {
+    // Resume polling the original hash; no new signature is requested.
+    lifecycle = txLifecycleFromResult(await client.waitForTransaction(txHash, { validUntil }));
+  } catch {
+    lifecycle = { state: "unavailable", txHash } as RecoveryLifecycle;
+  }
+
+  if (lifecycle.state === "unavailable") {
+    try {
+      lifecycle = txLifecycleFromLookup(await client.lookupTransaction(txHash), {
+        txHash,
+        validUntil,
+      });
+    } catch (err) {
+      return {
+        kind: "unavailable",
+        txHash,
+        reason: `status endpoint unavailable: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  switch (lifecycle.state) {
+    case "confirmed":
+      return { kind: "confirmed", txHash, lifecycle };
+    case "failed":
+      return { kind: "failed", txHash, lifecycle };
+    case "unavailable":
+      return { kind: "unavailable", txHash, reason: "transaction status could not be determined" };
+    default:
+      return { kind: "pending", txHash, lifecycle };
+  }
+}
+
+/**
+ * Documented recovery procedure for integrators:
+ *
+ * 1. On a timeout or ambiguous send, keep the original `txHash` (from
+ *    `result.txHash` or `result.diagnostics.txHash`).
+ * 2. Call `recoverWrite(client, { txHash })` — it only polls/looks up.
+ * 3. If the outcome is `confirmed`, treat the write as done.
+ * 4. If `pending`, keep polling by hash; do not resubmit.
+ * 5. If `failed` or `unavailable`, refresh the relevant read state
+ *    (`client.getCircle`, indexer queries) and let the user decide whether to
+ *    retry. Guarded writes will reject a duplicate on-chain; unguarded writes
+ *    must be checked against state before any retry.
+ */
+export async function recoverAfterTimeout(
+  client: CircleUpClient,
+  result: TxResult,
+): Promise<RecoveryOutcome> {
+  return recoverWrite(client, { result });
+}

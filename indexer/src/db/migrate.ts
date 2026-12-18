@@ -2,8 +2,91 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { pool, withPoolCleanup, connectWithRetry } from "./pool";
+import { config } from "../config";
 
 const migrationsDir = path.join(__dirname, "migrations");
+
+// ─── Deployment identity ────────────────────────────────────────────────────
+//
+// Isolation model: ONE DATABASE PER DEPLOYMENT (strict invariant).
+//
+// The indexer schema does not carry a network/deployment namespace on its
+// keys; instead, a database is bound to exactly one deployment identity
+// (network + contract address set) the first time it is initialized.  Every
+// subsequent startup verifies that the configured identity matches the one
+// recorded in `deployment_identity` and refuses to start on a mismatch, so
+// rows from distinct networks or contract sets can never be silently mixed.
+//
+// The identity is recorded by the `deployment_identity` migration (see
+// src/db/migrations/) and backfilled for pre-existing databases from the
+// current configuration, making the migration idempotent and restart-safe.
+
+export interface DeploymentIdentity {
+  network: string;
+  contracts: string;
+}
+
+/**
+ * Builds the canonical deployment identity from the current configuration.
+ * Contract addresses are normalized (trimmed, lower-cased, sorted) so that
+ * ordering or casing differences in configuration do not produce a spurious
+ * identity mismatch.
+ */
+export function currentDeploymentIdentity(): DeploymentIdentity {
+  const network = String(config.network ?? "").trim().toLowerCase();
+  const contracts = [
+    config.contracts?.registry,
+    config.contracts?.events,
+    config.contracts?.circles,
+  ]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .map((v) => v.trim().toLowerCase())
+    .sort()
+    .join(",");
+  return { network, contracts };
+}
+
+/**
+ * Verifies that the database is bound to the currently configured deployment
+ * identity.  Returns `null` when the database has not been bound yet (fresh
+ * database — the migration will record the identity) or when it matches.
+ * Throws a descriptive error when the database belongs to a different
+ * deployment, preventing silent mixing of records.
+ */
+export async function assertDeploymentIdentity(
+  existingClient?: import("pg").PoolClient,
+): Promise<void> {
+  const query = existingClient
+    ? (text: string, params?: unknown[]) => existingClient.query(text, params)
+    : (text: string, params?: unknown[]) => pool.query(text, params);
+
+  let rows: Array<{ network: string; contracts: string }>;
+  try {
+    const result = await query(
+      "SELECT network, contracts FROM deployment_identity WHERE id = 1",
+    );
+    rows = result.rows as Array<{ network: string; contracts: string }>;
+  } catch (err) {
+    // undefined_table — deployment_identity migration has not run yet.
+    if ((err as { code?: string }).code === "42P01") return;
+    throw err;
+  }
+
+  if (rows.length === 0) return; // not bound yet — migration will bind it
+
+  const recorded = rows[0];
+  const current = currentDeploymentIdentity();
+  if (recorded.network !== current.network || recorded.contracts !== current.contracts) {
+    throw new Error(
+      `[migrate] Deployment identity mismatch — refusing to start. ` +
+        `This database is bound to network="${recorded.network}" ` +
+        `contracts=[${recorded.contracts}], but the indexer is configured for ` +
+        `network="${current.network}" contracts=[${current.contracts}]. ` +
+        `One database per deployment is a strict invariant: point the indexer at ` +
+        `a separate database for the new deployment, or restore the original configuration.`,
+    );
+  }
+}
 
 function sha256File(filePath: string): string {
   const content = fs.readFileSync(filePath, "utf-8");
@@ -272,6 +355,12 @@ export async function runMigrations(): Promise<MigrationStatus> {
     );
   }
   try {
+    // ── Deployment identity guard ───────────────────────────────────────────
+    // Fail fast if this database is already bound to a different deployment.
+    // Checked before any schema work so a misconfigured indexer cannot write
+    // a single row into another deployment's database.
+    await assertDeploymentIdentity(client);
+
     // ── Base schema ─────────────────────────────────────────────────────────
     const schemaPath = path.join(__dirname, "schema.sql");
     const schemaSql = fs.readFileSync(schemaPath, "utf-8");
@@ -331,6 +420,28 @@ export async function runMigrations(): Promise<MigrationStatus> {
   return status;
 }
 
+/**
+ * Ensures the deployment identity row exists in `deployment_identity`.
+ * Idempotent and restart-safe: inserts the current configuration's identity
+ * only when no row exists, and verifies the existing row otherwise.  Called
+ * after migrations so the table is guaranteed to exist.
+ */
+export async function ensureDeploymentIdentity(): Promise<DeploymentIdentity> {
+  const identity = currentDeploymentIdentity();
+  const client = await connectWithRetry();
+  try {
+    await client.query(
+      "INSERT INTO deployment_identity (id, network, contracts) VALUES (1, $1, $2) " +
+        "ON CONFLICT (id) DO NOTHING",
+      [identity.network, identity.contracts],
+    );
+    await assertDeploymentIdentity(client);
+  } finally {
+    client.release();
+  }
+  return identity;
+}
+
 // Run directly: npx ts-node src/db/migrate.ts [--status] [--check]
 if (require.main === module) {
   const statusOnly = process.argv.includes("--status");
@@ -353,6 +464,7 @@ if (require.main === module) {
     }
 
     await runMigrations();
+    await ensureDeploymentIdentity();
     return 0;
   }
 

@@ -424,6 +424,99 @@ When adding a new field:
 
 ---
 
+## Failed-Event Quarantine
+
+Malformed or undecodable events do not halt ingestion. Each event is processed inside its own savepoint; when decoding or projection fails, the savepoint is rolled back, the failure is recorded, and the checkpoint advances so later events keep flowing. The failure is never silent: it is persisted as a bounded **failed-event record** and surfaced in checkpoint/replay reporting.
+
+### Canonical identity
+
+Every failed-event record is keyed by the stable event identity, which is also the replay key:
+
+| Field | Description |
+|-------|-------------|
+| `ledger` | Ledger sequence of the emitting transaction |
+| `tx_index` | Transaction index within the ledger |
+| `event_index` | Event index within the transaction |
+| `event_name` | Canonical `family/name` from the topic pair (e.g. `circle/payout`), or `unknown` if topics are unreadable |
+| `contract_id` | Emitting contract address |
+
+`(ledger, tx_index, event_index)` is unique. A duplicate delivery of the same failure (e.g. a re-scan of the same ledger range) updates the existing record rather than inserting a second one, so retries and re-scans are idempotent.
+
+### Record contents
+
+| Field | Description |
+|-------|-------------|
+| `id` | Canonical identity above |
+| `decoder_category` | Failure category (see below) |
+| `ledger` | Ledger sequence (also stored for range queries) |
+| `replay_status` | `pending` \| `replayed` \| `resolved` \| `abandoned` |
+| `attempts` | Number of replay attempts made |
+| `first_seen_at` / `last_attempt_at` | Timestamps for retention and triage |
+| `payload` | Bounded, redacted minimal payload (see below) |
+| `error_summary` | Short, bounded decoder error message (no stack traces, no raw bytes) |
+
+### Failure categories
+
+| Category | Meaning |
+|----------|---------|
+| `unknown_event` | Topic pair is not present in `eventSchemas.ts` |
+| `schema_mismatch` | Known event, but data tuple arity/types do not match the registered schema |
+| `decode_error` | ScVal could not be decoded into the expected shape |
+| `projection_error` | Event decoded, but the PostgreSQL projection failed (constraint, missing parent row, etc.) |
+| `internal_error` | Unexpected indexer error; treat as a bug |
+
+### Bounded payload and redaction
+
+Only the minimum payload needed for deterministic reprocessing is stored:
+
+- **Size limit:** the serialized payload is capped (default **4 KiB**). Oversized payloads are truncated and the record is marked `payload_truncated = true`; the canonical identity and `decoder_category` are always retained so the event can still be located and re-fetched from the chain.
+- **Redaction:** fields whose names match secret patterns (`secret`, `private`, `key`, `signature`, `auth`, `token`, `password`) are replaced with `"[redacted]"` before persistence. Raw transaction envelopes, signatures, and full XDR blobs are never stored.
+- **Retention:** failed-event records are retained for a bounded window (default **30 days** for `resolved`/`abandoned`, **90 days** for `pending`). A cleanup job deletes expired records; the checkpoint counters retain the aggregate failure count so history is not lost.
+
+### Operator query / command
+
+Failed events are located by identity or category without scanning logs:
+
+```bash
+# List pending failures in a ledger range
+indexer failures list --status pending --from-ledger 1000 --to-ledger 2000
+
+# Inspect a single failure by canonical identity
+indexer failures show --ledger 1234 --tx-index 2 --event-index 0
+
+# Filter by decoder category
+indexer failures list --category schema_mismatch
+```
+
+The same data is exposed via the `failed_events` table for SQL queries, and checkpoint reporting includes `failed_count` and `pending_replay_count` per checkpoint.
+
+### Replay procedure
+
+1. Identify the failure with `indexer failures list` / `show` and note its canonical identity and `decoder_category`.
+2. Fix the decoder or projection (e.g. update `eventSchemas.ts` or the projector).
+3. Replay the affected event(s):
+
+```bash
+# Replay a single failed event by identity
+indexer replay --ledger 1234 --tx-index 2 --event-index 0
+
+# Replay all pending failures in a range
+indexer replay --status pending --from-ledger 1000 --to-ledger 2000
+```
+
+4. Replay re-fetches the event from the chain by identity, re-runs decode + projection inside a savepoint, and updates `replay_status`:
+   - `resolved` — decode and projection succeeded; the projection is applied **once**.
+   - `pending` — still failing; `attempts` is incremented and `last_attempt_at` updated.
+   - `abandoned` — operator explicitly gave up (requires `--abandon`).
+
+### Safety guarantees
+
+- **No double projection:** replay is idempotent on canonical identity. If the event was already projected (e.g. a duplicate failure delivery or a partially applied retry), the projection is skipped and the record is marked `resolved` without re-applying state changes.
+- **Visible outcome:** every replay attempt updates `replay_status`, `attempts`, and the checkpoint's replay counters, so retry outcomes are observable in checkpoint/replay reporting.
+- **No invisible advancement:** a failure always produces a record; the checkpoint never advances past a failure without one.
+
+---
+
 ## Fixture Tests
 
-See `indexer/src/fixtures/event-fixtures.ts` for encoded event fixtures that verify decoder correctness. Each event in this catalog has a corresponding fixture test.
+See `indexer/src/fixtures/event-fixtures.ts` for encoded event fixtures that verify decoder correctness. Each event in this catalog has a corresponding fixture test. Quarantine behavior is covered by tests for retry after decoder repair, duplicate failure delivery, and retention/cleanup.
