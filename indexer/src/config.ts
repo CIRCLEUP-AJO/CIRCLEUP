@@ -9,6 +9,8 @@ import { boundedInteger } from "./backfill";
  */
 
 import * as dotenv from "dotenv";
+import * as os from "os";
+import * as crypto from "crypto";
 
 dotenv.config();
 
@@ -247,6 +249,150 @@ export function parsePollBackoffMultiplier(raw: string | undefined): number {
   return n;
 }
 
+// ── Deployment identity ───────────────────────────────────────────────────────
+// An indexer database's circles and checkpoints are derived from a particular
+// network, factory, reputation contract, and token configuration.  Persisting a
+// non-secret identity alongside indexer state lets startup detect a mismatch
+// (e.g. a restart pointed at a different network or factory) instead of
+// silently continuing an old cursor against a different source.
+//
+// The identity intentionally excludes credentials and any secret material.
+// STELLAR_NETWORK_PASSPHRASE is the canonical network discriminator; if it is
+// unset we fall back to the well-known public network passphrase so existing
+// single-network deployments keep working.
+const DEFAULT_NETWORK_PASSPHRASE = "Public Global Stellar Network ; September 2015";
+
+export interface DeploymentIdentity {
+  networkPassphrase: string;
+  circleFactoryAddress: string;
+  reputationAddress: string;
+  usdcAddress: string;
+}
+
+/**
+ * Build the canonical, non-secret deployment identity from the given env.
+ * Exported for unit testing.
+ */
+export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentity {
+  return {
+    networkPassphrase:
+      env.STELLAR_NETWORK_PASSPHRASE?.trim() || DEFAULT_NETWORK_PASSPHRASE,
+    circleFactoryAddress: (env.CIRCLE_FACTORY_ADDRESS ?? "").trim(),
+    reputationAddress: (env.REPUTATION_ADDRESS ?? "").trim(),
+    usdcAddress: (env.USDC_ADDRESS ?? "").trim(),
+  };
+}
+
+/**
+ * Deterministic SHA-256 hash of the canonical deployment identity.  Used as
+ * the stored identity fingerprint so a mismatch can be reported without
+ * leaking configuration details.  Exported for unit testing.
+ */
+export function hashDeploymentIdentity(identity: DeploymentIdentity): string {
+  const canonical = JSON.stringify([
+    identity.networkPassphrase,
+    identity.circleFactoryAddress,
+    identity.reputationAddress,
+    identity.usdcAddress,
+  ]);
+  return crypto.createHash("sha256").update(canonical).digest("hex");
+}
+
+// ── Poller lease / ownership ──────────────────────────────────────────────────
+// Multiple replicas pointed at one database may otherwise poll the same ranges
+// concurrently.  A database-backed lease with expiry and clear ownership
+// ensures at most one poller advances a given deployment cursor at a time.
+const POLLER_LEASE_TTL_MS_MIN = 1_000;
+const POLLER_LEASE_TTL_MS_MAX = 600_000; // 10 minutes
+
+/** Exported for unit testing. */
+export function parsePollerLeaseEnabled(raw: string | undefined): boolean {
+  if (raw === undefined || raw.trim() === "") return true;
+  const v = raw.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(v)) return true;
+  if (["0", "false", "no", "off"].includes(v)) return false;
+  throw new Error(
+    `[circleup-indexer] POLLER_LEASE_ENABLED must be a boolean (true/false), got: "${raw}"`,
+  );
+}
+
+/** Exported for unit testing. */
+export function parsePollerLeaseTtlMs(raw: string | undefined): number {
+  const n = parsePositiveIntEnv("POLLER_LEASE_TTL_MS", raw, 30_000);
+  if (n < POLLER_LEASE_TTL_MS_MIN) {
+    throw new Error(
+      `[circleup-indexer] POLLER_LEASE_TTL_MS must be at least ${POLLER_LEASE_TTL_MS_MIN}ms, got: "${raw}"`,
+    );
+  }
+  if (n > POLLER_LEASE_TTL_MS_MAX) {
+    throw new Error(
+      `[circleup-indexer] POLLER_LEASE_TTL_MS must be at most ${POLLER_LEASE_TTL_MS_MAX}ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+/**
+ * Parse POLLER_LEASE_RENEW_MS.  Must be strictly less than the lease TTL so a
+ * live owner always renews before its lease expires.  Exported for unit testing.
+ */
+export function parsePollerLeaseRenewMs(raw: string | undefined, ttlMs: number): number {
+  const n = parsePositiveIntEnv("POLLER_LEASE_RENEW_MS", raw, Math.floor(ttlMs / 3));
+  if (n >= ttlMs) {
+    throw new Error(
+      `[circleup-indexer] POLLER_LEASE_RENEW_MS must be less than POLLER_LEASE_TTL_MS (${ttlMs}ms), got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+/** Default poller identity: hostname + pid.  Exported for unit testing. */
+export function defaultPollerId(): string {
+  return `${os.hostname()}-${process.pid}`;
+}
+
+/** Exported for unit testing. */
+export function parsePollerId(raw: string | undefined): string {
+  const value = raw?.trim();
+  return value && value.length > 0 ? value : defaultPollerId();
+}
+
+// ── Finality assumption ───────────────────────────────────────────────────────
+// Defines what `last_ledger` means for this deployment.  'latest_observed'
+// treats received ledger events as durable input; 'finalized' requires the
+// ledger to be at least FINALITY_CONFIRMATION_LEDGERS behind the latest
+// observed ledger before the cursor advances.
+export type FinalityMode = "latest_observed" | "finalized";
+
+const FINALITY_CONFIRMATION_LEDGERS_MAX = 1_000;
+
+/** Exported for unit testing. */
+export function parseFinalityMode(raw: string | undefined): FinalityMode {
+  if (raw === undefined || raw.trim() === "") return "latest_observed";
+  const v = raw.trim().toLowerCase();
+  if (v === "latest_observed" || v === "finalized") return v;
+  throw new Error(
+    `[circleup-indexer] FINALITY_MODE must be one of "latest_observed" | "finalized", got: "${raw}"`,
+  );
+}
+
+/** Exported for unit testing. */
+export function parseFinalityConfirmationLedgers(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] FINALITY_CONFIRMATION_LEDGERS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > FINALITY_CONFIRMATION_LEDGERS_MAX) {
+    throw new Error(
+      `[circleup-indexer] FINALITY_CONFIRMATION_LEDGERS must be at most ${FINALITY_CONFIRMATION_LEDGERS_MAX}, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
 assertEnvVars();
 
 export const DATABASE_URL = process.env.DATABASE_URL!;
@@ -254,6 +400,22 @@ export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
 export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
 export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
 export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
+
+export const DEPLOYMENT_IDENTITY = getDeploymentIdentity();
+export const DEPLOYMENT_IDENTITY_HASH = hashDeploymentIdentity(DEPLOYMENT_IDENTITY);
+
+export const POLLER_LEASE_ENABLED = parsePollerLeaseEnabled(process.env.POLLER_LEASE_ENABLED);
+export const POLLER_LEASE_TTL_MS = parsePollerLeaseTtlMs(process.env.POLLER_LEASE_TTL_MS);
+export const POLLER_LEASE_RENEW_MS = parsePollerLeaseRenewMs(
+  process.env.POLLER_LEASE_RENEW_MS,
+  POLLER_LEASE_TTL_MS,
+);
+export const POLLER_ID = parsePollerId(process.env.POLLER_ID);
+
+export const FINALITY_MODE = parseFinalityMode(process.env.FINALITY_MODE);
+export const FINALITY_CONFIRMATION_LEDGERS = parseFinalityConfirmationLedgers(
+  process.env.FINALITY_CONFIRMATION_LEDGERS,
+);
 
 export const PORT = parsePositiveIntEnv("PORT", process.env.PORT, 3001);
 export const START_LEDGER = parseStartLedger(process.env.START_LEDGER);

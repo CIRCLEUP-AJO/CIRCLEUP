@@ -1642,6 +1642,30 @@ export function createApp(options: {
   // amounts for the queried scope) and a `hasMore` boolean convenience field
   // derived from the pagination envelope so clients can page without computing
   // `page < totalPages` themselves.
+  //
+  // ── Deterministic ordering (issue #938) ────────────────────────────────────
+  //
+  // Contributions can share a ledger (and even a timestamp), so ordering by
+  // ledger alone is not a total order.  The canonical order is:
+  //
+  //     ORDER BY c.ledger DESC, c.id DESC
+  //
+  // where `c.id` is the stable, unique row identity assigned at ingest.  This
+  // is the same key used by the keyset cursor path, so page-number pagination
+  // and cursor pagination observe the identical sequence.
+  //
+  // Page-number pagination (`?page=`) is OFFSET-based: it is deterministic for
+  // a fixed dataset, but rows inserted between page reads shift offsets and
+  // can cause a row to appear twice or be skipped.  Clients that need a stable
+  // traversal while the indexer is writing should follow `pagination.nextCursor`
+  // (keyset scan) instead of incrementing `page`.
+  //
+  // ── Freshness / finality (issue #931) ──────────────────────────────────────
+  //
+  // `lastProcessedLedger` / `lastProcessedAt` report the indexer's committed
+  // cursor height under the project's finality assumption (see
+  // docs/INDEXER_FINALITY.md).  They are labelled as the *indexed* height, not
+  // as the network's latest observed ledger.
 
   app.get("/members/:member/contributions", historyRateLimiter, async (req: Request, res: Response) => {
     const memberResult = parseAddress(req.params.member, "Member address");
@@ -1714,12 +1738,12 @@ export function createApp(options: {
                 c.tx_hash, c.ledger, c.created_at,
                 c.id AS cursor_id, c.created_at::text AS cursor_created_at
          FROM contributions c`;
-      const contributionOrder = `ORDER BY c.ledger DESC, c.round_index DESC, c.created_at DESC, c.id DESC`;
+      // Total order: ledger DESC, then the unique row id DESC as tie-breaker.
+      // Matches the keyset predicate below so both pagination modes agree.
+      const contributionOrder = `ORDER BY c.ledger DESC, c.id DESC`;
       const contributionCursor = (row: KeyedContributionRow) =>
         encodeHistoryCursor("contributions", cursorFilter, [
           row.ledger,
-          row.round_index,
-          row.cursor_created_at,
           row.cursor_id,
         ]);
       const stripKeys = (rows: KeyedContributionRow[]): ContributionRow[] =>
@@ -1729,10 +1753,10 @@ export function createApp(options: {
         // Keyset scan (newest first): strictly after the previous page's last
         // row. Skips COUNT(*); `totalAmount` is still the full-scope sum.
         const after = cursor.after;
-        const keyParams = after ? [after[0], after[1], after[2], after[3]] : [];
+        const keyParams = after ? [after[0], after[1]] : [];
         const base = whereParams.length;
         const keyClause = after
-          ? ` AND (c.ledger, c.round_index, c.created_at, c.id) < ($${base + 1}::bigint, $${base + 2}::int, $${base + 3}::timestamptz, $${base + 4}::int)`
+          ? ` AND (c.ledger, c.id) < ($${base + 1}::bigint, $${base + 2}::int)`
           : "";
         const [rows, sum] = await Promise.all([
           query<KeyedContributionRow>(
@@ -1856,6 +1880,9 @@ export function createApp(options: {
       const stateRow = await queryOne<IndexerStateAuditRow>(
         `SELECT last_ledger, updated_at FROM indexer_state WHERE id = 1`,
       );
+      // `lastProcessedLedger` is the indexer's committed cursor height under
+      // the documented finality assumption (docs/INDEXER_FINALITY.md) — it is
+      // the *indexed* height, not the network's latest observed ledger.
       const lastProcessedLedger = stateRow
         ? toSafeInteger(stateRow.last_ledger, "lastProcessedLedger")
         : null;
@@ -1926,6 +1953,8 @@ export function createApp(options: {
         // reputation events, not a live contract read.
         scoreSource: row != null ? "indexed" : "none",
         historyAvailable,
+        // Indexed height under the project's finality assumption (not the
+        // network's latest observed ledger).
         lastProcessedLedger,
         lastProcessedAt,
         contributions: contributions.map((c) => ({

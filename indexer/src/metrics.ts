@@ -39,6 +39,14 @@ interface MetricsStore {
   lastDbCommitDurationMs: number;
   poolSaturationCount: number;
 
+  // Poller lease metrics (#925)
+  pollerLeaseOwned: boolean;
+  pollerLeaseContentionCount: number;
+  pollerLeaseExpiredCount: number;
+
+  // Finality metrics (#931)
+  finalityConfirmationLedgers: number;
+
   // HTTP API metrics
   httpRequests: Record<RouteClass, Record<HttpStatusClass, number>>;
   lastHttpRequestDurationMs: Record<RouteClass, number>;
@@ -98,6 +106,10 @@ function createInitialStore(): MetricsStore {
     },
     lastDbCommitDurationMs: 0,
     poolSaturationCount: 0,
+    pollerLeaseOwned: false,
+    pollerLeaseContentionCount: 0,
+    pollerLeaseExpiredCount: 0,
+    finalityConfirmationLedgers: 0,
     httpRequests: {
       list: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0 },
       detail: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0 },
@@ -156,6 +168,22 @@ export function recordPoolSaturation(): void {
   store.poolSaturationCount++;
 }
 
+export function recordPollerLeaseOwned(owned: boolean): void {
+  store.pollerLeaseOwned = owned;
+}
+
+export function recordPollerLeaseContention(): void {
+  store.pollerLeaseContentionCount++;
+}
+
+export function recordPollerLeaseExpired(): void {
+  store.pollerLeaseExpiredCount++;
+}
+
+export function recordFinalityConfirmationLedgers(ledgers: number): void {
+  store.finalityConfirmationLedgers = Math.max(0, ledgers);
+}
+
 export function recordHttpRequest(
   route: RouteClass,
   statusCode: number,
@@ -190,6 +218,10 @@ export interface PipelineMetricsSnapshot {
   lastDbCommitDurationMs: number;
   poolConnections: Record<PoolConnectionState, number>;
   poolSaturationTotal: number;
+  pollerLeaseOwned: number;
+  pollerLeaseContentionTotal: number;
+  pollerLeaseExpiredTotal: number;
+  finalityConfirmationLedgers: number;
   httpRequestsTotal: Record<RouteClass, Record<HttpStatusClass, number>>;
   lastHttpRequestDurationMs: Record<RouteClass, number>;
 }
@@ -223,6 +255,10 @@ export function getPipelineMetrics(): PipelineMetricsSnapshot {
       waiting: poolStats.waitingCount,
     },
     poolSaturationTotal: store.poolSaturationCount,
+    pollerLeaseOwned: store.pollerLeaseOwned ? 1 : 0,
+    pollerLeaseContentionTotal: store.pollerLeaseContentionCount,
+    pollerLeaseExpiredTotal: store.pollerLeaseExpiredCount,
+    finalityConfirmationLedgers: store.finalityConfirmationLedgers,
     httpRequestsTotal: {
       list: { ...store.httpRequests.list },
       detail: { ...store.httpRequests.detail },
@@ -306,6 +342,24 @@ export function formatPrometheusMetrics(): string {
   lines.push("# HELP indexer_db_pool_saturation_total Total occurrences where connection acquisition timed out.");
   lines.push("# TYPE indexer_db_pool_saturation_total counter");
   lines.push(`indexer_db_pool_saturation_total ${snapshot.poolSaturationTotal}`);
+
+  // Poller Lease Ownership (#925)
+  lines.push("# HELP indexer_poller_lease_owned Whether this process currently owns the indexer poll lease (1 = owned, 0 = not owned).");
+  lines.push("# TYPE indexer_poller_lease_owned gauge");
+  lines.push(`indexer_poller_lease_owned ${snapshot.pollerLeaseOwned}`);
+
+  lines.push("# HELP indexer_poller_lease_contention_total Total poll lease acquisition attempts that failed because another poller owned the lease.");
+  lines.push("# TYPE indexer_poller_lease_contention_total counter");
+  lines.push(`indexer_poller_lease_contention_total ${snapshot.pollerLeaseContentionTotal}`);
+
+  lines.push("# HELP indexer_poller_lease_expired_total Total expired poll leases taken over by this process.");
+  lines.push("# TYPE indexer_poller_lease_expired_total counter");
+  lines.push(`indexer_poller_lease_expired_total ${snapshot.pollerLeaseExpiredTotal}`);
+
+  // Finality Confirmation Buffer (#931)
+  lines.push("# HELP indexer_finality_confirmation_ledgers Configured confirmation buffer in ledgers before a checkpoint is considered finalized.");
+  lines.push("# TYPE indexer_finality_confirmation_ledgers gauge");
+  lines.push(`indexer_finality_confirmation_ledgers ${snapshot.finalityConfirmationLedgers}`);
 
   // HTTP API Requests
   lines.push("# HELP indexer_http_requests_total Total HTTP requests handled by route class and status class.");

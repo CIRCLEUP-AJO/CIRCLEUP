@@ -84,6 +84,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_ingested_events_identity
     ON ingested_events(ledger, tx_hash, event_index)
     WHERE event_index IS NOT NULL;
 
+-- Issue 931: `last_ledger` is the cursor the indexer has durably processed.
+-- Its meaning depends on FINALITY_MODE (see indexer docs):
+--   * 'observed'   — last_ledger is the latest ledger whose events were seen
+--                    from the RPC provider; no confirmation buffer is applied.
+--   * 'finalized'  — last_ledger only advances once the ledger is at least
+--                    FINALITY_CONFIRMATION_LEDGERS behind the provider's
+--                    latest ledger, so it represents a sufficiently finalized
+--                    height. Health output reports this same definition.
+-- Cursor advancement, health output, and replay tools must all use this
+-- single definition.
 CREATE TABLE IF NOT EXISTS indexer_state (
     id              INTEGER PRIMARY KEY DEFAULT 1,
     last_ledger     BIGINT NOT NULL DEFAULT 0,
@@ -93,6 +103,36 @@ CREATE TABLE IF NOT EXISTS indexer_state (
 -- Seed indexer state row
 INSERT INTO indexer_state (id, last_ledger) VALUES (1, 0)
 ON CONFLICT (id) DO NOTHING;
+
+-- Issue 925: Database-backed poll ownership lease. At most one poller may
+-- advance the deployment cursor at a time. A poller acquires the single row
+-- (id = 1) by inserting it or by taking over an expired lease; ownership is
+-- renewed before expires_at and released on graceful shutdown. A crashed
+-- owner's lease expires and another poller can take over, so progress is
+-- never permanently blocked. No row is seeded: the first poller inserts it.
+CREATE TABLE IF NOT EXISTS poller_leases (
+    id              INTEGER PRIMARY KEY DEFAULT 1,
+    owner_id        TEXT NOT NULL,
+    acquired_at     TIMESTAMPTZ NOT NULL,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    renewed_at      TIMESTAMPTZ NOT NULL
+);
+
+-- Issue 940: Non-secret deployment identity persisted alongside indexer
+-- state. Startup compares the configured network passphrase, factory,
+-- reputation, and USDC addresses against this row and refuses to continue
+-- on mismatch. No credentials are stored here. An intentional migration to a
+-- new deployment requires an explicit, documented reset/reindex operation
+-- (see indexer docs) rather than an automatic overwrite.
+CREATE TABLE IF NOT EXISTS deployment_identity (
+    id                  INTEGER PRIMARY KEY DEFAULT 1,
+    network_passphrase  TEXT NOT NULL,
+    factory_address     TEXT NOT NULL,
+    reputation_address  TEXT NOT NULL,
+    usdc_address        TEXT NOT NULL,
+    identity_hash       TEXT NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 -- Per-ledger checkpoint written atomically with each ledger's event batch.
 -- Enables crash recovery at ledger boundaries and gap/stall visibility.
@@ -160,3 +200,15 @@ CREATE INDEX IF NOT EXISTS idx_circles_created_ledger ON circles(created_ledger 
 CREATE INDEX IF NOT EXISTS idx_circle_members_circle_address ON circle_members(circle_address, payout_order);
 CREATE INDEX IF NOT EXISTS idx_contributions_circle_round ON contributions(circle_address, round_index, created_at);
 CREATE INDEX IF NOT EXISTS idx_defaults_circle_address ON defaults(circle_address, round_index);
+
+-- Issue 938: Deterministic total ordering for paginated member contribution
+-- history. Multiple contributions can share a ledger (and created_at), so
+-- ordering by ledger alone is not deterministic; `id` is the stable unique
+-- tie-breaker. Page-based pagination over a fixed dataset therefore returns
+-- every row exactly once, and future cursor pagination can key on
+-- (ledger, id). The circle-scoped variant supports the same ordering when
+-- filtering by circle_address.
+CREATE INDEX IF NOT EXISTS idx_contributions_member_ledger_id
+    ON contributions(member_address, ledger DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_contributions_member_circle_ledger_id
+    ON contributions(member_address, circle_address, ledger DESC, id DESC);

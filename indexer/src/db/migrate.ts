@@ -230,6 +230,197 @@ export async function checkMigrationHealth(
   };
 }
 
+// ─── Deployment identity (Issue #940) ──────────────────────────────────────
+
+/**
+ * Non-secret identity of the deployment an indexer database belongs to.
+ * Circles, checkpoints and cursors are only meaningful for the exact network
+ * and contract configuration that produced them, so this record is persisted
+ * alongside indexer state and validated on every startup.
+ *
+ * Credentials (DB passwords, RPC API keys, etc.) are deliberately excluded.
+ */
+export interface DeploymentIdentity {
+  networkPassphrase: string;
+  factoryContractId: string;
+  reputationContractId: string;
+  usdcTokenContractId: string;
+}
+
+/**
+ * Deterministic hash of the identity fields.  Field order is fixed so the
+ * hash is stable across restarts and across replicas.
+ */
+export function computeDeploymentIdentityHash(identity: DeploymentIdentity): string {
+  const canonical = JSON.stringify([
+    identity.networkPassphrase,
+    identity.factoryContractId,
+    identity.reputationContractId,
+    identity.usdcTokenContractId,
+  ]);
+  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
+}
+
+/**
+ * Ensures the deployment_identity table exists.  schema.sql creates it for
+ * fresh databases; this helper covers databases created before the table was
+ * introduced so startup validation never fails with "relation does not exist".
+ */
+export async function ensureDeploymentIdentityTable(
+  existingClient?: import("pg").PoolClient,
+): Promise<void> {
+  const query = existingClient
+    ? (text: string) => existingClient.query(text)
+    : (text: string) => pool.query(text);
+  await query(`
+    CREATE TABLE IF NOT EXISTS deployment_identity (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      network_passphrase TEXT NOT NULL,
+      factory_contract_id TEXT NOT NULL,
+      reputation_contract_id TEXT NOT NULL,
+      usdc_token_contract_id TEXT NOT NULL,
+      identity_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
+/**
+ * Validates the configured deployment identity against the identity stored in
+ * the database.
+ *
+ * - No row yet: the configured identity is recorded (first boot / fresh DB).
+ * - Row present and hash matches: returns normally.
+ * - Row present and hash differs: throws an actionable error describing both
+ *   identities and the documented reset/reindex procedure.
+ *
+ * Returns the stored identity so callers can log it.
+ */
+export async function ensureDeploymentIdentity(
+  identity: DeploymentIdentity,
+  existingClient?: import("pg").PoolClient,
+): Promise<DeploymentIdentity> {
+  await ensureDeploymentIdentityTable(existingClient);
+
+  const query = existingClient
+    ? <T extends import("pg").QueryResultRow = import("pg").QueryResultRow>(text: string, params?: unknown[]) =>
+        existingClient.query<T>(text, params)
+    : <T extends import("pg").QueryResultRow = import("pg").QueryResultRow>(text: string, params?: unknown[]) =>
+        pool.query<T>(text, params);
+
+  const configuredHash = computeDeploymentIdentityHash(identity);
+
+  const { rows } = await query<{
+    network_passphrase: string;
+    factory_contract_id: string;
+    reputation_contract_id: string;
+    usdc_token_contract_id: string;
+    identity_hash: string;
+  }>(
+    "SELECT network_passphrase, factory_contract_id, reputation_contract_id, " +
+      "usdc_token_contract_id, identity_hash FROM deployment_identity WHERE id = 1",
+  );
+
+  if (rows.length === 0) {
+    await query(
+      "INSERT INTO deployment_identity " +
+        "(id, network_passphrase, factory_contract_id, reputation_contract_id, " +
+        "usdc_token_contract_id, identity_hash) VALUES (1, $1, $2, $3, $4, $5) " +
+        "ON CONFLICT (id) DO NOTHING",
+      [
+        identity.networkPassphrase,
+        identity.factoryContractId,
+        identity.reputationContractId,
+        identity.usdcTokenContractId,
+        configuredHash,
+      ],
+    );
+    console.log(
+      `[migrate] Recorded deployment identity (hash ${configuredHash.slice(0, 12)}…) ` +
+        `for network ${identity.networkPassphrase} / factory ${identity.factoryContractId}`,
+    );
+    return identity;
+  }
+
+  const stored = rows[0];
+  if (stored.identity_hash === configuredHash) {
+    return {
+      networkPassphrase: stored.network_passphrase,
+      factoryContractId: stored.factory_contract_id,
+      reputationContractId: stored.reputation_contract_id,
+      usdcTokenContractId: stored.usdc_token_contract_id,
+    };
+  }
+
+  throw new Error(
+    `[migrate] Deployment identity mismatch — refusing to start.\n` +
+      `This database's indexer state (circles, checkpoints, cursors) was produced by a different deployment.\n` +
+      `  Stored identity:\n` +
+      `    networkPassphrase:      ${stored.network_passphrase}\n` +
+      `    factoryContractId:      ${stored.factory_contract_id}\n` +
+      `    reputationContractId:   ${stored.reputation_contract_id}\n` +
+      `    usdcTokenContractId:    ${stored.usdc_token_contract_id}\n` +
+      `    identityHash:           ${stored.identity_hash}\n` +
+      `  Configured identity:\n` +
+      `    networkPassphrase:      ${identity.networkPassphrase}\n` +
+      `    factoryContractId:      ${identity.factoryContractId}\n` +
+      `    reputationContractId:   ${identity.reputationContractId}\n` +
+      `    usdcTokenContractId:    ${identity.usdcTokenContractId}\n` +
+      `    identityHash:           ${configuredHash}\n` +
+      `To proceed, either restore the original configuration, or perform an explicit reindex:\n` +
+      `  1. Stop all indexer replicas.\n` +
+      `  2. Clear the stored identity (e.g. \`DELETE FROM deployment_identity WHERE id = 1;\` or ` +
+      `\`npm run migrate:reset-identity\`).\n` +
+      `  3. Run the documented full replay: \`npm run replay -- --mode full --from 0 --confirm\`.\n` +
+      `  4. Restart the indexer.`,
+  );
+}
+
+/**
+ * Explicit migration path for intentionally pointing an existing database at a
+ * new deployment.  Removes the stored identity record so the next startup
+ * records the newly configured one.  Callers are expected to have stopped all
+ * replicas and to run a full replay afterwards.
+ */
+export async function resetDeploymentIdentity(
+  existingClient?: import("pg").PoolClient,
+): Promise<void> {
+  await ensureDeploymentIdentityTable(existingClient);
+  const query = existingClient
+    ? (text: string) => existingClient.query(text)
+    : (text: string) => pool.query(text);
+  await query("DELETE FROM deployment_identity WHERE id = 1");
+  console.warn(
+    "[migrate] Cleared stored deployment identity. Run a full replay " +
+      "(`npm run replay -- --mode full --from 0 --confirm`) before restarting the indexer.",
+  );
+}
+
+// ─── Poller lease table (Issue #925) ───────────────────────────────────────
+
+/**
+ * Ensures the poller_leases table exists.  schema.sql creates it for fresh
+ * databases; this helper covers databases created before the table was
+ * introduced so lease acquisition never fails with "relation does not exist".
+ */
+export async function ensurePollerLeaseTable(
+  existingClient?: import("pg").PoolClient,
+): Promise<void> {
+  const query = existingClient
+    ? (text: string) => existingClient.query(text)
+    : (text: string) => pool.query(text);
+  await query(`
+    CREATE TABLE IF NOT EXISTS poller_leases (
+      lease_name TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
 function logStatus(status: MigrationStatus) {
   console.log(
     `[migrate] Schema version: ${status.currentVersion ?? "(none applied)"} ` +
@@ -289,6 +480,11 @@ export async function runMigrations(): Promise<MigrationStatus> {
       console.log(`[migrate] ${health.summary}`);
     }
 
+    // Ensure the deployment identity and poller lease tables exist for
+    // databases created before those tables were introduced.
+    await ensureDeploymentIdentityTable(client);
+    await ensurePollerLeaseTable(client);
+
     // ── Additive migrations ──────────────────────────────────────────────────
     const files = migrationFilesOnDisk();
     if (files.length === 0) {
@@ -331,12 +527,18 @@ export async function runMigrations(): Promise<MigrationStatus> {
   return status;
 }
 
-// Run directly: npx ts-node src/db/migrate.ts [--status] [--check]
+// Run directly: npx ts-node src/db/migrate.ts [--status] [--check] [--reset-identity]
 if (require.main === module) {
   const statusOnly = process.argv.includes("--status");
   const checkOnly = process.argv.includes("--check");
+  const resetIdentity = process.argv.includes("--reset-identity");
 
   async function run(): Promise<number> {
+    if (resetIdentity) {
+      await resetDeploymentIdentity();
+      return 0;
+    }
+
     if (checkOnly) {
       const health = await checkMigrationHealth();
       console.log(`[migrate] Health state: ${health.state}`);

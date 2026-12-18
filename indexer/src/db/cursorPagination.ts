@@ -127,6 +127,30 @@ export function decodeCursor(cursor: string): Record<string, string> | null {
 export type CursorDirection = "asc" | "desc";
 
 /**
+ * Validate that a cursor field set ends with a unique tie-breaker.
+ *
+ * Deterministic keyset pagination requires a TOTAL order: the leading sort
+ * fields (e.g. `ledger`) may be non-unique, so the final cursor field MUST be
+ * a stable, unique stored identifier (e.g. `id`). Without it, rows that share
+ * the same leading values have an ambiguous relative order, which causes
+ * duplicates or skipped rows when records are inserted between page reads.
+ *
+ * Throws if the field set is empty or if the last field is not a recognized
+ * unique tie-breaker.
+ */
+export function assertUniqueTieBreaker(cursorFields: string[]): void {
+  if (cursorFields.length === 0) {
+    throw new Error("cursorFields must not be empty");
+  }
+  const tieBreaker = cursorFields[cursorFields.length - 1];
+  if (tieBreaker !== "id") {
+    throw new Error(
+      `cursorFields must end with a unique tie-breaker ("id"); got "${tieBreaker}"`,
+    );
+  }
+}
+
+/**
  * Options for cursor-based query.
  */
 export interface CursorQueryOptions {
@@ -203,6 +227,10 @@ export async function queryWithCursor<T extends Record<string, unknown>>(
 
   // Enforce limit bounds
   const safeLimit = Math.min(Math.max(1, limit), maxLimit);
+
+  // Reject cursor field sets that lack a unique tie-breaker: without one the
+  // ordering is not total and pagination can duplicate or skip rows.
+  assertUniqueTieBreaker(cursorFields);
 
   // Build ORDER BY with explicit direction
   const cursorFieldsSelect = cursorFields.join(", ");
@@ -373,6 +401,32 @@ export async function queryCirclesWithCursor(
  * Query contributions with stable cursor pagination.
  * Uses (ledger, id) as cursor for uniqueness.
  *
+ * DETERMINISTIC ORDERING (Issue #938):
+ * A member's contribution history can contain multiple rows at the same
+ * `ledger` (and timestamp). Ordering by `ledger` alone is NOT deterministic:
+ * ties have an arbitrary relative order, so page-based queries can return
+ * duplicates or miss rows, especially when new contributions are inserted
+ * while a client is paginating. `id` (the stable stored row identity) is the
+ * unique tie-breaker that makes the order total:
+ *
+ *   ORDER BY ledger DESC, id DESC   -- cursor fields: ["ledger", "id"]
+ *
+ * The cursor comparison mirrors this exactly: `ledger < :ledger OR
+ * (ledger = :ledger AND id < :id)` for DESC traversal, so every row is
+ * visited exactly once over a fixed dataset.
+ *
+ * RELATIONSHIP TO PAGE-NUMBER PAGINATION (api.ts):
+ * The contribution endpoint in `api.ts` currently exposes page-number
+ * (OFFSET/LIMIT) pagination. Page numbers are inherently unstable under
+ * concurrent inserts because OFFSET counts rows, not positions. Any
+ * page-number query over contributions MUST use the same total ordering
+ * (`ledger DESC, id DESC`) so that a fixed dataset is returned in a
+ * deterministic order and repeated reads agree. When the endpoint migrates
+ * to cursor-only pagination, it must preserve the (ledger, id) cursor wire
+ * contract described above; changing the field set or its encoding is a
+ * wire-breaking change requiring a CURSOR_VERSION bump and deprecation
+ * window.
+ *
  * CONTRACT: the (ledger, id) cursor shape is part of the public read-model
  * wire format. Changing it is wire-breaking and must follow the versioned
  * deprecation policy (see the wire-format contract note above).
@@ -390,6 +444,8 @@ export async function queryContributionsWithCursor(
   ledger: number;
   id: number;
 }>> {
+  // `id` is the unique tie-breaker required for deterministic pagination when
+  // multiple contributions share the same ledger.
   const cursorFields = ["ledger", "id"];
   const where: string[] = ["member_address = $1"];
   const params: unknown[] = [memberAddress];
