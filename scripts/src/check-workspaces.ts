@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { extname, join, relative, resolve } from 'node:path';
 
 interface PackageJson {
   name?: string;
@@ -35,6 +35,84 @@ interface Lockfile {
 const ROOT = resolve(__dirname, '..', '..');
 const ROOT_PACKAGE_JSON = join(ROOT, 'package.json');
 const ROOT_LOCKFILE = join(ROOT, 'package-lock.json');
+const BOUNDARY_EXCEPTIONS_FILE = join(ROOT, 'scripts', 'workspace-boundary-exceptions.json');
+
+const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'coverage',
+  '.cache',
+  '.next',
+  '.turbo',
+  '.output',
+]);
+
+/**
+ * Intended workspace dependency graph.
+ *
+ * Keys are workspace directory names (relative to the repository root, using
+ * forward slashes). Values list the workspaces that the key is allowed to
+ * depend on at runtime. Any cross-workspace import that is not listed here is
+ * prohibited unless it is type-only (see `typeOnlyAllowed`) or explicitly
+ * allowlisted in `scripts/workspace-boundary-exceptions.json`.
+ *
+ * Type-only imports (`import type`, `export type`, and inline `type`
+ * specifiers) are tracked separately from runtime imports so that coupling is
+ * visible without blocking type sharing.
+ */
+interface BoundaryRule {
+  /** Workspaces this package may import at runtime. */
+  runtime: string[];
+  /** Workspaces this package may import for types only. */
+  typeOnly: string[];
+  /** Human-readable description of the package's trust boundary. */
+  description: string;
+}
+
+const BOUNDARY_RULES: Record<string, BoundaryRule> = {
+  'apps/app': {
+    runtime: [],
+    typeOnly: ['packages/sdk'],
+    description: 'Browser application; must not reach server-only database or indexer code.',
+  },
+  'packages/sdk': {
+    runtime: [],
+    typeOnly: [],
+    description: 'Shared SDK consumed by browser and server code; must stay environment-agnostic.',
+  },
+  'apps/indexer': {
+    runtime: [],
+    typeOnly: ['packages/sdk'],
+    description: 'Server-side indexer; may not depend on browser application code.',
+  },
+  'scripts': {
+    runtime: [],
+    typeOnly: [],
+    description: 'Repository tooling; must not depend on frontend application libraries.',
+  },
+};
+
+interface BoundaryException {
+  /** Importing workspace (relative path, e.g. "apps/app"). */
+  from: string;
+  /** Imported workspace (relative path, e.g. "apps/indexer"). */
+  to: string;
+  /** Optional module specifier prefix to narrow the exception. */
+  specifier?: string;
+  /** "runtime" or "type-only". */
+  kind: 'runtime' | 'type-only';
+  /** Required justification for reviewers. */
+  justification: string;
+}
+
+interface ImportRecord {
+  specifier: string;
+  typeOnly: boolean;
+  line: number;
+}
 
 const errors: string[] = [];
 const warnings: string[] = [];
@@ -81,6 +159,170 @@ function expandWorkspacePatterns(patterns: string[]): string[] {
     }
   }
   return [...dirs].sort();
+}
+
+function collectSourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  function walk(current: string): void {
+    let entries: string[];
+    try {
+      entries = readdirSync(current);
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (IGNORED_DIRS.has(entry)) continue;
+      const full = join(current, entry);
+      let stat;
+      try {
+        stat = statSync(full);
+      } catch {
+        continue;
+      }
+      if (stat.isDirectory()) {
+        walk(full);
+      } else if (SOURCE_EXTENSIONS.has(extname(entry))) {
+        files.push(full);
+      }
+    }
+  }
+  walk(dir);
+  return files.sort();
+}
+
+/**
+ * Extracts import/export specifiers from a source file, classifying each as
+ * type-only or runtime. This is a deliberately small regex-based scanner: it
+ * covers the import forms used in this repository without pulling in a full
+ * parser.
+ */
+function extractImports(source: string): ImportRecord[] {
+  const records: ImportRecord[] = [];
+  const lines = source.split(/\r?\n/);
+
+  const pushMatches = (regex: RegExp, typeOnly: boolean): void => {
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      regex.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(line)) !== null) {
+        const specifier = match[1];
+        if (specifier) {
+          records.push({ specifier, typeOnly, line: i + 1 });
+        }
+      }
+    }
+  };
+
+  // Type-only forms first so they are not double-counted as runtime.
+  pushMatches(/^\s*import\s+type\s+[^'"]*?from\s+['"]([^'"]+)['"]/g, true);
+  pushMatches(/^\s*export\s+type\s+[^'"]*?from\s+['"]([^'"]+)['"]/g, true);
+  pushMatches(/^\s*import\s+type\s+['"]([^'"]+)['"]/g, true);
+
+  // Runtime forms.
+  pushMatches(/^\s*import\s+(?!type\b)[^'"]*?from\s+['"]([^'"]+)['"]/g, false);
+  pushMatches(/^\s*export\s+(?!type\b)[^'"]*?from\s+['"]([^'"]+)['"]/g, false);
+  pushMatches(/^\s*import\s+['"]([^'"]+)['"]/g, false);
+  pushMatches(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g, false);
+  pushMatches(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g, false);
+
+  return records;
+}
+
+function loadBoundaryExceptions(): BoundaryException[] {
+  if (!existsSync(BOUNDARY_EXCEPTIONS_FILE)) return [];
+  const raw = readJson<{ exceptions?: BoundaryException[] }>(BOUNDARY_EXCEPTIONS_FILE);
+  const list = raw.exceptions ?? [];
+  for (const [index, entry] of list.entries()) {
+    if (!entry.from || !entry.to || !entry.kind) {
+      fail(`workspace-boundary-exceptions.json entry #${index} is missing required fields (from, to, kind).`);
+    }
+    if (!entry.justification || entry.justification.trim().length === 0) {
+      fail(`workspace-boundary-exceptions.json entry #${index} (${entry.from} -> ${entry.to}) must include a non-empty justification.`);
+    }
+  }
+  return list;
+}
+
+function resolveWorkspaceTarget(
+  specifier: string,
+  fromDir: string,
+  workspaceDirs: string[],
+): string | null {
+  // Relative import that escapes into another workspace.
+  if (specifier.startsWith('.')) {
+    const resolved = resolve(fromDir, specifier);
+    for (const dir of workspaceDirs) {
+      if (resolved === dir || resolved.startsWith(dir + '/')) {
+        const rel = relative(ROOT, dir).split('\\').join('/');
+        return rel;
+      }
+    }
+    return null;
+  }
+  // Bare import matching a workspace package name.
+  for (const dir of workspaceDirs) {
+    const pkgPath = join(dir, 'package.json');
+    if (!existsSync(pkgPath)) continue;
+    const pkg = readJson<PackageJson>(pkgPath);
+    if (!pkg.name) continue;
+    if (specifier === pkg.name || specifier.startsWith(`${pkg.name}/`)) {
+      return relative(ROOT, dir).split('\\').join('/');
+    }
+  }
+  return null;
+}
+
+function checkWorkspaceBoundaries(workspaceDirs: string[]): void {
+  const exceptions = loadBoundaryExceptions();
+  const knownWorkspaces = new Set(workspaceDirs.map((d) => relative(ROOT, d).split('\\').join('/')));
+
+  for (const exception of exceptions) {
+    if (!knownWorkspaces.has(exception.from)) {
+      fail(`workspace-boundary-exceptions.json references unknown workspace "${exception.from}".`);
+    }
+    if (!knownWorkspaces.has(exception.to)) {
+      fail(`workspace-boundary-exceptions.json references unknown workspace "${exception.to}".`);
+    }
+  }
+
+  for (const dir of workspaceDirs) {
+    const fromRel = relative(ROOT, dir).split('\\').join('/');
+    const rule = BOUNDARY_RULES[fromRel];
+    if (!rule) {
+      warn(`No workspace boundary rule defined for "${fromRel}"; skipping import scan.`);
+      continue;
+    }
+
+    const files = collectSourceFiles(dir);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      const imports = extractImports(source);
+      for (const record of imports) {
+        const target = resolveWorkspaceTarget(record.specifier, dir, workspaceDirs);
+        if (!target || target === fromRel) continue;
+
+        const allowedList = record.typeOnly ? rule.typeOnly : rule.runtime;
+        if (allowedList.includes(target)) continue;
+
+        const exception = exceptions.find(
+          (e) =>
+            e.from === fromRel &&
+            e.to === target &&
+            e.kind === (record.typeOnly ? 'type-only' : 'runtime') &&
+            (!e.specifier || record.specifier.startsWith(e.specifier)),
+        );
+        if (exception) continue;
+
+        const kindLabel = record.typeOnly ? 'type-only' : 'runtime';
+        const fileRel = relative(ROOT, file).split('\\').join('/');
+        fail(
+          `Prohibited ${kindLabel} workspace dependency: "${fromRel}" imports "${target}" via "${record.specifier}" (${fileRel}:${record.line}). ` +
+            `See docs/workspace-boundaries.md for allowed directions; add a justified entry to scripts/workspace-boundary-exceptions.json if this is intentional.`,
+        );
+      }
+    }
+  }
 }
 
 function findNestedLockfiles(): string[] {
@@ -233,6 +475,9 @@ function main(): void {
     fail(`Unexpected nested lockfile detected: ${file}. Only the root package-lock.json is supported; remove nested lockfiles and install from the repository root.`);
   }
 
+  // Workspace dependency boundaries
+  checkWorkspaceBoundaries(workspaceDirs);
+
   // Verify lockfile is in sync via npm's own check (best-effort)
   try {
     execFileSync('npm', ['ls', '--package-lock-only', '--all', '--json'], {
@@ -275,6 +520,7 @@ function report(): void {
     }
     console.error('');
     console.error('To fix: run "npm install" from the repository root, commit the updated package-lock.json, and ensure no nested lockfiles are committed.');
+    console.error('For workspace boundary violations, see docs/workspace-boundaries.md and scripts/workspace-boundary-exceptions.json.');
     process.exit(1);
   }
   console.log('Workspace / lockfile consistency check passed.');
