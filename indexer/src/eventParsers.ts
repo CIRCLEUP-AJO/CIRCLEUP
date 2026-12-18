@@ -5,9 +5,76 @@
 // LOC and make the parsers independently testable.
 //
 // All three functions throw Error with a descriptive message when the payload
-// is malformed � the caller (indexer.ts event handlers) catches and quarantines
+// is malformed — the caller (indexer.ts event handlers) catches and quarantines
 // the event.  They have no dependencies on the indexer's database, RPC, or
 // logger modules.
+//
+// --- Event catalog alignment (issue 82) --------------------------------------
+//
+// The documented contract event catalog (docs/EVENTS.md, contracts/circle and
+// contracts/circle_factory) is the source of truth for the shapes parsed here.
+// The parsers below are intentionally tolerant of *historical* shapes (e.g.
+// `circle/initialized` emitted without the trailing `members` array, or
+// integer fields arriving as plain `number` instead of `bigint`), but they are
+// strict about *malformed* payloads: a bad payload always throws rather than
+// producing an object with default/zeroed fields.
+//
+// Unknown event variants are never routed through these parsers.  The
+// indexer's event dispatcher must classify an unrecognised topic as an
+// explicit `unknown` result (see `classifyEventTopic` below) so that a newly
+// added contract event variant is preserved and surfaced rather than silently
+// dropped or coerced into a known event.
+//
+// Versioning rule: the event *topic* strings and the positional data tuple
+// layout are the versioned boundary.  Adding a new variant is a non-breaking
+// change (it decodes as `unknown` on older SDKs); changing the arity or field
+// order of an existing variant is a breaking change and requires a new topic
+// suffix (e.g. `circle/joined_v2`).
+
+/** Version of the event decoding boundary implemented by this module. */
+export const EVENT_DECODER_VERSION = 1 as const;
+
+/**
+ * Canonical list of event topics this decoder understands.  Any topic not in
+ * this list must be surfaced as an `unknown` event, never dropped.
+ */
+export const KNOWN_EVENT_TOPICS = [
+  "circle/initialized",
+  "circle/joined",
+  "circle/active",
+  "circle/contributed",
+  "circle/payout",
+  "circle/completed",
+  "circle/cancelled",
+  "factory/circle_created",
+] as const;
+
+export type KnownEventTopic = (typeof KNOWN_EVENT_TOPICS)[number];
+
+export type EventTopicClassification =
+  | { kind: "known"; topic: KnownEventTopic }
+  | { kind: "unknown"; topic: string };
+
+/**
+ * Classify a raw event topic string against the documented catalog.
+ *
+ * Unknown topics are returned as `{ kind: "unknown", topic }` so callers can
+ * persist/forward them without guessing at a payload shape.  This is the
+ * guard that prevents a new contract event variant from being silently
+ * dropped or mistaken for a known event.
+ */
+export function classifyEventTopic(topic: unknown): EventTopicClassification {
+  if (typeof topic !== "string" || topic.length === 0) {
+    throw new Error(
+      `event topic must be a non-empty string, got ${JSON.stringify(topic)}`,
+    );
+  }
+  if ((KNOWN_EVENT_TOPICS as readonly string[]).includes(topic)) {
+    return { kind: "known", topic: topic as KnownEventTopic };
+  }
+  return { kind: "unknown", topic };
+}
+
 export function parseInitializedEvent(value: unknown): {
   circleAddress: string;
   memberCount: number;
@@ -58,6 +125,9 @@ export function parseInitializedEvent(value: unknown): {
     );
   }
 
+  // Historical shape: the original `circle/initialized` payload was a 3-tuple
+  // without `members`.  A 4th element, when present, must be a valid address
+  // array matching `member_count`; anything else is malformed.
   let members: string[] | null = null;
   if (value.length > 3) {
     const rawMembers = value[3];
@@ -86,14 +156,14 @@ export function parseInitializedEvent(value: unknown): {
 /**
  * Parse the data payload of a `circle/joined` event.
  *
- * Contract data tuple (contracts/circle/src/lib.rs — `join` entry-point):
+ * Contract data tuple (contracts/circle/src/lib.rs â€” `join` entry-point):
  *   (circle_address: Address, member: Address, join_order: u32, collateral: i128)
  *
  * Invariants:
  *   - `join_order` is in `[1, member_count]` (1-based join-queue position).
  *   - When `join_order == member_count` the circle transitions to Active and
  *     a `circle/active` event follows in the same transaction.
- *   - `collateral` equals `round_amount × COLLATERAL_MULTIPLIER` (always ≥ 0).
+ *   - `collateral` equals `round_amount Ã— COLLATERAL_MULTIPLIER` (always â‰¥ 0).
  *
  * @throws `Error` with a descriptive message when the payload is malformed or
  *   any field has an unexpected type/value.
@@ -129,10 +199,10 @@ export function parseJoinedEvent(value: unknown): {
   }
   if (typeof joinOrder !== "number" || !Number.isInteger(joinOrder) || joinOrder < 1) {
     throw new Error(
-      `circle/joined: join_order must be a positive integer (≥ 1), got ${JSON.stringify(joinOrder)}`,
+      `circle/joined: join_order must be a positive integer (â‰¥ 1), got ${JSON.stringify(joinOrder)}`,
     );
   }
-  // collateral is i128 → bigint after scValToNative; accept plain numbers too
+  // collateral is i128 â†’ bigint after scValToNative; accept plain numbers too
   // (narrower integer types on older SDK versions).
   let collateralBig: bigint;
   if (typeof collateral === "bigint") {
@@ -187,4 +257,48 @@ export function parseCircleCreatedEvent(value: unknown): {
     );
   }
   return { circleAddress, creator, circleIndex };
+}
+
+/**
+ * Decode a raw event into a discriminated union result.
+ *
+ * - `{ kind: "known", topic, payload }` — a documented event decoded by the
+ *   matching parser above.
+ * - `{ kind: "unknown", topic, rawData }` — a topic outside the documented
+ *   catalog; the raw payload is preserved verbatim so integrators can inspect
+ *   or forward it.
+ *
+ * Malformed payloads for a *known* topic throw (via the underlying parser) so
+ * they can never be mistaken for a valid event with default values.
+ */
+export type DecodedEvent =
+  | {
+      kind: "known";
+      topic: KnownEventTopic;
+      payload: unknown;
+    }
+  | {
+      kind: "unknown";
+      topic: string;
+      rawData: unknown;
+    };
+
+export function decodeEvent(topic: unknown, data: unknown): DecodedEvent {
+  const classification = classifyEventTopic(topic);
+  if (classification.kind === "unknown") {
+    return { kind: "unknown", topic: classification.topic, rawData: data };
+  }
+
+  switch (classification.topic) {
+    case "circle/initialized":
+      return { kind: "known", topic: classification.topic, payload: parseInitializedEvent(data) };
+    case "circle/joined":
+      return { kind: "known", topic: classification.topic, payload: parseJoinedEvent(data) };
+    case "factory/circle_created":
+      return { kind: "known", topic: classification.topic, payload: parseCircleCreatedEvent(data) };
+    default:
+      // Known topic without a dedicated parser yet: preserve the raw payload
+      // rather than inventing a shape.
+      return { kind: "known", topic: classification.topic, payload: data };
+  }
 }

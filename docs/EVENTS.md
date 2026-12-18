@@ -2,6 +2,106 @@
 
 This document provides a complete reference for all events emitted by the CircleUp contracts. Events are part of the permanent public history and are used by the indexer to project state into PostgreSQL.
 
+## Decoding Events in the SDK
+
+Event decoding is a **supported, versioned public SDK boundary**. Integrators who consume Soroban events directly (from RPC `getEvents`, a stream, or an archive) should use the SDK decoder rather than re-implementing topic/data parsing. The indexer uses the same decoder internally; the SDK does **not** expose indexer database projections (PostgreSQL tables, columns, or upsert semantics) as contract semantics.
+
+### Entry point
+
+```ts
+import { decodeCircleUpEvent, decodeCircleUpEvents } from "@circleup/sdk";
+
+const result = decodeCircleUpEvent({
+  topics: rawEvent.topic,   // XDR-decoded ScVal[]
+  data: rawEvent.value,     // XDR-decoded ScVal
+  ledger: rawEvent.ledger,
+  txHash: rawEvent.txHash,
+  eventIndex: rawEvent.index,
+});
+
+switch (result.kind) {
+  case "known":
+    // result.event is a discriminated union member (see below)
+    break;
+  case "unknown":
+    // A well-formed event this SDK version does not model yet.
+    // result.source / result.name are preserved; payload is NOT defaulted.
+    break;
+  case "malformed":
+    // Topics/data did not match any documented shape.
+    // result.reason explains why; never treat as a valid event.
+    break;
+}
+```
+
+`decodeCircleUpEvents` applies the same logic to a batch and returns results in input order, so a single bad event never aborts a stream.
+
+### Result contract
+
+Decoding never throws for bad input and never fabricates default values. Every call returns exactly one of:
+
+| `kind` | Meaning | Guarantees |
+|--------|---------|------------|
+| `"known"` | Topics matched a documented event **and** the data tuple matched a supported shape (including historical/legacy shapes). | `event` is fully typed; all fields are present and validated. |
+| `"unknown"` | Topics are a well-formed `(family, name)` pair that this SDK version does not model (e.g. a newly added event variant). | `source`, `name`, and the raw `topics`/`data` are preserved. No payload fields are synthesized. |
+| `"malformed"` | Topics are not a valid `(family, name)` pair, or the data tuple does not match any supported shape for that event (wrong arity, wrong type, truncated). | `reason` is a machine-readable string; no `event` is returned. |
+
+Rules integrators can rely on:
+
+- An `"unknown"` or `"malformed"` result is **never** returned as a `"known"` event with default/zero fields.
+- Unknown variants are representable, so a new contract event is surfaced (not silently dropped) and can be logged or forwarded.
+- Malformed events are distinguishable from unknown ones, so alerting can treat them differently.
+
+### Event envelope
+
+Every `"known"` result carries a common envelope plus a typed payload:
+
+```ts
+interface CircleUpEventEnvelope {
+  source: "factory" | "circle" | "reputation"; // event family from topic[0]
+  name: string;                                // event name from topic[1]
+  ledger: number;                              // ledger sequence
+  txHash: string;                              // transaction hash
+  eventIndex: number;                          // index within the transaction
+  payload: CircleUpEventPayload;               // discriminated union, see below
+}
+```
+
+`payload` is a discriminated union keyed by `type` (e.g. `"circle/payout"`, `"factory/circle_created"`, `"reputation/score_updated"`), with one member per documented event below. Ordering is preserved from the chain: events are ordered by `(ledger, txHash, eventIndex)`.
+
+### Versioning of the decoder
+
+- The decoder is versioned with the SDK package. A given SDK version decodes every event shape documented in this catalog up to and including that version, **plus** historical/legacy shapes (e.g. `reputation/increment`, v1 `circle/initialized` without `members`).
+- New event variants or appended data fields are additive: older SDK versions return `"unknown"` (or `"malformed"` if the arity changed) rather than mis-decoding.
+- Breaking changes require a new event name (see Compatibility Rules), so existing union members remain stable.
+
+### What is intentionally not part of the SDK boundary
+
+- PostgreSQL tables, columns, and projection/upsert logic (indexer-only).
+- Indexer-internal ordering or dedup keys beyond `(ledger, txHash, eventIndex)`.
+- Any assumption that an event was already projected into a database.
+
+### Example: consuming events directly
+
+```ts
+import { decodeCircleUpEvents } from "@circleup/sdk";
+
+for (const raw of await fetchEventsFromRpc(cursor)) {
+  const results = decodeCircleUpEvents(raw.map(toDecodeInput));
+  for (const r of results) {
+    if (r.kind === "known" && r.event.payload.type === "circle/payout") {
+      console.log(r.event.payload.recipient, r.event.payload.amount);
+    } else if (r.kind === "unknown") {
+      console.warn("unmodelled event", r.source, r.name);
+    } else {
+      console.error("malformed event", r.reason);
+    }
+  }
+}
+```
+
+Fixture coverage for historical event shapes lives alongside the decoder tests; see `indexer/src/fixtures/event-fixtures.ts` for the encoded fixtures and the SDK decoder test suite for the expected `known`/`unknown`/`malformed` outcomes.
+
 ## Event Schema Versioning
 
 - **Topics** (family + name) are immutable for a given event name
@@ -426,4 +526,4 @@ When adding a new field:
 
 ## Fixture Tests
 
-See `indexer/src/fixtures/event-fixtures.ts` for encoded event fixtures that verify decoder correctness. Each event in this catalog has a corresponding fixture test.
+See `indexer/src/fixtures/event-fixtures.ts` for encoded event fixtures that verify decoder correctness. Each event in this catalog has a corresponding fixture test, including historical shapes (v1 `circle/initialized` without `members`, legacy `reputation/increment`). The SDK decoder test suite asserts that every fixture decodes to a `"known"` result, that an unmodelled `(family, name)` pair yields `"unknown"`, and that truncated or mistyped data yields `"malformed"`.

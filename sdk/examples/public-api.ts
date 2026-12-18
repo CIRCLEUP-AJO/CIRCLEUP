@@ -259,3 +259,55 @@ export async function settle(client: CircleUpClient, result: TxResult): Promise<
 
 /** Writes never resend a new transaction automatically; reads retry a bounded number of times. */
 export const sendRetries = RETRY_POLICY.submission.retries; // "same_envelope"
+
+// ─── Runtime-neutral smoke usage (issue #917) ────────────────────────────────
+//
+// Supported runtime targets for the package root ("@circleup/sdk"):
+//
+//   • Browser (Next.js client components / app build) — no browser globals are
+//     read while the module graph is evaluated.
+//   • Node.js (>= 18, ESM or CJS via the package exports map) — server-side
+//     tools and route handlers.
+//   • Server rendering (Next.js RSC / SSR) — importing the root must not touch
+//     `window`, `document`, or open a network connection at module load.
+//
+// Wallet-provider discovery (Freighter, etc.) is intentionally NOT part of the
+// SDK root. It lives in the application adapter, so importing the SDK never
+// executes browser-only code. Constructing a client and calling pure helpers
+// below is safe in every documented runtime and performs no I/O.
+//
+// Explicitly server-only methods (require a Node runtime; they fail with typed
+// guidance when invoked in an unsupported environment):
+//   • `CircleUpClient` file/keystore-backed signing helpers (Node-only).
+//   • Any helper documented as "server-only" in its JSDoc.
+//
+// Everything exercised in this section must run with `window === undefined`
+// and must not issue a network request.
+
+/** True when the current runtime exposes a browser `window` global. */
+export function hasBrowserGlobals(): boolean {
+  return typeof (globalThis as { window?: unknown }).window !== "undefined";
+}
+
+/**
+ * Construct a client and run pure helpers without any browser globals.
+ * Safe to call from a Node process, a Next.js server component, or the browser.
+ */
+export function runtimeNeutralSmoke(): {
+  browser: boolean;
+  stroops: bigint;
+  network: NetworkConfig;
+  identity: NetworkIdentity;
+  errorCode: SdkErrorInfo["code"];
+} {
+  const client = makeClient();
+  // Construction must not open a connection or touch browser globals.
+  void client;
+  return {
+    browser: hasBrowserGlobals(),
+    stroops: usdcToStroops(1),
+    network: getNetworkConfig("testnet"),
+    identity: standaloneIdentity(),
+    errorCode: classifySdkError(new Error("smoke")).code,
+  };
+}
