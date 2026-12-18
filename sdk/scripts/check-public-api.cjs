@@ -329,6 +329,9 @@ if (!fs.existsSync(snapshotPath)) {
 if (problems.length > 0) {
   console.error(`Public API check failed (${problems.length} problem${problems.length === 1 ? "" : "s"}):`);
   for (const p of problems) console.error(`  • ${p}`);
+  console.error("Remediation: rebuild the SDK (npm run build), fix the reported API/wire-contract issues,");
+  console.error("then re-run the release gate (npm run release:gate) before publishing.");
   process.exit(1);
 }
 console.log("Public API check passed.");
+=======
