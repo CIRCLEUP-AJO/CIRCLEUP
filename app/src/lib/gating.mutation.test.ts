@@ -737,6 +737,7 @@ describe("MutationGuard: deadline_not_passed for default", () => {
     assertAllowed("contribute", atDeadline);
     assertBlocked("default", atDeadline, "deadline_not_passed");
   });
+<<<<<<< HEAD
 
   test("one ledger before the deadline, contribution remains open and default is blocked", () => {
     const beforeDeadline = makeSnap({
@@ -748,6 +749,8 @@ describe("MutationGuard: deadline_not_passed for default", () => {
     assertAllowed("contribute", beforeDeadline);
     assertBlocked("default", beforeDeadline, "deadline_not_passed");
   });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

@@ -135,12 +135,15 @@ pub enum ReputationError {
     /// `add_authorized_caller` was asked to re-register an address that has
     /// already been revoked.  Revocation cannot be undone.
     CallerRevoked = 5,
+<<<<<<< HEAD
     /// `increment` would overflow the stored `u32` score.
     ScoreOverflow = 6,
     /// `initialize` was called after a previous successful call.
     AlreadyInitialized = 7,
     /// `initialize` was re-entered while initialization was in progress.
     InitializeInProgress = 8,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
@@ -213,7 +216,11 @@ impl ReputationContract {
         // introduces a cross-contract call here) sees this flag and panics
         // immediately, preventing partial state from being observed or committed.
         if env.storage().instance().has(&DataKey::Initializing) {
+<<<<<<< HEAD
             env.panic_with_error(ReputationError::InitializeInProgress);
+=======
+            panic!("initialize already in progress");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
         env.storage().instance().set(&DataKey::Initializing, &true);
 
@@ -391,9 +398,15 @@ impl ReputationContract {
             .get(&DataKey::Score(member.clone()))
             .unwrap_or(0);
 
+<<<<<<< HEAD
         let Some(new_score) = current.checked_add(1) else {
             return Err(ReputationError::ScoreOverflow);
         };
+=======
+        // `overflow-checks` is on for the release profile, so an overflow traps
+        // and aborts the transaction rather than wrapping the score back to 0.
+        let new_score = current + 1;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
         env.storage()
             .persistent()
@@ -454,18 +467,25 @@ impl ReputationContract {
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
+<<<<<<< HEAD
 
 #[cfg(test)]
 mod overflow_tests;
 
 #[cfg(test)]
 mod authorization_invariants_tests;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
+<<<<<<< HEAD
     use soroban_sdk::testutils::{storage::Persistent, Address as _, Events, Ledger};
+=======
+    use soroban_sdk::testutils::{Address as _, Events};
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     use soroban_sdk::{Env, FromVal, TryFromVal, Val};
 
     // ── Fixture ───────────────────────────────────────────────────────────────
@@ -540,6 +560,7 @@ mod tests {
     /// and never finds anything.
     fn events_named(env: &Env, name: &str) -> std::vec::Vec<Val> {
         let target = Symbol::new(env, name);
+<<<<<<< HEAD
         let target_val = target.to_val();
         let target_xdr: soroban_sdk::xdr::ScVal = match soroban_sdk::xdr::ScVal::try_from_val(env, &target_val) {
             Ok(v) => v,
@@ -557,6 +578,19 @@ mod tests {
                     None
                 }
             })
+=======
+        env.events()
+            .all()
+            .into_iter()
+            .filter(|(_contract, topics, _data)| {
+                topics
+                    .get(1)
+                    .and_then(|topic| Symbol::try_from_val(env, &topic).ok())
+                    .map(|topic| topic == target)
+                    .unwrap_or(false)
+            })
+            .map(|(_contract, _topics, data)| data)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             .collect()
     }
 
@@ -577,6 +611,7 @@ mod tests {
     }
 
     #[test]
+<<<<<<< HEAD
     fn test_double_initialize_panics() {
         let s = setup();
         let result = s.client.try_initialize(&s.admin);
@@ -587,6 +622,12 @@ mod tests {
             ReputationError::try_from(sdk_error).expect("must be a typed ReputationError"),
             ReputationError::AlreadyInitialized
         );
+=======
+    #[should_panic(expected = "already initialized")]
+    fn test_double_initialize_panics() {
+        let s = setup();
+        s.client.initialize(&s.admin);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     #[test]
@@ -606,8 +647,15 @@ mod tests {
 
     /// The reentrancy guard (DataKey::Initializing) is set before any other
     /// storage write in `initialize`.  Simulating a reentrant call by
+<<<<<<< HEAD
     /// pre-setting the flag must return its stable typed error.
     #[test]
+=======
+    /// pre-setting the flag must cause initialize to panic with
+    /// "initialize already in progress" rather than proceeding.
+    #[test]
+    #[should_panic(expected = "initialize already in progress")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_initialize_reentrancy_guard_fires() {
         let env = Env::default();
         env.mock_all_auths();
@@ -622,6 +670,7 @@ mod tests {
                 .set(&DataKey::Initializing, &true);
         });
 
+<<<<<<< HEAD
         let result = client.try_initialize(&Address::generate(&env));
         let Err(Ok(sdk_error)) = result else {
             panic!("expected typed ReputationError for initialize in progress");
@@ -630,6 +679,10 @@ mod tests {
             ReputationError::try_from(sdk_error).expect("must be a typed ReputationError"),
             ReputationError::InitializeInProgress
         );
+=======
+        // Must panic: Initializing flag already set.
+        client.initialize(&Address::generate(&env));
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     /// After a reentrancy-guard failure the Admin key must remain absent,
@@ -1090,7 +1143,13 @@ mod tests {
         );
     }
 
+<<<<<<< HEAD
     /// Incrementing from u32::MAX returns a typed error rather than wrapping.
+=======
+    /// Incrementing from u32::MAX must trap rather than silently wrap back to 0.
+    /// The release profile sets overflow-checks = true; in the test environment
+    /// Rust's debug overflow checks also fire, so this panic is deterministic.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     #[test]
     fn test_score_overflow_at_u32_max_traps() {
         let s = setup();
@@ -1099,7 +1158,14 @@ mod tests {
         force_score(&s, &member, u32::MAX);
         // The increment must fail (overflow trap) rather than wrap to 0.
         let result = s.client.try_increment(&s.contract_id, &member);
+<<<<<<< HEAD
         assert_eq!(result, Err(Ok(ReputationError::ScoreOverflow)));
+=======
+        assert!(
+            result.is_err(),
+            "score must not silently wrap past u32::MAX — the operation must trap"
+        );
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         // The failed call must leave the score unchanged at u32::MAX.
         assert_eq!(
             s.client.score(&member),
@@ -1215,6 +1281,7 @@ mod tests {
     }
 
     #[test]
+<<<<<<< HEAD
     fn issue_713_increment_renews_persistent_score_ttl() {
         let s = setup();
         let member = Address::generate(&s.env);
@@ -1241,6 +1308,8 @@ mod tests {
     }
 
     #[test]
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_increment_multiple_times() {
         let s = setup();
         let member = Address::generate(&s.env);
@@ -1357,9 +1426,14 @@ mod tests {
         let s = setup();
         let circle = Address::generate(&s.env);
         s.client.add_authorized_caller(&s.admin, &circle);
+<<<<<<< HEAD
         assert_eq!(events_named(&s.env, "caller_added").len(), 1);
         s.client.add_authorized_caller(&s.admin, &circle);
         assert_eq!(events_named(&s.env, "caller_added").len(), 0);
+=======
+        s.client.add_authorized_caller(&s.admin, &circle);
+        assert_eq!(events_named(&s.env, "caller_added").len(), 1);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     /// A rejected re-registration must leave no trace in the event stream
@@ -1369,6 +1443,7 @@ mod tests {
         let s = setup();
         let circle = Address::generate(&s.env);
         s.client.add_authorized_caller(&s.admin, &circle);
+<<<<<<< HEAD
         assert_eq!(events_named(&s.env, "caller_added").len(), 1);
         s.client.remove_authorized_caller(&s.admin, &circle);
         assert_eq!(events_named(&s.env, "caller_removed").len(), 1);
@@ -1376,5 +1451,12 @@ mod tests {
 
         assert_eq!(events_named(&s.env, "caller_added").len(), 0);
         assert_eq!(events_named(&s.env, "caller_removed").len(), 0);
+=======
+        s.client.remove_authorized_caller(&s.admin, &circle);
+        let _ = s.client.try_add_authorized_caller(&s.admin, &circle);
+
+        assert_eq!(events_named(&s.env, "caller_added").len(), 1);
+        assert_eq!(events_named(&s.env, "caller_removed").len(), 1);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 }

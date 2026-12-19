@@ -9,6 +9,7 @@ import {
   type CircleStatusPresentation,
 } from "./circleStatus";
 
+<<<<<<< HEAD
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 /**
@@ -44,6 +45,8 @@ const MALFORMED_STATUS_FIXTURES: unknown[] = [
   () => "Active",
 ];
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Supported values ─────────────────────────────────────────────────────────
 
 const SUPPORTED: Record<CircleStatus, Partial<CircleStatusPresentation>> = {
@@ -88,6 +91,7 @@ describe("circleStatus — supported values", () => {
     expect(isKnownCircleStatus(undefined)).toBe(false);
     expect(isKnownCircleStatus(123)).toBe(false);
   });
+<<<<<<< HEAD
 
   it("normalizes every known status to itself (case/whitespace-insensitive)", () => {
     for (const status of ALL_CIRCLE_STATUSES) {
@@ -105,6 +109,8 @@ describe("circleStatus — supported values", () => {
       expect(meta.actionsEnabled).toBe(true);
     }
   });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 // ─── Unknown values ───────────────────────────────────────────────────────────
@@ -138,6 +144,7 @@ describe("circleStatus — unknown values (safe fallback)", () => {
     const labels = new Set(ALL_CIRCLE_STATUSES.map((s) => getCircleStatusMeta(s).label));
     expect(labels.has(getCircleStatusMeta("bogus").label)).toBe(false);
   });
+<<<<<<< HEAD
 
   it.each(FUTURE_STATUS_FIXTURES)(
     "normalizes future status %s to 'unknown'",
@@ -204,4 +211,6 @@ describe("circleStatus — unknown values (safe fallback)", () => {
       expect(getCircleStatusMeta(value).actionsEnabled).toBe(false);
     }
   });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });

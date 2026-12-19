@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 import { pool, withPoolCleanup } from "./pool";
+=======
+import { pool } from "./pool";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /**
  * Runs EXPLAIN ANALYZE against the API's frequent query shapes so the
@@ -273,10 +277,18 @@ async function main() {
     );
     for (const note of notes) console.log(`  - ${note}`);
   }
+<<<<<<< HEAD
 }
 
 if (require.main === module) {
   withPoolCleanup(main).catch((err) => {
+=======
+  await pool.end();
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     console.error("[explain] Error:", err);
     process.exit(1);
   });

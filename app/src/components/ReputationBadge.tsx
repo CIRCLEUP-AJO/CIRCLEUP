@@ -18,6 +18,7 @@ export interface ReputationLevel {
   description: string;
 }
 
+<<<<<<< HEAD
 // ─── Score Semantics ──────────────────────────────────────────────────────────
 //
 // **What the score means:** Count of completed ROSCA circle rounds.
@@ -28,6 +29,8 @@ export interface ReputationLevel {
 // increasing (never decrease). Scores can be stale or incomplete if the indexer
 // has not caught up. See docs/REPUTATION_SCORE_SEMANTICS.md for full details.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Threshold constants ──────────────────────────────────────────────────────
 //
 // Centralised so tests and callers can import these rather than hard-coding
@@ -198,6 +201,7 @@ export function ReputationBadge({ score, size = "md" }: ReputationBadgeProps) {
 /**
  * ReputationLegend — renders a full tier table explaining each badge level.
  *
+<<<<<<< HEAD
  * **Important:** This legend explains the badge tier bands, not the meaning of
  * the score itself. Users should understand that:
  *
@@ -209,6 +213,8 @@ export function ReputationBadge({ score, size = "md" }: ReputationBadgeProps) {
  *
  * See docs/REPUTATION_SCORE_SEMANTICS.md for complete limitations and guarantees.
  *
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Intended for the reputation profile page to help users understand the scoring
  * system.  Each row shows the badge (colour + shape marker + label) alongside
  * the score range and a plain-text description, so meaning is clear without

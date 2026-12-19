@@ -7,6 +7,7 @@ dotenv.config();
 // deliberately before ./db/migrate and ./indexer run so a misconfigured
 // deploy fails on boot instead of partway through migrations or polling.
 import { PORT, SHUTDOWN_GRACE_PERIOD_MS, DB_CONNECT_MAX_RETRIES, DB_CONNECT_BASE_DELAY_MS } from "./config";
+<<<<<<< HEAD
 import { connectWithRetry, pool, closePool } from "./db/pool";
 import { runMigrations, checkMigrationHealth } from "./db/migrate";
 import { startIndexer, stopIndexer } from "./indexer";
@@ -149,12 +150,68 @@ class ShutdownCoordinator {
     }
     this.serverClosed = true;
     const server = this.server;
+=======
+import { connectWithRetry, pool } from "./db/pool";
+import { runMigrations, checkMigrationHealth } from "./db/migrate";
+import { startIndexer, stopIndexer } from "./indexer";
+import { createApp } from "./api";
+import type { Server } from "http";
+
+let shuttingDown = false;
+
+async function gracefulShutdown(server: Server, signal: string): Promise<void> {
+  if (shuttingDown) {
+    console.log(
+      `[circleup-indexer] ${signal} received but shutdown already in progress`,
+    );
+    return;
+  }
+  shuttingDown = true;
+
+  console.log(
+    `[circleup-indexer] Received ${signal} — shutting down gracefully ` +
+      `(grace period: ${SHUTDOWN_GRACE_PERIOD_MS}ms)...`,
+  );
+
+  // Hard-kill timer: if graceful teardown hangs past the configured grace
+  // period (e.g. an RPC call stuck waiting, a slow DB write, or the HTTP
+  // server waiting for a keep-alive connection to drain), force-exit so the
+  // process never blocks a rolling deployment indefinitely.
+  //
+  // The AbortController lets us propagate the deadline into stopIndexer so a
+  // stuck in-flight poll cycle rejects early instead of silently holding open
+  // the Postgres connection that the pool.end() call below needs to close.
+  //
+  // unref() prevents the timer from keeping the event loop alive on its own —
+  // if everything closes cleanly before the deadline the process exits 0
+  // without waiting for the timer to fire.
+  const abortController = new AbortController();
+  const forceExitTimer = setTimeout(() => {
+    abortController.abort();
+    console.error(
+      `[circleup-indexer] Shutdown did not complete within ${SHUTDOWN_GRACE_PERIOD_MS}ms — forcing exit`,
+    );
+    process.exit(1);
+  }, SHUTDOWN_GRACE_PERIOD_MS);
+  forceExitTimer.unref();
+
+  try {
+    // 1. Stop the poller first: refuse new ticks and wait for any in-flight
+    //    ledger ingest to finish so we never exit mid-transaction.  Pass the
+    //    AbortSignal so a stuck RPC call does not block past the grace period.
+    await stopIndexer(abortController.signal);
+
+    // 2. Stop accepting new HTTP requests.  Existing connections are allowed
+    //    to finish (Node drains keep-alive sockets automatically when the
+    //    server is closed).
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await new Promise<void>((resolve, reject) => {
       server.close((err) => {
         if (err) reject(err);
         else resolve();
       });
     });
+<<<<<<< HEAD
     // Close idle keep-alive connections that server.close() leaves open.
     // Available in Node 18.2+; guard so older Node versions don't throw.
     if (typeof (server as { closeAllConnections?: () => void }).closeAllConnections === "function") {
@@ -174,6 +231,23 @@ class ShutdownCoordinator {
 }
 
 const shutdownCoordinator = new ShutdownCoordinator();
+=======
+    console.log("[circleup-indexer] HTTP server closed");
+
+    // 3. Release all Postgres connections only after both the poller and the
+    //    HTTP server have stopped issuing queries.
+    await pool.end();
+    console.log("[circleup-indexer] Database pool closed");
+
+    clearTimeout(forceExitTimer);
+    console.log("[circleup-indexer] Shutdown complete");
+    process.exit(0);
+  } catch (err) {
+    console.error("[circleup-indexer] Error during graceful shutdown:", err);
+    process.exit(1);
+  }
+}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 async function main() {
   log("info", "indexer_started", {
@@ -186,11 +260,18 @@ async function main() {
   // for the DB container to still be starting up at this point.
   // Retry parameters are read from DB_CONNECT_MAX_RETRIES and
   // DB_CONNECT_BASE_DELAY_MS env vars (defaults: 5 retries, 1000 ms base delay).
+<<<<<<< HEAD
   log("info", "indexer_started", {
     pollIntervalMs: 0,
     eventsLimit: 0,
     startLedger: 0,
   }, `[circleup-indexer] Connecting to Postgres (max ${DB_CONNECT_MAX_RETRIES} attempt(s), base delay ${DB_CONNECT_BASE_DELAY_MS}ms)...`);
+=======
+  console.log(
+    `[circleup-indexer] Connecting to Postgres ` +
+      `(max ${DB_CONNECT_MAX_RETRIES} attempt(s), base delay ${DB_CONNECT_BASE_DELAY_MS}ms)...`,
+  );
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   await connectWithRetry();
 
   // Apply DB schema and all pending additive migrations.
@@ -228,6 +309,7 @@ async function main() {
     console.log(`[circleup-indexer] API listening on http://localhost:${PORT}`);
   });
 
+<<<<<<< HEAD
   // Hand the server to the coordinator so it can be closed during drain.
   shutdownCoordinator.registerServer(server);
 
@@ -245,6 +327,16 @@ async function main() {
   });
   process.on("SIGINT", () => {
     void shutdownCoordinator.shutdown("SIGINT");
+=======
+  // Register signal handlers before startIndexer so a SIGTERM that races
+  // the very first poll tick is still caught and handled cleanly rather than
+  // being delivered to a process with no handler registered yet.
+  process.once("SIGTERM", () => {
+    void gracefulShutdown(server, "SIGTERM");
+  });
+  process.once("SIGINT", () => {
+    void gracefulShutdown(server, "SIGINT");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   // Start event indexer after signal handlers are in place.

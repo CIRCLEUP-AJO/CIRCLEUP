@@ -8,20 +8,29 @@
 -- trace was a log line, so a poison event could be skipped indefinitely
 -- without anyone finding it.
 --
+<<<<<<< HEAD
 -- One row per failed event, keyed by the canonical event identity (ledger /
 -- transaction / event position — no payload). Repeat failures of the same
 -- event increment `attempts` instead of inserting a second row, so a
 -- duplicate delivery can never advance the event projection twice. The row is
 -- "open" until:
+=======
+-- One row per failed event, keyed by the RPC event id (ledger / transaction /
+-- event position — no payload). Repeat failures of the same event increment
+-- `attempts`. The row is "open" until:
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 --   resolved_at      — set by processLedger, in the same transaction, when the
 --                      event later ingests successfully (retry / replay);
 --   acknowledged_at  — set by an operator who accepts the skip.
 --
 -- Privacy: no topics, no value, no event_key (event_key embeds the payload).
 -- error_message is redacted and truncated by the indexer before insert.
+<<<<<<< HEAD
 -- Quarantine payloads are bounded: at most `max_payload_bytes` of the minimum
 -- deterministic reprocessing input, redacted before insert, and dropped once
 -- the retention window (`retention_until`) has elapsed.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 --
 -- Operational profile: additive. New table + indexes on an empty table — no
 -- lock on existing tables, no data transformation. Reversible while the app
@@ -29,6 +38,7 @@
 -- evidence, never projections). See docs/MIGRATIONS.md.
 
 CREATE TABLE IF NOT EXISTS event_failures (
+<<<<<<< HEAD
     event_id          TEXT PRIMARY KEY,                  -- canonical RPC event id (payload-free)
     ledger            BIGINT NOT NULL,
     tx_hash           TEXT,
@@ -58,6 +68,22 @@ CREATE TABLE IF NOT EXISTS event_failures (
         CHECK (payload IS NULL OR payload_bytes <= max_payload_bytes),
     CONSTRAINT event_failures_replay_status_valid
         CHECK (replay_status IN ('pending', 'replaying', 'succeeded', 'failed', 'skipped'))
+=======
+    event_id          TEXT PRIMARY KEY,                  -- RPC event id (payload-free)
+    ledger            BIGINT NOT NULL,
+    tx_hash           TEXT,
+    contract_id       TEXT,
+    event_type        TEXT,                              -- e.g. 'circle/joined'
+    error_class       TEXT NOT NULL,                     -- 'permanent' (transient errors retry the ledger instead)
+    error_name        TEXT,                              -- Error name or Postgres SQLSTATE
+    error_message     TEXT,                              -- redacted, truncated
+    attempts          INTEGER NOT NULL DEFAULT 1,
+    first_failed_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_failed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at       TIMESTAMPTZ,
+    acknowledged_at   TIMESTAMPTZ,
+    acknowledged_note TEXT
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 );
 
 -- Lookup by ledger (GET /indexer/failures?ledger=, replay preflight ranges).
@@ -68,6 +94,7 @@ CREATE INDEX IF NOT EXISTS idx_event_failures_ledger
 CREATE INDEX IF NOT EXISTS idx_event_failures_open
     ON event_failures(ledger)
     WHERE resolved_at IS NULL AND acknowledged_at IS NULL;
+<<<<<<< HEAD
 
 -- Operator lookup by canonical identity (ledger / tx / position) and decoder
 -- category, so a failed event can be located without scanning logs.
@@ -86,3 +113,5 @@ CREATE INDEX IF NOT EXISTS idx_event_failures_replay
 CREATE INDEX IF NOT EXISTS idx_event_failures_retention
     ON event_failures(retention_until)
     WHERE retention_until IS NOT NULL AND payload_purged_at IS NULL;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

@@ -1,4 +1,7 @@
+<<<<<<< HEAD
 import { boundedInteger } from "./backfill";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /**
  * Environment variable validation and typed config for the indexer.
  *
@@ -26,6 +29,7 @@ const CONTRACT_ADDRESS_VARS = [
   "USDC_ADDRESS",
 ] as const;
 
+<<<<<<< HEAD
 /**
  * Canonical deployment identity for this indexer process.
  *
@@ -214,6 +218,13 @@ function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+=======
+/** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
+const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
+
+type Env = Record<string, string | undefined>;
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Returns the required keys that are missing or blank. Exported for unit testing. */
 export function getMissingEnvVars(env: Env = process.env): string[] {
   return REQUIRED_ENV_VARS.filter((key) => !env[key] || env[key]!.trim() === "");
@@ -245,11 +256,17 @@ export function getMalformedContractAddresses(env: Env = process.env): string[] 
 export function assertEnvVars(env: Env = process.env): void {
   const missing = getMissingEnvVars(env);
   const malformed = getMalformedContractAddresses(env);
+<<<<<<< HEAD
   const networkErrors = getNetworkIdentityErrors(env);
   const problems = [
     ...missing.map((k) => `  • ${k} is missing or blank`),
     ...malformed.map((m) => `  • ${m}`),
     ...networkErrors.map((m) => `  • ${m}`),
+=======
+  const problems = [
+    ...missing.map((k) => `  • ${k} is missing or blank`),
+    ...malformed.map((m) => `  • ${m}`),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   ];
   if (problems.length === 0) {
     console.log("[circleup-indexer] Environment validation passed ✓");
@@ -439,6 +456,7 @@ export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
 export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
 export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
 export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
+<<<<<<< HEAD
 export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
 export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
 
@@ -450,6 +468,8 @@ export const STELLAR_NETWORK_PASSPHRASE =
   process.env.STELLAR_NETWORK_PASSPHRASE?.trim() || undefined;
 export const DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT =
   process.env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim() || undefined;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export const PORT = parsePositiveIntEnv("PORT", process.env.PORT, 3001);
 export const START_LEDGER = parseStartLedger(process.env.START_LEDGER);
@@ -484,6 +504,7 @@ export const DB_CONNECT_BASE_DELAY_MS = parseDbConnectBaseDelayMs(
   process.env.DB_CONNECT_BASE_DELAY_MS,
 );
 
+<<<<<<< HEAD
 // ── DB pool sizing and backpressure ──────────────────────────────────────────
 // These three parameters define the backpressure policy for the Postgres
 // connection pool.  Together they ensure that:
@@ -558,6 +579,9 @@ export function parseDbStatementTimeoutMs(raw: string | undefined): number {
 export const DB_POOL_MAX = parseDbPoolMax(process.env.DB_POOL_MAX);
 export const DB_ACQUIRE_TIMEOUT_MS = parseDbAcquireTimeoutMs(process.env.DB_ACQUIRE_TIMEOUT_MS);
 export const DB_STATEMENT_TIMEOUT_MS = parseDbStatementTimeoutMs(process.env.DB_STATEMENT_TIMEOUT_MS);
+=======
+// ── Soroban RPC retry ─────────────────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // Maximum retry attempts for a single RPC call (getLatestLedger, getEvents).
 // Default: 4 attempts. Upper bound: 20.
 export const RPC_RETRY_MAX_ATTEMPTS = parseRpcRetryMaxAttempts(
@@ -588,6 +612,7 @@ export const POLL_BACKOFF_MAX_MS = parsePollBackoffMaxMs(
 export const POLL_BACKOFF_MULTIPLIER = parsePollBackoffMultiplier(
   process.env.POLL_BACKOFF_MULTIPLIER,
 );
+<<<<<<< HEAD
 
 // Polls remain serial; no additional database workers are created.
 export const BACKFILL_MAX_LEDGERS = boundedInteger("BACKFILL_MAX_LEDGERS", process.env.BACKFILL_MAX_LEDGERS, 100, 10000);
@@ -659,3 +684,5 @@ export function parsePollRpcTimeoutMs(raw: string | undefined): number {
 
 export const POLL_CYCLE_WARN_MS = parsePollCycleWarnMs(process.env.POLL_CYCLE_WARN_MS);
 export const POLL_RPC_TIMEOUT_MS = parsePollRpcTimeoutMs(process.env.POLL_RPC_TIMEOUT_MS);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

@@ -1,10 +1,13 @@
 "use client";
+<<<<<<< HEAD
 import { DiagnosticsPanel } from "@/components/DiagnosticsPanel";
 import { parseContractError, userMessageForError, type ContractAppError } from "@/lib/contractErrors";
 import { observeWalletChanges } from "@/lib/walletIdentity";
 import { useAnnouncer, ANNOUNCEMENTS } from "@/lib/useAnnouncer";
 import { useDeploymentVerified, deploymentVerified } from "@/lib/deploymentState";
 import { CopyControl } from "@/components/CopyControl";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { useState, useId, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +15,10 @@ import {
   usdcToStroops,
   shortAddress,
   daysToLedgers,
+<<<<<<< HEAD
   validateDurationDays,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   getExplorerLink,
   ACTIVE_NETWORK,
   formatUsdc,
@@ -20,8 +26,12 @@ import {
 } from "@/lib/config";
 import { isStellarPublicKey, isValidStellarAccount } from "@/lib/address";
 import { getWalletAddress, invokeContract, WalletError } from "@/lib/stellar";
+<<<<<<< HEAD
 import { buildCreateCircleArgs } from "@/lib/createCircleArgs";
 import { rememberTransaction } from "@/lib/transactionStatus";
+=======
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -70,6 +80,7 @@ export interface CreateFormErrors {
   membersGeneral?: string;
 }
 
+<<<<<<< HEAD
 /**
  * Stable identifiers for every field that can carry a validation message.
  *
@@ -126,10 +137,13 @@ export function fieldLabel(key: FieldKey): string {
   return `Member ${idx + 1}`;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** The normalised values returned when validation passes. */
 export interface ValidatedCreateForm {
   name: string;
   validMembers: string[];
+<<<<<<< HEAD
   /** Exact base-unit amount (stroops) derived from the validated decimal string. */
   amountStroops: bigint;
   /** The exact decimal string the user entered (never a formatted/truncated label). */
@@ -137,6 +151,10 @@ export interface ValidatedCreateForm {
   roundDays: number;
   /** Exact ledger count derived from roundDays via the centralized duration policy. */
   deadlineLedgers: number;
+=======
+  amountStroops: bigint;
+  roundDays: number;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Pure helpers (exported for tests) ───────────────────────────────────────
@@ -301,17 +319,21 @@ export function validateCreateForm(
   }
 
   // ── Amount ────────────────────────────────────────────────────────────────
+<<<<<<< HEAD
   //
   // Amount is validated purely as a string — no Number() or parseFloat().
   // Only a plain decimal matching /^\d+(\.\d+)?$/ is accepted; exponent
   // notation, trailing characters, and negative signs are all rejected before
   // the value reaches usdcToStroops.  This ensures the displayed pot and the
   // value sent to the contract are derived from exactly the same integer.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const amountStr = roundUSDC.trim();
   let amountStroops: bigint | undefined;
 
   if (amountStr === "" || amountStr === ".") {
     errors.amount = "Contribution amount is required.";
+<<<<<<< HEAD
   } else if (!/^\d+(\.\d+)?$/.test(amountStr)) {
     // Catches exponent notation (1e7), leading minus (-1), trailing chars (1a),
     // multiple dots (1.2.3), and anything else that is not a plain decimal.
@@ -319,15 +341,33 @@ export function validateCreateForm(
   } else {
     // Plain decimal: safe to pass to usdcToStroops which works in bigint only.
     if (countDecimalPlaces(amountStr) > MAX_USDC_DECIMALS) {
+=======
+  } else {
+    const amountNum = Number(amountStr);
+    if (!Number.isFinite(amountNum) || amountNum < 0) {
+      errors.amount = "Enter a valid positive amount.";
+    } else if (amountNum === 0) {
+      errors.amount = "Contribution amount must be greater than zero.";
+    } else if (amountNum > MAX_ROUND_USDC) {
+      errors.amount =
+        `Round amount of $${amountNum.toLocaleString()} exceeds the maximum of ` +
+        `$${MAX_ROUND_USDC.toLocaleString()} USDC.`;
+    } else if (countDecimalPlaces(amountStr) > MAX_USDC_DECIMALS) {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       errors.amount =
         `USDC supports at most ${MAX_USDC_DECIMALS} decimal places. ` +
         `"${amountStr}" has ${countDecimalPlaces(amountStr)}.`;
     } else {
+<<<<<<< HEAD
+=======
+      // usdcToStroops is safe here — we've already checked the decimal count
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       try {
         amountStroops = usdcToStroops(amountStr);
         if (amountStroops <= 0n) {
           errors.amount = "Contribution amount must be greater than zero.";
           amountStroops = undefined;
+<<<<<<< HEAD
         } else {
           // Check the max using bigint arithmetic so the comparison is exact.
           const maxStroops = usdcToStroops(String(MAX_ROUND_USDC));
@@ -336,6 +376,8 @@ export function validateCreateForm(
               `Round amount exceeds the maximum of $${MAX_ROUND_USDC.toLocaleString()} USDC.`;
             amountStroops = undefined;
           }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
       } catch (err) {
         errors.amount = err instanceof Error ? err.message : "Invalid amount.";
@@ -344,6 +386,7 @@ export function validateCreateForm(
   }
 
   // ── Round duration ────────────────────────────────────────────────────────
+<<<<<<< HEAD
   //
   // Duration validation is delegated to the centralized policy in
   // `validateDurationDays`, which rejects non-finite, fractional, sub-ledger,
@@ -353,16 +396,35 @@ export function validateCreateForm(
   const daysStr = roundDays.trim();
   let daysNum: number | undefined;
   let deadlineLedgers: number | undefined;
+=======
+  const daysStr = roundDays.trim();
+  let daysNum: number | undefined;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   if (daysStr === "") {
     errors.days = "Round duration is required.";
   } else {
+<<<<<<< HEAD
     const duration = validateDurationDays(daysStr, { maxDays: MAX_ROUND_DAYS });
     if (!duration.ok) {
       errors.days = duration.error;
     } else {
       daysNum = duration.days;
       deadlineLedgers = duration.ledgers;
+=======
+    // Reject any fractional input — ledger math only makes sense for whole days
+    if (daysStr.includes(".")) {
+      errors.days = "Round duration must be a whole number of days.";
+    } else {
+      const parsed = parseInt(daysStr, 10);
+      if (isNaN(parsed) || parsed < 1) {
+        errors.days = "Round duration must be at least 1 day.";
+      } else if (parsed > MAX_ROUND_DAYS) {
+        errors.days = `Round duration cannot exceed ${MAX_ROUND_DAYS} days (≈10 years).`;
+      } else {
+        daysNum = parsed;
+      }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
   }
 
@@ -428,12 +490,16 @@ export function validateCreateForm(
     hasPerMemberErrors ||
     errors.membersGeneral !== undefined;
 
+<<<<<<< HEAD
   if (
     hasErrors ||
     amountStroops === undefined ||
     daysNum === undefined ||
     deadlineLedgers === undefined
   ) {
+=======
+  if (hasErrors || amountStroops === undefined || daysNum === undefined) {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     return { ok: false, errors };
   }
 
@@ -443,9 +509,13 @@ export function validateCreateForm(
       name: trimmedName,
       validMembers,
       amountStroops,
+<<<<<<< HEAD
       amountDecimal: amountStr,
       roundDays: daysNum,
       deadlineLedgers,
+=======
+      roundDays: daysNum,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     },
   };
 }
@@ -468,6 +538,7 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function CreateClient() {
+<<<<<<< HEAD
   // ── Accessible live-region announcer ────────────────────────────────────────
   //
   // Provides polite/assertive announcements for circle creation lifecycle
@@ -480,6 +551,8 @@ export default function CreateClient() {
     const stop = observeWalletChanges(() => { actionAbortRef.current?.abort(); });
     return () => { stop(); actionAbortRef.current?.abort(); };
   }, []);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const router = useRouter();
 
   // ── Form state ─────────────────────────────────────────────────────────────
@@ -490,6 +563,7 @@ export default function CreateClient() {
 
   // ── Submission state ───────────────────────────────────────────────────────
   const [loading, setLoading] = useState(false);
+<<<<<<< HEAD
   // Wallet / RPC / contract failures. Kept separate from `fieldErrors` so a
   // wallet or network problem is never rendered as a local input error.
   const [submitError, setSubmitError] = useState("");
@@ -502,6 +576,12 @@ export default function CreateClient() {
   const [circleAddress, setCircleAddress] = useState("");
   // Whether the user has opted to stay on the receipt instead of navigating.
   const [stayOnReceipt, setStayOnReceipt] = useState(false);
+=======
+  const [submitError, setSubmitError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<CreateFormErrors>({});
+  const [txHash, setTxHash] = useState("");
+  const [copied, setCopied] = useState(false);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // Whether validation has been attempted — controls when inline errors appear.
   // Before first submit, per-field errors are hidden so the form isn't
@@ -511,6 +591,7 @@ export default function CreateClient() {
   // Guards against concurrent submissions (rapid double-click, etc.)
   const submittingRef = useRef(false);
 
+<<<<<<< HEAD
   // Owned timer for the post-success redirect. Stored in a ref so it can be
   // cleared on unmount, on user navigation, or when the user chooses to stay.
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -525,6 +606,8 @@ export default function CreateClient() {
   // Always clear any pending redirect when the component unmounts.
   useEffect(() => clearRedirectTimer, [clearRedirectTimer]);
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Stable IDs ─────────────────────────────────────────────────────────────
   const formId        = useId();
   const nameId        = useId();
@@ -534,12 +617,18 @@ export default function CreateClient() {
   const membersHintId = useId();
   const submitErrId   = useId();
   const successId     = useId();
+<<<<<<< HEAD
   const summaryId     = useId();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // ── Focus management ────────────────────────────────────────────────────────
   const submitErrorRef = useRef<HTMLDivElement>(null);
   const successRef     = useRef<HTMLDivElement>(null);
+<<<<<<< HEAD
   const summaryRef     = useRef<HTMLDivElement>(null);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // One ref per member row for focusing the first invalid field
   const memberRefs     = useRef<(HTMLInputElement | null)[]>([]);
   const nameRef        = useRef<HTMLInputElement>(null);
@@ -554,6 +643,7 @@ export default function CreateClient() {
     if (txHash && successRef.current) successRef.current.focus();
   }, [txHash]);
 
+<<<<<<< HEAD
   // Lifecycle-aware success redirect: only schedule when the transaction is
   // confirmed AND a verified circle address exists. The timer is owned by this
   // effect and cleared on cleanup (unmount, dependency change, or user opting
@@ -567,6 +657,8 @@ export default function CreateClient() {
     return () => clearRedirectTimer();
   }, [confirmed, circleAddress, stayOnReceipt, router, clearRedirectTimer]);
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Derived values ──────────────────────────────────────────────────────────
   // Distinct filled addresses only: blank rows and repeated addresses never
   // reach the contract, so they must not inflate the counter, pot, or summary.
@@ -589,6 +681,7 @@ export default function CreateClient() {
   const potDisplay = formatPot(roundStroops, filledCount);
   const memberAmountDisplay = formatUsdc(roundStroops);
 
+<<<<<<< HEAD
   // Exact ledger count for the currently-typed duration, derived from the same
   // centralized policy used at submit time. Display-only: the authoritative
   // value is recomputed and validated in handleSubmit before signing.
@@ -600,16 +693,22 @@ export default function CreateClient() {
   // Live-validate after first submit attempt so errors update as user types.
   // Only the fields that actually changed are re-evaluated, so correcting one
   // input clears its own message without touching unrelated ones.
+=======
+  // Live-validate after first submit attempt so errors update as user types
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   useEffect(() => {
     if (!validated) return;
     const result = validateCreateForm(name, members, roundUSDC, roundDays);
     setFieldErrors(result.ok ? {} : result.errors);
   }, [validated, name, members, roundUSDC, roundDays]);
 
+<<<<<<< HEAD
   // Structured, ordered list of issues for the summary and focus management.
   const fieldErrorList = toFieldErrorList(fieldErrors);
   const hasFieldErrors = fieldErrorList.length > 0;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Member helpers ──────────────────────────────────────────────────────────
 
   function updateMember(i: number, val: string) {
@@ -627,6 +726,7 @@ export default function CreateClient() {
     memberRefs.current = memberRefs.current.filter((_, idx) => idx !== i);
   }
 
+<<<<<<< HEAD
 
   // ── Focus first error ────────────────────────────────────────────────────────
   //
@@ -679,12 +779,42 @@ export default function CreateClient() {
         return;
       }
     }
+=======
+  // ── Copy helper ─────────────────────────────────────────────────────────────
+  async function copyTxHash() {
+    const hash = txHash;
+    if (!hash) return;
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard API unavailable — silently skip
+    }
+  }
+
+  // ── Focus first error ────────────────────────────────────────────────────────
+  function focusFirstError(errors: CreateFormErrors) {
+    if (errors.name) { nameRef.current?.focus(); return; }
+    if (errors.amount) { amountRef.current?.focus(); return; }
+    if (errors.days) { daysRef.current?.focus(); return; }
+    if (errors.members) {
+      const firstIdx = errors.members.findIndex((e) => e !== undefined);
+      if (firstIdx !== -1) { memberRefs.current[firstIdx]?.focus(); return; }
+    }
+    // membersGeneral — focus the first empty member slot if it exists
+    const firstEmpty = members.findIndex((m) => m.trim() === "");
+    if (firstEmpty !== -1) { memberRefs.current[firstEmpty]?.focus(); }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 
   // ── Submit ──────────────────────────────────────────────────────────────────
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+<<<<<<< HEAD
     if (!deploymentVerified()) { setSubmitError("Verify deployment before submitting."); return; }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     // Prevent concurrent submissions (rapid double-click guard). Armed before
     // the first await so a second click during the wallet prompt is dropped,
@@ -692,6 +822,7 @@ export default function CreateClient() {
     // through it).
     if (submittingRef.current) return;
     submittingRef.current = true;
+<<<<<<< HEAD
     const actionCtrl = new AbortController();
     actionAbortRef.current = actionCtrl;
 
@@ -703,6 +834,13 @@ export default function CreateClient() {
       setConfirmed(false);
       setCircleAddress("");
       setStayOnReceipt(false);
+=======
+
+    try {
+      setSubmitError("");
+      setTxHash("");
+      setCopied(false);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       setValidated(true);
 
       // ── Step 1: field validation ──────────────────────────────────────────
@@ -713,11 +851,16 @@ export default function CreateClient() {
         return; // never reach wallet
       }
       setFieldErrors({});
+<<<<<<< HEAD
       // Local input is valid — clear any stale wallet/RPC message so it is not
       // mistaken for a form error on this attempt.
       setSubmitError("");
 
       const { validMembers, amountStroops, deadlineLedgers } = validation.values;
+=======
+
+      const { name: circleName, validMembers, amountStroops, roundDays: days } = validation.values;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       // ── Step 2: wallet check ──────────────────────────────────────────────
       let walletAddress: string | null;
@@ -725,6 +868,7 @@ export default function CreateClient() {
         walletAddress = await getWalletAddress();
       } catch (err) {
         if (err instanceof WalletError && err.reason === "not_installed") {
+<<<<<<< HEAD
           const msg =
             "Freighter wallet extension is not installed. Visit https://freighter.app to install it.";
           setSubmitError(msg);
@@ -735,11 +879,19 @@ export default function CreateClient() {
           setSubmitError(msg);
           const a = ANNOUNCEMENTS.walletError(msg);
           announce(a.message, a.politeness);
+=======
+          setSubmitError(
+            "Freighter wallet extension is not installed. Visit https://freighter.app to install it.",
+          );
+        } else {
+          setSubmitError(err instanceof Error ? err.message : "Failed to access wallet.");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
         return;
       }
 
       if (!walletAddress) {
+<<<<<<< HEAD
         const msg = "Connect your Freighter wallet using the button in the top-right corner.";
         setSubmitError(msg);
         const a = ANNOUNCEMENTS.walletError(msg);
@@ -751,6 +903,21 @@ export default function CreateClient() {
       // member. A creator who wants to take part lists their own address, in
       // the rotation slot they want; omitting it creates a circle they only
       // organise.
+=======
+        setSubmitError("Connect your Freighter wallet using the button in the top-right corner.");
+        return;
+      }
+
+      // Self-address check — creator must not be in the member list
+      const creatorLower = walletAddress.toLowerCase();
+      if (validMembers.some((m) => m.toLowerCase() === creatorLower)) {
+        setSubmitError(
+          "Your wallet address cannot be included in the member list. " +
+            "The circle creator is automatically a member.",
+        );
+        return;
+      }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       // ── Step 3: factory address guard ─────────────────────────────────────
       if (!CIRCLE_FACTORY_ADDRESS) {
@@ -760,6 +927,7 @@ export default function CreateClient() {
 
       // ── Step 4: submit ────────────────────────────────────────────────────
       setLoading(true);
+<<<<<<< HEAD
       announce(ANNOUNCEMENTS.txSubmitting.message, ANNOUNCEMENTS.txSubmitting.politeness);
       // Exactly the factory's `create_circle(creator, members, round_amount,
       // round_deadline_ledgers)`. Members keep the order shown in the form —
@@ -813,6 +981,34 @@ export default function CreateClient() {
       setSubmitError(errMsg);
       const fa = ANNOUNCEMENTS.circleCreateFailed(errMsg);
       announce(fa.message, fa.politeness);
+=======
+      const membersVec = xdr.ScVal.scvVec(
+        validMembers.map((m) => new Address(m).toScVal()),
+      );
+
+      const result = await invokeContract(
+        CIRCLE_FACTORY_ADDRESS,
+        "create_circle",
+        [
+          new Address(walletAddress).toScVal(),
+          nativeToScVal(circleName, { type: "string" }),
+          membersVec,
+          nativeToScVal(amountStroops, { type: "i128" }),
+          nativeToScVal(daysToLedgers(days), { type: "u32" }),
+        ],
+        walletAddress,
+      );
+
+      if (!result.success) {
+        setSubmitError(result.typedError?.message || result.error || "Transaction failed.");
+        return;
+      }
+
+      setTxHash(result.txHash ?? "");
+      setTimeout(() => router.push("/"), 5000);
+    } catch (err: unknown) {
+      setSubmitError(err instanceof Error ? err.message : "Unknown error.");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     } finally {
       setLoading(false);
       submittingRef.current = false;
@@ -823,8 +1019,12 @@ export default function CreateClient() {
     ? getExplorerLink(ACTIVE_NETWORK, "tx", txHash)
     : null;
 
+<<<<<<< HEAD
   const deploymentReady = useDeploymentVerified();
   const submitBlocked = !deploymentReady || loading || !!txHash;
+=======
+  const submitBlocked = loading || !!txHash;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const submitDescribedBy = [
     submitError ? submitErrId : null,
@@ -834,21 +1034,30 @@ export default function CreateClient() {
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className="max-w-xl mx-auto px-2 sm:px-0">
+<<<<<<< HEAD
       {/*
         Accessible live-region portal — visually hidden, always in the DOM.
         Screen readers watch this for state-change announcements from the
         create-circle flow (submitting, success, error).
       */}
       <AnnouncerPortal />
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mb-2">
         Create a Circle
       </h1>
       <p className="text-slate-500 text-sm mb-8">
+<<<<<<< HEAD
         Set up the members, contribution amount, and schedule. Every member
         contributes every round; the payout rotation follows the member list
         exactly as entered — the first address receives round 1&apos;s pot, the
         second round 2&apos;s, and so on. Addresses are not sorted. You are not
         added automatically: include your own address if you want to take part.
+=======
+        Set up the members, contribution amount, and schedule. The rotation order
+        is the same as the member list — members contribute in the order listed,
+        top to bottom.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       </p>
 
       <form
@@ -859,6 +1068,7 @@ export default function CreateClient() {
         noValidate
       >
 
+<<<<<<< HEAD
         {/* ── Error summary ────────────────────────────────────────────────────
             Rendered only for local input errors. Wallet/RPC failures use the
             separate submit-level region below and never appear here. */}
@@ -891,6 +1101,8 @@ export default function CreateClient() {
           </div>
         )}
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         {/* ── Circle name ──────────────────────────────────────────────────── */}
         <div>
           <label
@@ -912,6 +1124,7 @@ export default function CreateClient() {
             }`}
             aria-required="true"
             aria-invalid={fieldErrors.name ? "true" : undefined}
+<<<<<<< HEAD
             aria-describedby={
               fieldErrors.name ? fieldErrorId(formId, "name") : undefined
             }
@@ -921,6 +1134,12 @@ export default function CreateClient() {
             id={fieldErrorId(formId, "name")}
             message={fieldErrors.name}
           />
+=======
+            aria-describedby={fieldErrors.name ? `${nameId}-err` : undefined}
+            autoComplete="off"
+          />
+          <FieldError id={`${nameId}-err`} message={fieldErrors.name} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           <p className="mt-1 text-xs text-slate-400">
             {name.trim().length}/{MAX_NAME_LENGTH} characters
           </p>
@@ -939,6 +1158,7 @@ export default function CreateClient() {
             </label>
             <div className="flex items-center gap-2">
               <span className="text-slate-400 text-lg" aria-hidden="true">$</span>
+<<<<<<< HEAD
               {/* Text input, not type="number": the browser's number control
                   coerces through floating point and can silently alter or
                   reject exact decimal strings. The value stays a string end to
@@ -949,6 +1169,14 @@ export default function CreateClient() {
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
+=======
+              <input
+                id={amountId}
+                ref={amountRef}
+                type="number"
+                min={MIN_AMOUNT_USDC}
+                step="0.0000001"
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
                 value={roundUSDC}
                 onChange={(e) => setRoundUSDC(e.target.value)}
                 className={`flex-1 min-w-0 border rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 ${
@@ -958,7 +1186,11 @@ export default function CreateClient() {
                 aria-invalid={fieldErrors.amount ? "true" : undefined}
                 aria-describedby={[
                   amountHintId,
+<<<<<<< HEAD
                   fieldErrors.amount ? fieldErrorId(formId, "amount") : null,
+=======
+                  fieldErrors.amount ? `${amountId}-err` : null,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
                 ].filter(Boolean).join(" ")}
                 aria-label="Contribution amount in USDC"
               />
@@ -969,10 +1201,14 @@ export default function CreateClient() {
               {filledCount > 0 ? filledCount : "…"} member
               {filledCount !== 1 ? "s" : ""} = ${potDisplay}
             </p>
+<<<<<<< HEAD
             <FieldError
               id={fieldErrorId(formId, "amount")}
               message={fieldErrors.amount}
             />
+=======
+            <FieldError id={`${amountId}-err`} message={fieldErrors.amount} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           </div>
 
           <div>
@@ -997,6 +1233,7 @@ export default function CreateClient() {
               }`}
               aria-required="true"
               aria-invalid={fieldErrors.days ? "true" : undefined}
+<<<<<<< HEAD
               aria-describedby={
                 fieldErrors.days ? fieldErrorId(formId, "days") : undefined
               }
@@ -1006,6 +1243,12 @@ export default function CreateClient() {
               id={fieldErrorId(formId, "days")}
               message={fieldErrors.days}
             />
+=======
+              aria-describedby={fieldErrors.days ? `${daysId}-err` : undefined}
+              aria-label="Round duration in days"
+            />
+            <FieldError id={`${daysId}-err`} message={fieldErrors.days} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           </div>
         </div>
 
@@ -1035,7 +1278,11 @@ export default function CreateClient() {
             {members.map((m, i) => {
               const fieldErr = fieldErrors.members?.[i];
               const inputId  = `member-${i}`;
+<<<<<<< HEAD
               const errId    = fieldErrorId(formId, `member:${i}`);
+=======
+              const errId    = `member-${i}-err`;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
               const atMin    = members.length <= MIN_MEMBERS;
               return (
                 <li key={i} className="flex flex-col gap-0.5">
@@ -1102,7 +1349,10 @@ export default function CreateClient() {
           {/* List-level member error (count, duplicates) */}
           {fieldErrors.membersGeneral && (
             <p
+<<<<<<< HEAD
               id={fieldErrorId(formId, "members")}
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
               role="alert"
               className="mt-2 text-xs text-red-600 flex items-center gap-1"
             >
@@ -1130,8 +1380,12 @@ export default function CreateClient() {
           {/* Live count status, so the bounds are visible before the first submit. */}
           <p
             id={membersHintId}
+<<<<<<< HEAD
             tabIndex={-1}
             className={`text-xs mt-1 focus:outline-none focus:ring-2 focus:ring-brand-500 rounded ${
+=======
+            className={`text-xs mt-1 ${
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
               memberSummary.status === "ok" ? "text-slate-400" : "text-amber-700"
             }`}
             aria-live="polite"
@@ -1170,6 +1424,7 @@ export default function CreateClient() {
             </li>
             <li>💰 ${memberAmountDisplay} USDC / member / round</li>
             <li>🎯 Pot per round: ${potDisplay}</li>
+<<<<<<< HEAD
             <li>
               📅 Round duration: {roundDays} days
               {previewLedgers !== null && (
@@ -1179,15 +1434,22 @@ export default function CreateClient() {
                 </span>
               )}
             </li>
+=======
+            <li>📅 Round duration: {roundDays} days</li>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             <li>
               🔒 Collateral required: ${memberAmountDisplay} per member (1× round amount)
             </li>
           </ul>
         </div>
 
+<<<<<<< HEAD
         {/* ── Submit-level error (wallet / RPC / contract) ─────────────────────
             Separate channel from field errors: these are never local input
             problems, so they are not listed in the error summary above. */}
+=======
+        {/* ── Submit-level error ────────────────────────────────────────────── */}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         {submitError && (
           <div
             id={submitErrId}
@@ -1211,10 +1473,16 @@ export default function CreateClient() {
             tabIndex={-1}
             className="bg-brand-50 border border-brand-200 rounded-lg p-4 text-sm text-brand-700 space-y-3 focus:outline-none"
           >
+<<<<<<< HEAD
             <p className="font-semibold text-brand-800 flex items-center gap-1.5 break-words">
               <span aria-hidden="true">{confirmed ? "✅" : "ℹ"}</span> {confirmed ? "Circle created successfully!" : "Transaction receipt — check status before another write"}
             </p>
             <a href="/transactions" className="underline break-words">Reopen transaction status</a>
+=======
+            <p className="font-semibold text-brand-800 flex items-center gap-1.5">
+              <span aria-hidden="true">✅</span> Circle created successfully!
+            </p>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             <div>
               <p
                 className="text-xs text-brand-600 mb-1 font-medium"
@@ -1222,23 +1490,48 @@ export default function CreateClient() {
               >
                 Transaction hash
               </p>
+<<<<<<< HEAD
               <CopyControl
                 value={txHash}
                 label="Transaction hash"
                 labelledBy={`${successId}-hash-label`}
                 className="bg-white border border-brand-200 rounded-lg px-3 py-2"
               />
+=======
+              <div className="flex items-center gap-2 bg-white border border-brand-200 rounded-lg px-3 py-2">
+                <span
+                  className="font-mono text-xs text-slate-700 flex-1 break-all select-all min-w-0"
+                  aria-labelledby={`${successId}-hash-label`}
+                >
+                  {txHash}
+                </span>
+                <button
+                  type="button"
+                  onClick={copyTxHash}
+                  className="text-brand-600 hover:text-brand-800 text-xs font-medium shrink-0 min-h-[44px] px-2"
+                  aria-label={copied ? "Transaction hash copied" : "Copy transaction hash"}
+                  aria-pressed={copied}
+                >
+                  {copied ? "✓ Copied" : "Copy"}
+                </button>
+              </div>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             </div>
             {explorerTxUrl && (
               <a
                 href={explorerTxUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+<<<<<<< HEAD
                 className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline hover:text-brand-900 break-all"
+=======
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline hover:text-brand-900"
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
               >
                 View on Stellar Expert ↗
               </a>
             )}
+<<<<<<< HEAD
             {/* Explicit navigation actions — the user stays in control. */}
             <div className="flex flex-wrap items-center gap-2">
               {confirmed && circleAddress && (
@@ -1272,12 +1565,19 @@ export default function CreateClient() {
                 : confirmed
                 ? "Circle created. The circle address was not returned, so no detail link is available — keep this transaction hash."
                 : "Confirmation was not established. Open Recent transactions to check this hash."}
+=======
+            <p className="text-xs text-slate-500" aria-live="polite" aria-atomic="true">
+              Redirecting to circles list in a few seconds…
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             </p>
           </div>
         )}
 
+<<<<<<< HEAD
         {submitError && <DiagnosticsPanel operation="create_circle" typedError={supportError ?? parseContractError(submitError)} txHash={txHash} />}
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         {/* Pending state announcement */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {loading
@@ -1290,7 +1590,11 @@ export default function CreateClient() {
           disabled={submitBlocked}
           aria-busy={loading}
           aria-describedby={submitDescribedBy}
+<<<<<<< HEAD
           className="w-full bg-brand-600 text-white py-3 rounded-xl font-semibold hover:bg-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-lg min-h-[48px] break-words"
+=======
+          className="w-full bg-brand-600 text-white py-3 rounded-xl font-semibold hover:bg-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-lg min-h-[48px]"
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         >
           {loading ? "Creating circle…" : "Create Circle"}
         </button>

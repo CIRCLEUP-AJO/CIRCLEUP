@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { indexerFetch } from "@/lib/indexerFetch";
 import type { Metadata } from "next";
 import { INDEXER_URL, shortAddress } from "@/lib/config";
@@ -12,11 +13,18 @@ import {
   resolveRouteOutcome,
   type RouteOutcome,
 } from "@/lib/routeOutcome";
+=======
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { INDEXER_URL, shortAddress } from "@/lib/config";
+import { isCanonicalStellarAddress } from "@/lib/address";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import ReputationClient from "./ReputationClient";
 
 // ─── Metadata ─────────────────────────────────────────────────────────────────
 //
 // generateMetadata runs server-side; the member address comes from the dynamic
+<<<<<<< HEAD
 // route segment.  We validate it with validateAddress before using it in any
 // metadata string — a malformed or injected URL segment must not appear
 // verbatim in <title> or <meta> attributes.
@@ -31,6 +39,15 @@ import ReputationClient from "./ReputationClient";
 // title/description so copied metadata communicates which network the address
 // belongs to.  A valid address on one network may not identify the same entity
 // on another.
+=======
+// route segment.  We validate it with isCanonicalStellarAddress before using
+// it in any metadata string — a malformed or injected URL segment must not
+// appear verbatim in <title> or <meta> attributes.
+//
+// Canonical URL: /reputation/<address>  (normalises the validated address).
+// A malformed segment returns a generic title with no canonical link, which
+// prevents search engines from indexing bogus paths.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export async function generateMetadata({
   params,
@@ -38,6 +55,7 @@ export async function generateMetadata({
   params: { member: string };
 }): Promise<Metadata> {
   const memberParam = typeof params?.member === "string" ? params.member.trim() : "";
+<<<<<<< HEAD
   const validation = validateAddress(memberParam, { kind: "G", requireChecksum: true });
   const safeMember = validation.ok ? validation.address : null;
 
@@ -52,11 +70,24 @@ export async function generateMetadata({
         card: "summary",
         title: `Reputation — CircleUp (${networkLabel})`,
         description: `On-chain reputation score and contribution history on CircleUp (${networkLabel}).`,
+=======
+  const safeMember = isCanonicalStellarAddress(memberParam) ? memberParam : null;
+
+  if (!safeMember) {
+    return {
+      title: "Reputation — CircleUp",
+      description: "On-chain reputation score and contribution history on CircleUp.",
+      twitter: {
+        card: "summary",
+        title: "Reputation — CircleUp",
+        description: "On-chain reputation score and contribution history on CircleUp.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       },
     };
   }
 
   const lookup = await lookupReputationMember(safeMember);
+<<<<<<< HEAD
   if (!lookup.ok) {
     // Temporary failure: keep the generic title rather than claiming the
     // member is unknown, and omit the canonical link.
@@ -67,10 +98,21 @@ export async function generateMetadata({
         card: "summary",
         title: `Reputation — CircleUp (${networkLabel})`,
         description: `On-chain reputation score and contribution history on CircleUp (${networkLabel}).`,
+=======
+  if (lookup.ok && !lookup.known) {
+    return {
+      title: "Member Not Found — CircleUp",
+      description: "The requested member address has no recorded activity on CircleUp.",
+      twitter: {
+        card: "summary",
+        title: "Member Not Found — CircleUp",
+        description: "The requested member address has no recorded activity on CircleUp.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       },
     };
   }
 
+<<<<<<< HEAD
   if (lookup.outcome.kind === "unknown" || lookup.outcome.kind === "indexing-delayed") {
     const title =
       lookup.outcome.kind === "indexing-delayed"
@@ -109,12 +151,34 @@ export async function generateMetadata({
       title,
       description,
       url: canonicalUrl ?? canonicalPath,
+=======
+  const short = shortAddress(safeMember);
+  return {
+    title: `Reputation: ${short} — CircleUp`,
+    description:
+      `On-chain reputation score and circle participation history for ${safeMember} on CircleUp. ` +
+      `View completed rounds, defaults, and contribution records.`,
+    alternates: {
+      canonical: `/reputation/${safeMember}`,
+    },
+    openGraph: {
+      title: `Reputation: ${short} — CircleUp`,
+      description:
+        `On-chain reputation score and circle participation history for ${safeMember} on CircleUp.`,
+      url: `/reputation/${safeMember}`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       type: "profile",
     },
     twitter: {
       card: "summary",
+<<<<<<< HEAD
       title,
       description,
+=======
+      title: `Reputation: ${short} — CircleUp`,
+      description:
+        `On-chain reputation score and circle participation history for ${safeMember} on CircleUp.`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     },
   };
 }
@@ -124,7 +188,11 @@ export async function generateMetadata({
 /**
  * Returns true when `url` is a syntactically valid absolute HTTP/HTTPS URL.
  * A misconfigured INDEXER_URL (empty string, relative path, placeholder text,
+<<<<<<< HEAD
  * etc.) would otherwise cause indexerFetch() to throw an opaque TypeError that looks
+=======
+ * etc.) would otherwise cause fetch() to throw an opaque TypeError that looks
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * identical to a real network failure and gives no actionable guidance.
  */
 function isValidUrl(url: string): boolean {
@@ -144,11 +212,18 @@ function isValidUrl(url: string): boolean {
 // contribution/default counters let us tell "real, explicitly-tracked zero
 // score" apart from "no record at all".
 //
+<<<<<<< HEAD
 // The lookup resolves to a route outcome so the page can distinguish a
 // genuinely unknown member (404) from a delayed index (404 + delayed copy),
 // a contract read failure (502), and a service outage (503).
 type MemberLookup =
   | { ok: true; outcome: RouteOutcome }
+=======
+// `known` becomes true when the member has an on-chain presence: a reputation
+// row, or recorded contributions/defaults in any circle.
+type MemberLookup =
+  | { ok: true; known: boolean }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   | { ok: false };
 
 /**
@@ -166,25 +241,35 @@ async function lookupReputationMember(member: string): Promise<MemberLookup> {
 
   let res: Response;
   try {
+<<<<<<< HEAD
     res = await indexerFetch(`${INDEXER_URL}/reputation/${member}`, {
+=======
+    res = await fetch(`${INDEXER_URL}/reputation/${member}`, {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       cache: "no-store",
     });
   } catch {
     return { ok: false };
   }
 
+<<<<<<< HEAD
   if (res.status === 404) {
     return { ok: true, outcome: { kind: "unknown" } };
   }
   if (!res.ok) {
     return { ok: false };
   }
+=======
+  if (res.status === 404) return { ok: true, known: false };
+  if (!res.ok) return { ok: false };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   try {
     const data = (await res.json()) as {
       found?: unknown;
       contributions?: unknown;
       defaults?: unknown;
+<<<<<<< HEAD
       indexing?: unknown;
     };
     if (typeof data !== "object" || data === null) {
@@ -194,6 +279,13 @@ async function lookupReputationMember(member: string): Promise<MemberLookup> {
       return { ok: true, outcome: { kind: "indexing-delayed" } };
     }
     return { ok: true, outcome: { kind: "ok" } };
+=======
+    };
+    return {
+      ok: true,
+      known: typeof data === "object" && data !== null,
+    };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   } catch {
     return { ok: false };
   }
@@ -212,6 +304,7 @@ export default async function ReputationPage({
 }: {
   params: { member: string };
 }) {
+<<<<<<< HEAD
   // Validation runs before any RPC or indexer lookup so malformed segments
   // never reach downstream services (Issue #385 / #968).
   const validation = validateAddress(params.member, {
@@ -239,4 +332,23 @@ export default async function ReputationPage({
   }
 
   return <ReputationClient member={member} />;
+=======
+  // Invalid address segments produce a proper 404 rather than an empty screen
+  // that looks identical to "no activity yet" (Issue #385).
+  if (!isCanonicalStellarAddress(params.member)) {
+    notFound();
+  }
+
+  // Issue #486: a well-formed address with no recorded on-chain presence
+  // (no reputation row, no contributions, no defaults) has no reputation page.
+  // Serving a real 404 — instead of a 200 page that reads like "nothing yet" —
+  // gives users and search engines an unambiguous signal that the member is
+  // unknown, while the not-found page guides them on what to check next.
+  const lookup = await lookupReputationMember(params.member);
+  if (lookup.ok && !lookup.known) {
+    notFound();
+  }
+
+  return <ReputationClient member={params.member} />;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }

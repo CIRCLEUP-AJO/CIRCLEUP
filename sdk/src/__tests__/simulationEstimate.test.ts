@@ -14,7 +14,11 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+<<<<<<< HEAD
 import { SorobanDataBuilder, rpc as SorobanRpc } from "@stellar/stellar-sdk";
+=======
+import { SorobanDataBuilder, SorobanRpc } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { CircleUpClient, summarizeSimulation, type TxLogEvent } from "../client";
 import { isTxFailure, isTxSuccess } from "../types";
 import {

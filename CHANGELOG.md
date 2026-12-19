@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+<<<<<<< HEAD
 ### Deployment Order Guidance
 1. Run indexer migrations if applying schema changes.
 2. Deploy indexer service.
@@ -261,6 +262,48 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - **Issue 713**: Documented Soroban storage TTL and retention assumptions and
   added a test for reputation score renewal on increment; circle-key renewal
   remains unsupported.
+=======
+### Changed (SDK)
+- **Strict RPC decoding** (`sdk/src/types.ts`): reads now fail at the
+  decoding boundary, with the method or field named, on wrong variants, absent
+  fields, and out-of-range values. New narrow decoders: `decodeI128`,
+  `decodeU64`, `decodeU32InRange`, `decodeRecord`. `mapRawConfig` enforces
+  distinct members (≤ 256), `round_amount ≥ 1`, and the contract's deadline
+  bounds. `getCollateral` rejects negative values. `assertValidCircleStatus`
+  now accepts the `#[contracttype]` enum wire form (`["Active"]`) that
+  `get_status` actually returns, as well as a bare symbol. `createCircle`
+  only reports a contract address as `circleAddress`.
+- **Write retry safety** (`sdk/src/client.ts`): a write is never rebuilt
+  inside the SDK. `sendTransaction` resends only the identical signed
+  envelope. When a send may have reached the RPC without a reply, the SDK looks
+  the locally computed hash up instead of reporting a retryable error.
+  New `TxErrorCode`s: `outcome_unknown` (not retryable, carries
+  `diagnostics: SubmissionDiagnostics`) and `tx_expired` (retryable — the
+  envelope passed its time bound unincluded). **Behaviour change:** losing
+  connectivity while polling an accepted transaction now returns
+  `outcome_unknown` instead of `network_error`. `network_error` now always
+  means the request never reached the RPC. Added
+  `CircleUpClient.lookupTransaction(hash)`.
+- **Indexer paging** (`IndexerClient`): query options are validated locally
+  (`RangeError`, before any request), unknown keys are rejected instead of
+  dropped, and responses must carry a pagination envelope matching the request.
+  Added the bounded iterators `iterateCircles` / `iterateMemberContributions`
+  (default 10 pages), `GetMemberContributionsParams`, `IndexerPagination`
+  (incl. `hasMore`), `totalAmount` on contributions, and
+  `INDEXER_DEFAULT_PAGE_SIZE` / `INDEXER_MAX_PAGE_SIZE`.
+- **Public API boundary**: `package.json` now declares `exports` (root only) and
+  `files`. Co-located `src/*.test.ts` files are no longer emitted to `dist/`.
+  The test-only helpers `isTransientRpcError` and `withRpcRetry` are no longer
+  exported from the package root. New release check `npm run check:api` (clean
+  build, compile `examples/` against `dist/`, verify documented imports, and
+  block deep imports) runs in CI.
+
+### Fixed (SDK)
+- Restored `formatMismatchMessage`, which `CircleClient.preflight` calls but a
+  merge had removed, leaving `sdk/src/client.ts` unable to compile.
+
+### Added
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 - **Issue 32**: Bounded timeouts and categorised failures for SDK indexer
   requests (`sdk/src/client.ts`) — every `IndexerClient` request (connect,
   headers and body) is bounded by `DEFAULT_INDEXER_TIMEOUT_MS` (10 s,
@@ -384,6 +427,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
   end-to-end threading through `CircleClient.join`)
 
 ### Changed
+<<<<<<< HEAD
 - **Ledger-authoritative round deadlines** (#866): deadline state
   (open / due / passed) now comes only from `deadline_ledger` vs.
   `latestLedger` (`ledgerDeadlinePhase` in `app/src/lib/gating.ts`). Time
@@ -400,6 +444,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
   form for ledger fields. The SDK types `ApiCircleRow.created_ledger`,
   `round_deadline_ledgers`, `roundDeadlineLedgers` and `ApiRoundRow.ledger`
   are narrowed to `string`.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 - **Issue 31**: Event ingestion is now fully restart-safe — the indexer cursor and
   all event projections (circles, contributions, payouts, etc.) are written in a
   single database transaction per ledger. On crash before commit, the transaction

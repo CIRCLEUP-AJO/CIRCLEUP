@@ -11,7 +11,11 @@
 //     empty value is allowed so `npm run dev` still starts without a full
 //     deployment.
 
+<<<<<<< HEAD
 import { isSorobanContractId, isStellarAccountId } from "./address";
+=======
+import { isSorobanContractId } from "./address";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const REQUIRED_ALWAYS = [
   "NEXT_PUBLIC_STELLAR_RPC_URL",
@@ -29,6 +33,7 @@ const REQUIRED_IN_PRODUCTION = [
 const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const MAINNET_PASSPHRASE = "Public Global Stellar Network ; September 2015";
 
+<<<<<<< HEAD
 /**
  * Deployment network identity emitted by the deploy scripts alongside the
  * contract addresses. `network` is the canonical network name and
@@ -118,6 +123,8 @@ export function getDeploymentIdentityConflicts(
   return conflicts;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /**
  * Validate environment variables and return a list of missing keys.
  * Exported for unit testing.
@@ -255,6 +262,7 @@ export function getNetworkConflicts(
 }
 
 /**
+<<<<<<< HEAD
  * Check whether a hostname is a loopback or local development address.
  */
 export function isLocalhost(hostname: string): boolean {
@@ -365,6 +373,8 @@ export function readDeploymentNetworkIdentity(
 }
 
 /**
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Throw an error listing every missing or malformed variable so the problem is
  * immediately obvious in logs / terminal output.
  * Only runs server-side (typeof window === "undefined").
@@ -374,6 +384,7 @@ function assertEnvVars(): void {
 
   const missing = getMissingEnvVars();
   const malformed = getMalformedContractAddresses();
+<<<<<<< HEAD
   const malformedUrls = getMalformedServiceUrls();
   const conflicts = getNetworkConflicts();
   const identityConflicts = getDeploymentIdentityConflicts(
@@ -385,6 +396,13 @@ function assertEnvVars(): void {
     ...malformedUrls.map((u) => `  • ${u}`),
     ...conflicts.map((c) => `  • ${c}`),
     ...identityConflicts.map((c) => `  • ${c}`),
+=======
+  const conflicts = getNetworkConflicts();
+  const problems = [
+    ...missing.map((k) => `  • ${k} is missing`),
+    ...malformed.map((m) => `  • ${m}`),
+    ...conflicts.map((c) => `  • ${c}`),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   ];
   if (problems.length === 0) {
     console.log("[CircleUp] Environment validation passed ✓");
@@ -460,6 +478,7 @@ export const INDEXER_TIMEOUT_MS = 10_000;
  * Trailing slashes are stripped so `base + "/circles"` never yields `//circles`.
  * Exported for unit testing.
  */
+<<<<<<< HEAD
 export function resolveIndexerBaseUrl(
   raw: string | undefined | null,
   options: { isProduction?: boolean } = {},
@@ -469,6 +488,12 @@ export function resolveIndexerBaseUrl(
 
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(value)) return null;
 
+=======
+export function resolveIndexerBaseUrl(raw: string | undefined | null): string | null {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (value === "") return null;
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -479,11 +504,14 @@ export function resolveIndexerBaseUrl(
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
   if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
 
+<<<<<<< HEAD
   const isProd = options.isProduction ?? (process.env.NODE_ENV === "production");
   if (isProd && parsed.protocol === "http:" && !isLocalhost(parsed.hostname)) {
     return null;
   }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
 }
 
@@ -554,6 +582,7 @@ export function resolveNetworkName(passphrase: string): string {
 export const ACTIVE_NETWORK: string = resolveNetworkName(NETWORK_PASSPHRASE);
 
 /**
+<<<<<<< HEAD
  * Human-readable label for the active network (e.g. "Testnet", "Mainnet").
  * Used in reports, dialogs, and user-facing messages.
  */
@@ -564,6 +593,8 @@ export const ACTIVE_NETWORK_LABEL: string = ACTIVE_NETWORK === "mainnet"
   : "Custom Network";
 
 /**
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Build a Stellar Expert explorer URL for a transaction, account, or contract.
  *
  * The link always matches the requested network (mainnet maps to the explorer's
@@ -588,6 +619,7 @@ export function getExplorerLink(
   return `${EXPLORER_BASE_URL}/${segment}/${type}/${encodeURIComponent(trimmed)}`;
 }
 
+<<<<<<< HEAD
 /**
  * Human-readable label for an explorer link on the given network, so a testnet
  * page is never presented as mainnet evidence:
@@ -702,6 +734,8 @@ export function canonicalUrl(path: string): string {
   return pathname === "" ? SITE_URL : `${SITE_URL}/${pathname}`;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── USDC / stroops conversion ────────────────────────────────────────────────
 //
 // These helpers MIRROR sdk/src/utils.ts. The app intentionally does not depend

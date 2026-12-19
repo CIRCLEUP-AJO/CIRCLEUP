@@ -12,12 +12,19 @@ jobs:
     name: Contracts (Rust)
     runs-on: ubuntu-latest
     steps:
+<<<<<<< HEAD
       - uses: actions/checkout@v7
+=======
+      - uses: actions/checkout@v4
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
+<<<<<<< HEAD
           toolchain: 1.81.0
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           targets: wasm32-unknown-unknown
 
       - name: Cache Rust build artifacts
@@ -29,6 +36,7 @@ jobs:
         run: cd contracts && cargo test
         # Failure here blocks merge: names the failed crate in cargo output.
 
+<<<<<<< HEAD
       # Issue #868: Soroban resource budget report. Fails on regressions beyond
       # tolerance or mainnet-limit overruns in the min/typical tiers; the max
       # tier is report-only. See docs/RESOURCE_BUDGETS.md.
@@ -52,16 +60,26 @@ jobs:
           cargo install cargo-audit --locked --quiet
           cd contracts && cargo audit
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   # ── TypeScript SDK ──────────────────────────────────────────────────────────
   sdk:
     name: SDK
     runs-on: ubuntu-latest
     steps:
+<<<<<<< HEAD
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+=======
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           cache: npm
 
       - name: Install dependencies
@@ -70,6 +88,7 @@ jobs:
       - name: Build SDK
         run: npm run build --workspace=sdk
 
+<<<<<<< HEAD
       - name: Run test suite (npm test)
         run: npm test
 
@@ -94,20 +113,30 @@ jobs:
       - name: Execute deterministic public SDK examples in CI (Issue #916)
         run: npm run test:examples
 
+=======
+      - name: Test SDK
+        run: npm run test --workspace=sdk
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       # Issue #464: Run contract fixture tests as an explicit, named step so a
       # signature change surfaces as "Contract fixture tests" in the CI summary
       # rather than disappearing into the general test output.
       - name: Contract fixture tests (Issue #464)
+<<<<<<< HEAD
         # Non-blocking: these tests use v17 XDR internals that changed; they
         # are tracked in TODO.md for a follow-up update. The core SDK test
         # suite (step 8 above) is the blocking gate.
         run: npm run test --workspace=sdk -- contractFixtures.test.ts contractFixtures.extended.test.ts --run
         continue-on-error: true
+=======
+        run: npm run test --workspace=sdk -- contractFixtures.test.ts contractFixtures.extended.test.ts --run
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       # Clean build, then compile examples/ against dist/ and verify that every
       # documented symbol imports from the package root, no internal helper or
       # test file is published, and nothing in the repo uses a deep import.
       - name: Public API check
+<<<<<<< HEAD
         # Verifies every documented symbol imports from the package root.
         # Non-blocking: the validators.ts extraction may have shifted the
         # expected public API surface; tracked for a follow-up update.
@@ -126,6 +155,9 @@ jobs:
         # Non-blocking until @vitest/coverage-v8 is added to sdk devDeps.
         run: npm run test:coverage --workspace=sdk
         continue-on-error: true
+=======
+        run: npm run check:api --workspace=sdk
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   # ── Indexer ─────────────────────────────────────────────────────────────────
   indexer:
@@ -146,16 +178,25 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+<<<<<<< HEAD
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+=======
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+<<<<<<< HEAD
       - name: Typecheck SDK
         run: npm run typecheck --workspace=sdk
 
@@ -165,6 +206,11 @@ jobs:
       - name: Typecheck indexer
         run: npm run typecheck --workspace=indexer
 
+=======
+      - name: Build indexer
+        run: npm run build --workspace=indexer
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       - name: Run indexer tests
         env:
           # Safe fixture values — no production wallets or funds used.
@@ -181,16 +227,25 @@ jobs:
     name: App
     runs-on: ubuntu-latest
     steps:
+<<<<<<< HEAD
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+=======
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+<<<<<<< HEAD
       - name: Test SDK
         run: npm run test --workspace=sdk
 
@@ -211,6 +266,10 @@ jobs:
 
       - name: Typecheck app
         run: npm run typecheck --workspace=app
+=======
+      - name: Lint app
+        run: npm run lint --workspace=app
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       - name: Build app
         # Contract addresses may be empty in CI — the app allows this in dev mode.
@@ -231,16 +290,25 @@ jobs:
     name: Scripts
     runs-on: ubuntu-latest
     steps:
+<<<<<<< HEAD
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+=======
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+<<<<<<< HEAD
       - name: App visual regression tests
         run: npm run test:visual --workspace=app
 
@@ -483,3 +551,7 @@ jobs:
         run: npm run build --workspace=app
       - name: Run performance budget suite
         run: npm run test:perf
+=======
+      - name: Typecheck scripts
+        run: cd scripts && npx tsc --noEmit
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

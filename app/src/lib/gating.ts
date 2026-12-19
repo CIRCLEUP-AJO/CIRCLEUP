@@ -22,7 +22,10 @@ import {
   isTerminalStatus,
   type CircleLifecycleStatus,
 } from "./lifecycle";
+<<<<<<< HEAD
 import { getStatusPresentation, isKnownStatus } from "./statusPresentation";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -119,7 +122,10 @@ export type GateResult = GateAllowed | GateBlocked;
 export type GateBlockReason =
   | "stale_snapshot"
   | "wrong_status"
+<<<<<<< HEAD
   | "unsupported_status"
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   | "not_a_member"
   | "already_joined"
   | "already_contributed"
@@ -172,6 +178,7 @@ function checkNetworkGate(snap: AppStateSnapshot): GateBlocked | null {
   return null;
 }
 
+<<<<<<< HEAD
 // ─── Ledger-authoritative deadline helpers ───────────────────────────────────
 
 /**
@@ -224,6 +231,11 @@ function gateJoin(
   maxAge: number,
   opts: { memberAddress?: string } = {},
 ): GateResult {
+=======
+// ─── Per-action gate logic ────────────────────────────────────────────────────
+
+function gateJoin(snap: AppStateSnapshot, nowMs: number, maxAge: number): GateResult {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (!isSnapshotFresh(snap.fetchedAtMs, maxAge, nowMs)) {
     return blocked(
       "stale_snapshot",
@@ -238,12 +250,15 @@ function gateJoin(
       `Join is only available while the circle is Pending. Current status: ${snap.status}.`,
     );
   }
+<<<<<<< HEAD
   if (opts.memberAddress && !snap.memberAddresses.includes(opts.memberAddress)) {
     return blocked(
       "not_a_member",
       `Address ${opts.memberAddress} is not in this circle's member list.`,
     );
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (snap.hasLockedCollateral) {
     return blocked(
       "already_joined",
@@ -253,12 +268,16 @@ function gateJoin(
   return allowed();
 }
 
+<<<<<<< HEAD
 function gateContribute(
   snap: AppStateSnapshot,
   nowMs: number,
   maxAge: number,
   opts: { memberAddress?: string } = {},
 ): GateResult {
+=======
+function gateContribute(snap: AppStateSnapshot, nowMs: number, maxAge: number): GateResult {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (!isSnapshotFresh(snap.fetchedAtMs, maxAge, nowMs)) {
     return blocked(
       "stale_snapshot",
@@ -273,6 +292,7 @@ function gateContribute(
       `Contribute is only available on an Active circle. Current status: ${snap.status}.`,
     );
   }
+<<<<<<< HEAD
   if (snap.currentRound < 0) {
     return blocked(
       "no_active_round",
@@ -285,6 +305,8 @@ function gateContribute(
       `Address ${opts.memberAddress} is not in this circle's member list.`,
     );
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // Deadline check when ledger data is available
   if (snap.deadlineLedger !== null && snap.latestLedger !== null) {
     if (snap.latestLedger > snap.deadlineLedger) {
@@ -294,6 +316,7 @@ function gateContribute(
           `latest ledger ${snap.latestLedger}). You cannot contribute after the deadline.`,
       );
     }
+<<<<<<< HEAD
   // Deadline check when ledger data is available. Ledger state only — a
   // wall-clock estimate can never close the contribution window, and the
   // exact deadline ledger ("due") is still open.
@@ -303,6 +326,8 @@ function gateContribute(
       `Round ${snap.currentRound} deadline has passed (deadline ledger ${snap.deadlineLedger}, ` +
         `latest ledger ${snap.latestLedger}). You cannot contribute after the deadline.`,
     );
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
   if (snap.hasContributedCurrentRound) {
     return blocked(
@@ -313,12 +338,16 @@ function gateContribute(
   return allowed();
 }
 
+<<<<<<< HEAD
 function gatePayout(
   snap: AppStateSnapshot,
   nowMs: number,
   maxAge: number,
   opts: { memberAddress?: string } = {},
 ): GateResult {
+=======
+function gatePayout(snap: AppStateSnapshot, nowMs: number, maxAge: number): GateResult {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (!isSnapshotFresh(snap.fetchedAtMs, maxAge, nowMs)) {
     return blocked(
       "stale_snapshot",
@@ -333,12 +362,15 @@ function gatePayout(
       `Payout is only available on an Active circle. Current status: ${snap.status}.`,
     );
   }
+<<<<<<< HEAD
   if (snap.currentRound < 0) {
     return blocked(
       "no_active_round",
       "No active round found in the snapshot. The circle may be Completed or Cancelled.",
     );
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (snap.contributionsReceived < snap.memberAddresses.length) {
     return blocked(
       "round_not_complete",
@@ -349,12 +381,16 @@ function gatePayout(
   return allowed();
 }
 
+<<<<<<< HEAD
 function gateDefault(
   snap: AppStateSnapshot,
   nowMs: number,
   maxAge: number,
   opts: { memberAddress?: string } = {},
 ): GateResult {
+=======
+function gateDefault(snap: AppStateSnapshot, nowMs: number, maxAge: number): GateResult {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (!isSnapshotFresh(snap.fetchedAtMs, maxAge, nowMs)) {
     return blocked(
       "stale_snapshot",
@@ -369,6 +405,7 @@ function gateDefault(
       `Default can only be marked on an Active circle. Current status: ${snap.status}.`,
     );
   }
+<<<<<<< HEAD
   if (snap.currentRound < 0) {
     return blocked(
       "no_active_round",
@@ -379,6 +416,23 @@ function gateDefault(
     return blocked(
       "not_a_member",
       `Address ${opts.memberAddress} is not in this circle's member list.`,
+=======
+  // Fail closed: a punitive action requires positive proof the deadline
+  // passed. Unlike gateContribute (which allows when ledger data is missing),
+  // any unknown ledger height blocks the default.
+  if (snap.deadlineLedger === null || snap.latestLedger === null) {
+    return blocked(
+      "deadline_not_passed",
+      `Cannot verify that round ${snap.currentRound} deadline has passed: ledger data is ` +
+        "unavailable. Refusing to mark a default without confirmed ledger height.",
+    );
+  }
+  if (snap.latestLedger <= snap.deadlineLedger) {
+    return blocked(
+      "deadline_not_passed",
+      `Round ${snap.currentRound} deadline is ledger ${snap.deadlineLedger}; latest indexed ` +
+        `ledger is ${snap.latestLedger}. The contribution window is still open.`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     );
   }
   if (snap.hasContributedCurrentRound) {
@@ -387,6 +441,7 @@ function gateDefault(
       `This member already contributed to round ${snap.currentRound}; they cannot be marked in default.`,
     );
   }
+<<<<<<< HEAD
   // Fail closed: a punitive action requires positive proof the deadline
   // passed. Unlike gateContribute (which allows when ledger data is missing),
   // any unknown ledger height blocks the default.
@@ -414,6 +469,12 @@ function gateClose(
   maxAge: number,
   opts: { memberAddress?: string } = {},
 ): GateResult {
+=======
+  return allowed();
+}
+
+function gateClose(snap: AppStateSnapshot, nowMs: number, maxAge: number): GateResult {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (!isSnapshotFresh(snap.fetchedAtMs, maxAge, nowMs)) {
     return blocked(
       "stale_snapshot",
@@ -428,12 +489,15 @@ function gateClose(
       `Close is only available on a Completed or Cancelled circle. Current status: ${snap.status}.`,
     );
   }
+<<<<<<< HEAD
   if (opts.memberAddress && !snap.memberAddresses.includes(opts.memberAddress)) {
     return blocked(
       "not_a_member",
       `Address ${opts.memberAddress} is not authorised to close this circle (not a member).`,
     );
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return allowed();
 }
 
@@ -453,7 +517,11 @@ function gateClose(
  *
  * @param action   The contract action being requested.
  * @param snapshot The most-recently-built app state snapshot.
+<<<<<<< HEAD
  * @param opts     Optional overrides for `maxSnapshotAgeMs`, `nowMs`, and `memberAddress`.
+=======
+ * @param opts     Optional overrides for `maxSnapshotAgeMs` and `nowMs`.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * @example
  * const gate = computeActionEligibility("contribute", snapshot);
@@ -463,19 +531,35 @@ function gateClose(
 export function computeActionEligibility(
   action: CircleAction,
   snapshot: AppStateSnapshot,
+<<<<<<< HEAD
   opts: { maxSnapshotAgeMs?: number; nowMs?: number; memberAddress?: string } = {},
+=======
+  opts: { maxSnapshotAgeMs?: number; nowMs?: number } = {},
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ): GateResult {
   const nowMs  = opts.nowMs  ?? Date.now();
   const maxAge = opts.maxSnapshotAgeMs ?? DEFAULT_MAX_SNAPSHOT_AGE_MS;
   const networkGate = checkNetworkGate(snapshot);
   if (networkGate) return networkGate;
 
+<<<<<<< HEAD
   switch (action) {
     case "join":       return gateJoin(snapshot, nowMs, maxAge, opts);
     case "contribute": return gateContribute(snapshot, nowMs, maxAge, opts);
     case "payout":     return gatePayout(snapshot, nowMs, maxAge, opts);
     case "default":    return gateDefault(snapshot, nowMs, maxAge, opts);
     case "close":      return gateClose(snapshot, nowMs, maxAge, opts);
+=======
+  const netGate = checkNetworkGate(snapshot);
+  if (netGate) return netGate;
+
+  switch (action) {
+    case "join":       return gateJoin(snapshot, nowMs, maxAge);
+    case "contribute": return gateContribute(snapshot, nowMs, maxAge);
+    case "payout":     return gatePayout(snapshot, nowMs, maxAge);
+    case "default":    return gateDefault(snapshot, nowMs, maxAge);
+    case "close":      return gateClose(snapshot, nowMs, maxAge);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     default: {
       const _exhaustive: never = action;
       throw new Error(`computeActionEligibility: unknown action "${String(_exhaustive)}"`);

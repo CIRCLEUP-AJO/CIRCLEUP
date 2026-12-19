@@ -112,6 +112,7 @@ should be reviewed before Phase 2 enforcement; Next.js 14+ supports
 [nonce-based CSP](https://nextjs.org/docs/app/building-your-application/configuring/content-security-policy)
 which eliminates the need for `unsafe-inline`.
 
+<<<<<<< HEAD
 ### Staged rollout overview
 
 The CSP moves through three explicit stages.  Enforcement is **never** enabled
@@ -124,12 +125,16 @@ until the report-only inventory has been collected, grouped, and reviewed.
 | 2 — enforced | `Content-Security-Policy` | `true` | Block and report violations |
 
 ### Phase 1 — report-only collection (current)
+=======
+### Phase 1 — observation (current)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 1. Set `NEXT_PUBLIC_CSP_REPORT_URI` to a URI that can receive violation
    reports (e.g. a simple logging endpoint, or a service such as
    [report-uri.com](https://report-uri.com)).
 2. Deploy.  The header is `Content-Security-Policy-Report-Only`; nothing is
    blocked.
+<<<<<<< HEAD
 3. Capture violations in a controlled environment first (staging or a
    dedicated test deployment), then in production for at least one full
    release cycle (recommended: 2–4 weeks, or until no new violation types
@@ -202,6 +207,19 @@ deployment with the **enforced** header active:
 ### Phase 2 — enforcement
 
 Once the violation report is clean and the integration test path passes:
+=======
+3. Collect violation reports for at least one full release cycle (recommended:
+   2–4 weeks in production, or until no new violation types appear).
+4. For each violation type, decide:
+   - **Expected** (e.g. Freighter extension content-script): document and
+     adjust the policy if needed.
+   - **Unexpected** (e.g. an undocumented third-party script): investigate
+     before proceeding to enforcement.
+
+### Phase 2 — enforcement
+
+Once the violation report is clean:
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 1. In your production environment, set:
    ```
@@ -210,6 +228,7 @@ Once the violation report is clean and the integration test path passes:
 2. Redeploy.  The header switches to `Content-Security-Policy`; any request
    not covered by the policy will be blocked and reported.
 3. Monitor error rates and violation reports for 24–48 hours after the rollout.
+<<<<<<< HEAD
 4. If wallet interaction breaks, follow the rollback procedure below rather
    than adding `'unsafe-inline'` to `script-src` in production.
 
@@ -234,6 +253,10 @@ To disable enforcement safely:
 
 Do not "fix" a rollback by widening the policy with wildcards; fix the
 underlying requirement or the allowlist entry instead.
+=======
+4. If wallet interaction breaks, add `'unsafe-inline'` to `script-src` (see
+   the Freighter note above) and re-deploy.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ### Freighter wallet compatibility
 
@@ -284,5 +307,8 @@ origin:
 3. Verify the header is present and correct with `curl` (see above).
 4. Submit the change for review — CSP changes should be peer-reviewed even
    when the app is in Report-Only mode.
+<<<<<<< HEAD
 5. Update the [violation triage table](#violation-triage-and-reviewed-allowlist)
    with the reason for any relaxed directive.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

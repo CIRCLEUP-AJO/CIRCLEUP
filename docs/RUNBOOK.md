@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 # CircleUp Operational Runbook
+=======
+﻿# CircleUp Operational Runbook
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 This document is the primary operational and contributor reference for the full CircleUp stack. It covers architecture, local development, deployment, environment configuration, data flow, troubleshooting, and common failure recovery procedures.
 
@@ -20,16 +24,22 @@ For the SDK API reference and contract invariants see [README.md](../README.md).
   - [Prerequisites](#prerequisites)
   - [Step-by-Step](#step-by-step)
 - [Environment Variables Reference](#environment-variables-reference)
+<<<<<<< HEAD
   - [Inventory and CI Parity Check](#inventory-and-ci-parity-check)
   - [Indexer (`indexer/.env`)](#indexer-indexerenv)
   - [App (`app/.env.local`)](#app-appenvlocal)
   - [SDK (`sdk/`)](#sdk-sdk)
   - [Scripts (`scripts/.env`)](#scripts-scriptsenv)
   - [Deployment Profiles (`deploy/profiles/`)](#deployment-profiles-deployprofiles)
+=======
+  - [Indexer (`indexer/.env`)](#indexer-indexerenv)
+  - [App (`app/.env.local`)](#app-appenvlocal)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 - [Deployment](#deployment)
   - [Contract Deployment Order](#contract-deployment-order)
   - [Post-Deployment Configuration](#post-deployment-configuration)
   - [Updating the App and Indexer](#updating-the-app-and-indexer)
+<<<<<<< HEAD
 - [Deployment Rollback and Forward-Recovery](#deployment-rollback-and-forward-recovery)
   - [Reversible vs. Irreversible Effects](#reversible-vs-irreversible-effects)
   - [Failure Windows and Safe Next Steps](#failure-windows-and-safe-next-steps)
@@ -40,11 +50,17 @@ For the SDK API reference and contract invariants see [README.md](../README.md).
   - [Simulated-Incident Exercise Checklist](#simulated-incident-exercise-checklist)
 - [Database Operations](#database-operations)
   - [Destructive Operation Classification](#destructive-operation-classification)
+=======
+- [Database Operations](#database-operations)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   - [Running Migrations](#running-migrations)
   - [Checking Schema Health](#checking-schema-health)
   - [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger)
 - [Database Backup and Restore](#database-backup-and-restore)
+<<<<<<< HEAD
 - [Indexer Retention and Archival](./INDEXER_RETENTION.md)
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   - [Backup](#backup)
   - [Restore drill — isolated target](#restore-drill--isolated-target)
   - [Post-restore verification](#post-restore-verification)
@@ -55,8 +71,11 @@ For the SDK API reference and contract invariants see [README.md](../README.md).
 - [Health Checks and Monitoring](#health-checks-and-monitoring)
   - [Indexer Health Endpoint](#indexer-health-endpoint)
   - [Indexer Audit Endpoint](#indexer-audit-endpoint)
+<<<<<<< HEAD
   - [Per-Circle Reconciliation](#per-circle-reconciliation)
   - [Circle Activity CSV Export](#circle-activity-csv-export)
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   - [Useful Monitoring Queries](#useful-monitoring-queries)
 - [Troubleshooting](#troubleshooting)
   - [App shows "indexer unreachable" banner](#app-shows-indexer-unreachable-banner)
@@ -76,10 +95,13 @@ For the SDK API reference and contract invariants see [README.md](../README.md).
   - [Round Lifecycle](#round-lifecycle)
   - [Reputation Authorization Flow](#reputation-authorization-flow)
 - [Security Notes](#security-notes)
+<<<<<<< HEAD
 - [Admin Credential Incident Procedure](#admin-credential-incident-procedure)
 - [Demo Seed State and Repeat Runs](#demo-seed-state-and-repeat-runs)
 - [Storage TTL and Retention](#storage-ttl-and-retention)
 - [Protocol Invariant Reference](#protocol-invariant-reference)
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 - [Incident Fixtures and Offline Reproduction](#incident-fixtures-and-offline-reproduction)
   - [Fixture Overview](#fixture-overview)
   - [Running the Incident Tests](#running-the-incident-tests)
@@ -93,10 +115,13 @@ For the SDK API reference and contract invariants see [README.md](../README.md).
   - [Contract Mutation Guards (Rust)](#contract-mutation-guards-rust)
   - [App Gating Mutation Tests (TypeScript)](#app-gating-mutation-tests-typescript)
   - [CI Budget and Excluded Mutations](#ci-budget-and-excluded-mutations)
+<<<<<<< HEAD
 - [Issue-to-Test Traceability](#issue-to-test-traceability)
   - [Package Impact and Verification Section](#package-impact-and-verification-section)
   - [Examples](#examples)
   - [Review Guidance](#review-guidance)
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 - [Development Best Practices](#development-best-practices)
 
 ---
@@ -263,6 +288,7 @@ User navigates to /reputation/[address]
   ΓåÆ ReputationPage (Server Component) passes address to ReputationClient
   ΓåÆ ReputationClient (Client Component) fetches:
       GET /reputation/:member ΓåÆ score + per-circle contributions + defaults
+<<<<<<< HEAD
       GET /indexer/state      ΓåÆ indexer freshness (lastLedger, updatedAt)
   ΓåÆ Reads the reputation contract score directly via RPC (on-chain read)
   ΓåÆ Renders score card, participation table, defaults table
@@ -298,6 +324,11 @@ ledger, the history is labelled as possibly stale rather than complete. These
 fields come from the existing `/indexer/state` response, so the page adds no
 extra unbounded RPC or database requests.
 
+=======
+  ΓåÆ Renders score card, participation table, defaults table
+```
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ---
 
 ## Local Development Setup
@@ -306,10 +337,16 @@ extra unbounded RPC or database requests.
 
 | Tool | Minimum version | Purpose |
 |---|---|---|
+<<<<<<< HEAD
 | Node.js + npm | 18.18+ with npm 9; 22.x with npm 10; 24.x with npm 11 (CI-tested tuples) | Frontend, indexer, scripts |
 | Rust | 1.81.0 (pinned) | Compile Soroban contracts |
 | Soroban SDK | 21.7.7 (locked) | Contract SDK; `contracts/Cargo.lock` is authoritative |
 | Rust WASM target | `wasm32-unknown-unknown` | Compile Soroban contract artifacts |
+=======
+| Node.js | 18 | Frontend, indexer, scripts |
+| npm | 9 | Workspace management |
+| Rust (stable toolchain) | 1.75 | Compile Soroban contracts |
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 | stellar-cli | latest | Deploy contracts to testnet |
 | Docker | any | Postgres via docker compose |
 | Freighter | browser extension | Wallet for the web UI |
@@ -319,6 +356,7 @@ Install stellar-cli:
 cargo install --locked stellar-cli --features opt
 ```
 
+<<<<<<< HEAD
 Run `npm run check:node` to validate the Node/npm pair. After Rust and the WASM
 target are installed, run `npm run check:toolchain` to validate the complete
 pinned build tuple before compiling contracts.
@@ -413,6 +451,8 @@ If step 3 reports a mismatch, do not continue: fix the toolchain first. A
 mismatch that surfaces later appears as an opaque WASM artifact hash
 difference, not as a compiler error.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ### Step-by-Step
 
 **1. Clone and install**
@@ -430,6 +470,7 @@ docker compose up -d
 # Wait for the healthcheck: docker compose ps should show "healthy"
 ```
 
+<<<<<<< HEAD
 The compose file defines a PostgreSQL readiness probe (`pg_isready`). A running
 container is not the same as a database ready to accept connections, so always
 wait for `healthy` before running migrations or starting the indexer:
@@ -515,6 +556,8 @@ After a reset, the indexer has no cursor and will re-ingest from
 `START_LEDGER`; set it to your deployment ledger to avoid scanning testnet
 genesis (see [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger)).
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 **3. Configure the indexer**
 
 ```bash
@@ -558,8 +601,13 @@ npm run dev:app
 **8. (Optional) Seed the demo circle**
 
 ```bash
+<<<<<<< HEAD
 npm run seed:demo --workspace=scripts -- --always-create
 # Creates a new 4-member $100/round testnet circle; explicit confirmation required.
+=======
+npm run seed:demo
+# Creates a 4-member $100/round testnet circle
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 # Runs through Round 1 (all contribute ΓåÆ Alice receives $400)
 # Simulates Round 2 default for Dave
 ```
@@ -576,6 +624,7 @@ npm run dev
 
 ## Environment Variables Reference
 
+<<<<<<< HEAD
 This section is the human-readable view of the environment-variable inventory. The
 machine-readable source of truth lives in `config/env-inventory.json`; the CI parity
 checker (`npm run check:env`) compares that inventory against the `.env.example`
@@ -626,11 +675,31 @@ Each table row below follows a fixed column order so the checker can parse it:
 | `ALLOWED_ORIGINS` | `indexer` | No | `(empty)` | Comma-separated CORS allow-list, e.g. `https://app.circleup.xyz`. Leave blank for local dev. Required in production |
 | `RATE_LIMIT_WINDOW_MS` | `indexer` | No | `60000` | Rate-limit window in milliseconds |
 | `RATE_LIMIT_MAX` | `indexer` | No | `100` | Max requests per IP per window |
+=======
+### Indexer (`indexer/.env`)
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `DATABASE_URL` | Yes | ΓÇö | Postgres connection string, e.g. `postgresql://postgres:password@localhost:5432/circleup` |
+| `STELLAR_RPC_URL` | Yes | ΓÇö | Soroban RPC endpoint, e.g. `https://soroban-testnet.stellar.org` |
+| `CIRCLE_FACTORY_ADDRESS` | Yes | ΓÇö | Deployed factory contract ID (`C...`) |
+| `REPUTATION_ADDRESS` | Yes | ΓÇö | Deployed reputation contract ID (`C...`) |
+| `USDC_ADDRESS` | Yes | ΓÇö | USDC token contract ID (`C...`) |
+| `NETWORK_PASSPHRASE` | No | `Test SDF Network ; September 2015` | Stellar network passphrase |
+| `PORT` | No | `3001` | API server port |
+| `START_LEDGER` | No | `0` | Ledger to start indexing from. Set to your deployment ledger to skip testnet genesis |
+| `POLL_INTERVAL_MS` | No | `5000` | How often to poll the RPC for new events (milliseconds) |
+| `EVENTS_LIMIT` | No | `100` | Max events per `getEvents()` call. Soroban RPC caps at 10 000 |
+| `ALLOWED_ORIGINS` | No | *(all origins)* | Comma-separated CORS allow-list, e.g. `https://app.circleup.xyz`. Leave blank for local dev. Required in production |
+| `RATE_LIMIT_WINDOW_MS` | No | `60000` | Rate-limit window in milliseconds |
+| `RATE_LIMIT_MAX` | No | `100` | Max requests per IP per window |
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 All required variables are validated at boot time. The indexer will exit with a clear error message listing every missing key if any are absent or blank.
 
 ### App (`app/.env.local`)
 
+<<<<<<< HEAD
 | Variable | Package | Required | Default | Description |
 |---|---|---|---|---|
 | `NEXT_PUBLIC_STELLAR_RPC_URL` | `app` | No | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint |
@@ -685,6 +754,19 @@ runtime validators that consume them.
 | `ADMIN_PUBLIC_KEY` | `deploy` | Yes | — | Public key of the deployment admin. Public value only; never a secret |
 | `DEPLOYMENT_MANIFEST` | `deploy` | No | `scripts/deployed-manifest.json` | Path to the deployment manifest checked by the readiness gate |
 
+=======
+| Variable | Required in production | Default | Description |
+|---|---|---|---|
+| `NEXT_PUBLIC_STELLAR_RPC_URL` | Yes | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint |
+| `NEXT_PUBLIC_NETWORK_PASSPHRASE` | Yes | `Test SDF Network ; September 2015` | Network passphrase |
+| `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS` | Yes (prod) | *(empty)* | Factory contract ID |
+| `NEXT_PUBLIC_REPUTATION_ADDRESS` | Yes (prod) | *(empty)* | Reputation contract ID |
+| `NEXT_PUBLIC_USDC_ADDRESS` | Yes (prod) | *(empty)* | USDC token contract ID |
+| `NEXT_PUBLIC_INDEXER_URL` | Yes | `http://localhost:3001` | Indexer base URL |
+
+In development, the contract address variables may be left blank ΓÇö the app will start but contract interactions will fail gracefully. In production (`NODE_ENV=production`) they are required and the server will throw at boot time if they are missing.
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ---
 
 ## Deployment
@@ -717,6 +799,7 @@ The deploy script (`scripts/src/deploy.ts`) handles:
 3. Deploying the factory with the reputation address and circle WASM hash.
 4. Transferring admin of the reputation contract to the factory address.
 
+<<<<<<< HEAD
 ### Mainnet Release Readiness
 
 The generic deployment script is testnet-only. A testnet deployment, its
@@ -772,6 +855,8 @@ Existing contracts remain on-ledger, and recovery of funds or state is not
 guaranteed by redeployment. Do not promise an emergency admin recovery path
 unless the deployed contract explicitly implements and has tested one.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ### Post-Deployment Configuration
 
 After deployment, copy the addresses from `scripts/deployed.json` into both env files:
@@ -812,6 +897,7 @@ npm run migrate:check    # verify schema is clean before restarting
 
 ---
 
+<<<<<<< HEAD
 ## Deployment Rollback and Forward-Recovery
 
 This section is the response plan for a failed or incorrect deployment. It
@@ -1118,6 +1204,12 @@ docker compose exec -T postgres pg_isready -U postgres -d circleup
 # Expected: "postgres:5432 - accepting connections"
 ```
 
+=======
+## Database Operations
+
+### Running Migrations
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ```bash
 # Development (uses ts-node, does not require a build)
 npm run migrate
@@ -1154,6 +1246,7 @@ The indexer logs a `SCHEMA WARNING` on boot for `drifted` or `partial` states. T
 Use the replay CLI when you need to rebuild the indexer database from a specific ledger ΓÇö for example after a schema migration that adds new derived columns, or after discovering a bug in the event processing logic.
 
 ```bash
+<<<<<<< HEAD
 # Dry-run first to see what would happen (read-only, no confirmation needed)
 npm run replay:dry-run --workspace=indexer -- --from=12345678
 
@@ -1169,12 +1262,23 @@ npm run replay --workspace=indexer -- --from=12345678 --confirm-local-reset
 
 # Partial replay (keep rows from before the given ledger)
 npm run replay --workspace=indexer -- --from=12345678 --partial --confirm-local-reset
+=======
+# Dry-run first to see what would happen
+npm run replay:dry-run --workspace=indexer -- --from=12345678
+
+# Full replay from ledger 12345678 (wipes rows from that ledger onward)
+npm run replay --workspace=indexer -- --from=12345678
+
+# Partial replay (keep rows from before the given ledger)
+npm run replay --workspace=indexer -- --from=12345678 --partial
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ```
 
 Replay is atomic: it wraps the wipe and cursor reset in a single transaction. If the process is interrupted, the database returns to its pre-replay state and the replay can be retried safely.
 
 **Warning:** a full replay (without `--partial`) deletes all derived table rows from the given ledger onward and resets the indexer cursor. The indexer will then re-ingest all events from that point. During replay the API continues to serve the (now stale) data until the cursor catches up.
 
+<<<<<<< HEAD
 **Safeguard:** replay is destructive and refuses to run unless `DATABASE_URL`
 points at a local disposable database (`localhost`, `127.0.0.1`, or `::1`),
 `NODE_ENV` is not `production`, and `--confirm-local-reset` is passed. On
@@ -1182,15 +1286,21 @@ refusal the script exits non-zero without connecting to the database, so a
 remote or production-like URL cannot be wiped by accident. See
 [Destructive Operation Classification](#destructive-operation-classification).
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ---
 
 ## Database Backup and Restore
 
+<<<<<<< HEAD
 See [Indexer Retention and Archival](./INDEXER_RETENTION.md) for online-data
 classes, growth measurements, archive integrity checks, and the no-pruning
 policy.
 
 The indexer database is a derived read-model and can be reconstructed by replaying Soroban events only when the RPC still serves the complete required ledger range or a validated raw-event archive exists. The indexer does not currently store complete event payloads; see [Indexer Retention and Archival](./INDEXER_RETENTION.md). A tested backup and restore path reduces outage time and protects checkpoint correctness.
+=======
+Although the indexer database is a derived read-model that can be fully reconstructed by replaying Soroban events from the deployment ledger, a tested backup and restore path reduces outage time and protects checkpoint correctness.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 The procedure below is deliberately structured as an **isolated drill**, not a direct production overwrite. Every step targets a separate restore database (`circleup_restore`) so the production database remains untouched until you have verified the backup is coherent and the schema is clean. Only after passing all verification steps should you decide whether to promote the restore target or fall back to a chain replay.
 
@@ -1400,10 +1510,17 @@ When replaying, use the cursor value from the last healthy backup as the `--from
 
 ```bash
 # Use the last_ledger from the most recent healthy backup as the replay start
+<<<<<<< HEAD
 npm run replay --workspace=indexer -- --from=<last_ledger_from_backup> --confirm-local-reset
 ```
 
 See [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger) for dry-run and partial replay options. Replay is destructive and requires a local disposable `DATABASE_URL` plus `--confirm-local-reset`; see [Destructive Operation Classification](#destructive-operation-classification).
+=======
+npm run replay --workspace=indexer -- --from=<last_ledger_from_backup>
+```
+
+See [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger) for dry-run and partial replay options.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 
@@ -1450,7 +1567,11 @@ If a migration or deploy causes data corruption:
 2. If the rename in [Promoting the restore target to production](#promoting-the-restore-target-to-production) was not yet done, production data is still intact — the restore drill ran on `circleup_restore` only.
 3. If the rename was done, reverse it: `ALTER DATABASE circleup RENAME TO circleup_bad; ALTER DATABASE circleup_old RENAME TO circleup;`
 4. Run `npm run migrate:check` to confirm the schema state before restarting.
+<<<<<<< HEAD
 5. If no safe backup exists, replay from the last known-good ledger: `npm run replay -- --from=<ledger> --confirm-local-reset` (local disposable databases only; see [Destructive Operation Classification](#destructive-operation-classification)).
+=======
+5. If no safe backup exists, replay from the last known-good ledger: `npm run replay -- --from=<ledger>`.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 6. Do **not** re-run a failed migration without first reverting the migration file — the runner will attempt to re-apply it and may produce duplicate or conflicting schema changes.
 
 ---
@@ -1504,6 +1625,7 @@ Reports indexing progress independent of connectivity:
 
 Alert when `lastLedger` stops advancing ΓÇö this indicates the polling loop has stalled (RPC connection lost, process OOM, etc.).
 
+<<<<<<< HEAD
 ### Per-Circle Reconciliation
 
 ```
@@ -1547,6 +1669,8 @@ of those characters) get a leading apostrophe, so spreadsheets never evaluate
 them as formulas. Exports over 10,000 rows return **413** rather than being
 truncated. The column contract is in `indexer/src/csvExport.ts`.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ### Useful Monitoring Queries
 
 Run these against the indexer Postgres database for operational checks:
@@ -1634,6 +1758,7 @@ GROUP BY c.address, c.current_round, c.total_rounds;
 
 ### Reputation page shows no data
 
+<<<<<<< HEAD
 **Symptom:** `/reputation/[address]` shows "No indexed activity yet", "History unavailable", or "Score unavailable".
 
 **Diagnosis:** These are three different states and must not be treated as one.
@@ -1656,6 +1781,19 @@ GROUP BY c.address, c.current_round, c.total_rounds;
 
 The indexer is a derived read-model and is not the contract's authorization
 source; a missing indexer row never means the on-chain score is wrong.
+=======
+**Symptom:** `/reputation/[address]` shows "No reputation record found."
+
+**Cause:** This is not an error. It means the address has no `reputation/score_updated` events in the indexer database. The member has not yet completed a full payout round in any circle.
+
+**If reputation should exist:**
+1. Check `REPUTATION_ADDRESS` in `indexer/.env` matches the deployed contract.
+2. Check the `reputation` table in Postgres directly:
+   ```sql
+   SELECT * FROM reputation WHERE member_address = '<address>';
+   ```
+3. If the row is missing but you know a payout occurred, replay from the payout ledger.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 
@@ -1684,6 +1822,7 @@ source; a missing indexer row never means the on-chain score is wrong.
 
 ---
 
+<<<<<<< HEAD
 ### Indexer fails to connect to Postgres on startup
 
 **Symptom:** The indexer or `npm run migrate` exits with a connection error
@@ -1704,6 +1843,8 @@ volume was removed and the database has not been re-initialized.
 
 ---
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ### Indexer keeps restarting with missing env vars
 
 **Symptom:** The indexer process exits immediately with `[circleup-indexer] Missing required environment variable(s)`.
@@ -1731,6 +1872,7 @@ The indexer continues serving data in a `drifted` or `partial` state; the warnin
 
 ---
 
+<<<<<<< HEAD
 ### Indexer: "LEDGER_CONTRADICTION" / "ledger_contradiction_detected"
 
 **Symptom:** Indexer logs an error with `[LEDGER_CONTRADICTION] SEQUENCE_REGRESSION` or `INCONSISTENT_EVENT_RANGE` and engages backoff without advancing the cursor.
@@ -1755,6 +1897,8 @@ The indexer continues serving data in a `drifted` or `partial` state; the warnin
 
 ---
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ### Payout fails with "reputation increment failed"
 
 **Symptom:** `circle.payout()` transaction fails with `circle: reputation increment failed`.
@@ -1928,6 +2072,7 @@ The deploy script validates that `NETWORK`, `NETWORK_PASSPHRASE`, and `RPC_URL` 
 - **CORS in production**: The indexer allows all origins by default (`ALLOWED_ORIGINS` unset). In production always set `ALLOWED_ORIGINS` to the app's exact origin. The API logs a warning on startup when this is unset.
 - **Rate limiting**: The API applies a per-IP rate limit (default 100 requests/60 seconds). Adjust `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW_MS` in `indexer/.env` for production traffic.
 
+<<<<<<< HEAD
 ### Admin Credential Incident Procedure
 
 Use this procedure for suspected compromise, loss, or unavailability of an administrative signer. Start an incident record in the organization's configured on-call/security channel. The repository does not define named incident contacts; operators must maintain that contact route outside this repository. Existing operational alerts include indexer `/health` and `/indexer/state` checks and a stalled-ledger alert (see [Health Checks and Monitoring](#health-checks-and-monitoring)); these detect service/indexing failures, not credential compromise, so notify the designated security/on-call contact directly. Do not put private keys, recovery phrases, RPC credentials, signed envelopes, or unredacted environment dumps in logs, tickets, chat, or public issues.
@@ -1986,6 +2131,8 @@ Before expected circle lifetime exceeds the remaining TTL, a supported protocol 
 
 See [Protocol Invariant Evidence](PROTOCOL_INVARIANTS.md) for the scoped list of protocol guarantees with direct implementation and executable-test links. Unsupported behavior and operational assumptions are called out separately.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ---
 
 ## Incident Fixtures and Offline Reproduction
@@ -2031,7 +2178,11 @@ The `test:incidents` script targets only `src/fixtures/incident.test.ts` so it p
 3. Query `GET /indexer/state` ΓÇö `lastLedger` is behind by `lagLedgers`.
 4. Compare against `seedOnChainState()` to verify the delta matches `expectedBehaviour.lagLedgers`.
 
+<<<<<<< HEAD
 **Resolution:** set `START_LEDGER` to `LEDGER.STALE` and replay: `npm run replay -- --from=1220000 --confirm-local-reset` (local disposable databases only; see [Destructive Operation Classification](#destructive-operation-classification))
+=======
+**Resolution:** set `START_LEDGER` to `LEDGER.STALE` and replay: `npm run replay -- --from=1220000`
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ### DuplicateEvents fixture
 
@@ -2047,7 +2198,11 @@ The `test:incidents` script targets only `src/fixtures/incident.test.ts` so it p
 3. Confirm `ingested_events` contains exactly one row for this event (`expectedBehaviour.ingestedEventsRows = 1`).
 4. Confirm the `contributions` and `payouts` tables each contain exactly one row per UNIQUE constraint.
 
+<<<<<<< HEAD
 **What to check if duplicate rows appear:** the dedup `INSERT ΓÇª ON CONFLICT DO NOTHING` in `indexer.ts` was bypassed (e.g. a direct SQL insert during a failed replay).  Re-run `npm run replay -- --from=<ledger> --confirm-local-reset` to reconcile (local disposable databases only; see [Destructive Operation Classification](#destructive-operation-classification)).
+=======
+**What to check if duplicate rows appear:** the dedup `INSERT ΓÇª ON CONFLICT DO NOTHING` in `indexer.ts` was bypassed (e.g. a direct SQL insert during a failed replay).  Re-run `npm run replay -- --from=<ledger>` to reconcile.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ### WalletRejection fixture
 
@@ -2234,6 +2389,7 @@ Any future change to a guard listed in either test file requires updating the co
 - App gating mutation tests: `node --require ts-node/register --test app/src/lib/gating.mutation.test.ts`
 - Incident reproduction (offline): `npm run test:incidents --workspace=indexer`
 - Integration tests gated on `DATABASE_URL` are skipped automatically in CI environments without Postgres ΓÇö run them locally before landing schema changes.
+<<<<<<< HEAD
 - Destructive database scripts (`db:reset:local`, `replay`) must be tested for refusal against a non-local URL and for success against a disposable fixture database; run `npm test --workspace=indexer -- resetGuard` before changing them.
 - When modifying a financial guard in `contracts/circle/src/lib.rs` or `app/src/lib/gating.ts`, update the corresponding mutation guard test in `mutation_guards.rs` or `gating.mutation.test.ts`. If the guard is intentionally excluded from mutation testing, add a rationale to the [CI Budget and Excluded Mutations](#ci-budget-and-excluded-mutations) table.
 
@@ -2248,8 +2404,16 @@ Any future change to a guard listed in either test file requires updating the co
   ```
   Suppressions must state a reason. Blanket file-level suppression is not supported.
 
+=======
+- When modifying a financial guard in `contracts/circle/src/lib.rs` or `app/src/lib/gating.ts`, update the corresponding mutation guard test in `mutation_guards.rs` or `gating.mutation.test.ts`. If the guard is intentionally excluded from mutation testing, add a rationale to the [CI Budget and Excluded Mutations](#ci-budget-and-excluded-mutations) table.
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 **Branching and commits**
 - Follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(scope): description`, `fix(scope): description`, etc.
 - One feature or fix per PR. Keep PRs focused to make review tractable.
 - Update `CHANGELOG.md` under `[Unreleased]` with every user-visible change.
+<<<<<<< HEAD
 - CI runs on every PR: TypeScript build (`tsc --noEmit`), Rust WASM compile (`cargo build --target wasm32-unknown-unknown`) on the pinned toolchain, ESLint, the Node runtime matrix, and the documentation link/command check. All checks must pass before merging.
+=======
+- CI runs on every PR: TypeScript build (`tsc --noEmit`), Rust WASM compile (`cargo build --target wasm32-unknown-unknown`), and ESLint. All checks must pass before merging.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

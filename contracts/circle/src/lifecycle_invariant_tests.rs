@@ -29,7 +29,11 @@ mod lifecycle_invariant_tests {
     extern crate std;
 
     use crate::test_support::{fixture, fixture_with, FixtureBuilder, ROUND_AMOUNT, ROUND_DEADLINE, COLLATERAL};
+<<<<<<< HEAD
     use crate::{CircleStatus, CloseError, ContractError, PENALTY_BPS, BPS_DENOM, COLLATERAL_MULTIPLIER};
+=======
+    use crate::{CircleStatus, CloseError, PENALTY_BPS, BPS_DENOM, COLLATERAL_MULTIPLIER};
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     use soroban_sdk::testutils::Ledger;
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -167,7 +171,11 @@ mod lifecycle_invariant_tests {
     // ══════════════════════════════════════════════════════════════════════════
 
     #[test]
+<<<<<<< HEAD
     #[should_panic]
+=======
+    #[should_panic(expected = "round deadline not yet passed")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_settle_round_before_deadline_panics() {
         let t = fixture();
         t.join_all();
@@ -185,7 +193,11 @@ mod lifecycle_invariant_tests {
     }
 
     #[test]
+<<<<<<< HEAD
     #[should_panic]
+=======
+    #[should_panic(expected = "circle is not active")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_settle_round_on_pending_circle_panics() {
         let t = fixture();
         // Not joined — still Pending.
@@ -315,6 +327,7 @@ mod lifecycle_invariant_tests {
     // Exact deadline boundary semantics
     // ══════════════════════════════════════════════════════════════════════════
 
+<<<<<<< HEAD
     /// Before `deadline_ledger`, contributions are allowed and defaults are not.
     #[test]
     fn test_deadline_one_ledger_before_is_still_open() {
@@ -332,6 +345,8 @@ mod lifecycle_invariant_tests {
         );
     }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     /// The contract uses `sequence > deadline_ledger` (strict greater-than).
     /// A contribution at exactly `deadline_ledger` must still be accepted.
     #[test]
@@ -345,14 +360,22 @@ mod lifecycle_invariant_tests {
         // Must not panic — the deadline ledger itself is still on-time.
         t.circle.contribute(&t.alice);
         assert!(
+<<<<<<< HEAD
             t.circle.has_contributed(&t.alice, &0),
+=======
+            t.circle.has_contributed(&t.alice, 0),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             "contribution at deadline_ledger must be accepted"
         );
     }
 
     /// A contribution at `deadline_ledger + 1` must be rejected.
     #[test]
+<<<<<<< HEAD
     #[should_panic]
+=======
+    #[should_panic(expected = "round deadline passed")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_contribute_at_deadline_plus_one_panics() {
         let t = fixture();
         t.join_all();
@@ -366,7 +389,11 @@ mod lifecycle_invariant_tests {
     /// mark_default at exactly `deadline_ledger` must still be rejected
     /// (deadline has not *strictly* passed yet).
     #[test]
+<<<<<<< HEAD
     #[should_panic]
+=======
+    #[should_panic(expected = "round deadline not yet passed")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_mark_default_at_exact_deadline_ledger_panics() {
         let t = fixture();
         t.join_all();
@@ -403,11 +430,15 @@ mod lifecycle_invariant_tests {
             t.env.ledger().with_mut(|l| l.sequence_number = deadline);
             t.circle.contribute(&t.alice); // must succeed
             let r = t.circle.try_mark_default(&t.carol);
+<<<<<<< HEAD
             assert_eq!(
                 r,
                 Err(Ok(ContractError::DeadlineNotPassed)),
                 "mark_default at deadline_ledger must return the stable deadline code"
             );
+=======
+            assert!(r.is_err(), "mark_default at deadline_ledger must fail");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // At deadline_ledger + 1: contribute NOT OK, mark_default OK.
@@ -417,11 +448,15 @@ mod lifecycle_invariant_tests {
             let deadline = t.circle.get_current_round().deadline_ledger as u32;
             t.env.ledger().with_mut(|l| l.sequence_number = deadline + 1);
             let r = t.circle.try_contribute(&t.alice);
+<<<<<<< HEAD
             assert_eq!(
                 r,
                 Err(Ok(ContractError::DeadlinePassed)),
                 "contribute at deadline_ledger+1 must return the stable deadline code"
             );
+=======
+            assert!(r.is_err(), "contribute at deadline_ledger+1 must fail");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             t.circle.mark_default(&t.carol); // must succeed
         }
     }
@@ -772,6 +807,7 @@ mod lifecycle_invariant_tests {
 
         // Should succeed after resume.
         t.circle.contribute(&t.alice);
+<<<<<<< HEAD
         assert!(t.circle.has_contributed(&t.alice, &0));
     }
 
@@ -789,5 +825,8 @@ mod lifecycle_invariant_tests {
 
         t.circle.mark_default(&t.carol);
         assert_eq!(t.circle.get_defaults(&t.carol), 1);
+=======
+        assert!(t.circle.has_contributed(&t.alice, 0));
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 }

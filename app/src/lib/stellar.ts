@@ -26,7 +26,11 @@ import {
   Address,
   scValToNative,
   xdr,
+<<<<<<< HEAD
   Account,
+=======
+  type Account,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 } from "@stellar/stellar-sdk";
 import {
   isConnected,
@@ -34,10 +38,13 @@ import {
   requestAccess,
 } from "@stellar/freighter-api";
 import { STELLAR_RPC_URL, NETWORK_PASSPHRASE, REPUTATION_ADDRESS } from "./config";
+<<<<<<< HEAD
 import { rememberTransaction, boundedRead, type TransactionStatus } from './transactionStatus';
 import { walletRevision, providerHasChangeListeners } from './walletIdentity';
 import { deploymentVerified, setDeploymentFacts, type DeploymentFact } from './deploymentState';
 import { CIRCLE_FACTORY_ADDRESS, USDC_ADDRESS } from './config';
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { startTx, emit, categorizeError } from "./telemetry";
 import {
   assertStellarPublicKey,
@@ -54,11 +61,14 @@ import {
   explainUnsupportedAction,
   type WalletCapabilities,
 } from "./walletCapabilities";
+<<<<<<< HEAD
 import {
   freighterAdapter,
   NO_SIGNATURE_MESSAGE,
   type WalletAdapter,
 } from "./walletAdapter";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Freighter detection & error types ───────────────────────────────────────
 
@@ -611,6 +621,7 @@ export async function simulateContractTx(
   // that fired while the account fetch was in flight exits before we start
   // the simulation RPC call.
   signal?.throwIfAborted();
+<<<<<<< HEAD
 
   // ── Simulation ───────────────────────────────────────────────────────────
   // RPC client failures during simulation surface as thrown exceptions —
@@ -647,6 +658,49 @@ export async function simulateContractTx(
     // panic messages that echo argument values).
     emit(txCtx, "simulate_failed", categorizeError(simResult.error));
     const typedError = parseContractError(simResult.error);
+=======
+
+  // ── Simulation ───────────────────────────────────────────────────────────
+  // RPC client failures during simulation surface as thrown exceptions —
+  // normalise them into the same typed failure result so callers always
+  // receive structured error feedback instead of an unhandled rejection
+  // (Issue #479).  withRpcRetry absorbs transient blips (network, rate-limit)
+  // before escalating to the typed failure path.
+  // The signal is forwarded so an abort during a retry delay exits promptly.
+  let simResult: SorobanRpc.Api.SimulateTransactionResponse;
+  try {
+    simResult = await withRpcRetry(
+      "simulateTransaction",
+      () => rpc.simulateTransaction(tx),
+      RPC_RETRY_MAX_ATTEMPTS,
+      RPC_RETRY_BASE_DELAY_MS,
+      sleepWithAbort,
+      signal,
+    );
+  } catch (err: unknown) {
+    // Re-throw abort reasons directly — they are not simulation failures.
+    if (signal?.aborted) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    emit(txCtx, "failed", categorizeError(msg));
+    const typedError = parseContractError(msg);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
+    return {
+      success: false,
+      error: userMessageForError(typedError),
+      typedError,
+    };
+  }
+
+<<<<<<< HEAD
+  // ── Telemetry: simulated ─────────────────────────────────────────────────
+  emit(txCtx, "simulated");
+
+=======
+  if (SorobanRpc.Api.isSimulationError(simResult)) {
+    // Never forward the raw simResult.error string (may contain contract
+    // panic messages that echo argument values).
+    emit(txCtx, "simulate_failed", categorizeError(simResult.error));
+    const typedError = parseContractError(simResult.error);
     return {
       success: false,
       error: userMessageForError(typedError),
@@ -657,11 +711,13 @@ export async function simulateContractTx(
   // ── Telemetry: simulated ─────────────────────────────────────────────────
   emit(txCtx, "simulated");
 
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Assembly ─────────────────────────────────────────────────────────────
   // Malformed simulation payloads or resource-limit rejections throw here;
   // convert them to a typed failure so the user sees a clear message rather
   // than a raw exception (Issue #479).
   let preparedXdr: string;
+<<<<<<< HEAD
   try {
     preparedXdr = SorobanRpc.assembleTransaction(tx, simResult).build().toXDR();
   } catch (err: unknown) {
@@ -850,6 +906,125 @@ export async function submitContractTx(
     }
     const typedError = parseContractError(msg || "User rejected");
     emit(txCtx, "failed", categorizeError(msg || "User rejected"));
+=======
+  try {
+    preparedXdr = SorobanRpc.assembleTransaction(tx, simResult).build().toXDR();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    emit(txCtx, "failed", categorizeError(msg));
+    const typedError = parseContractError(msg);
+    return {
+      success: false,
+      error: userMessageForError(typedError),
+      typedError,
+    };
+  }
+
+  return {
+    success: true,
+    preparedXdr,
+    simResult: simResult as SorobanRpc.Api.SimulateTransactionSuccessResponse,
+  };
+}
+
+// ─── Phase 2: Submission ──────────────────────────────────────────────────────
+
+/**
+ * Pre-check wallet capabilities before attempting a transaction.
+ * Returns a typed error if the wallet cannot perform the required action,
+ * or null if the wallet is ready.
+ */
+export function checkWalletCapabilities(): ContractAppError | null {
+  const caps = detectWalletCapabilities();
+  const unsupported = explainUnsupportedAction("sign", caps);
+  if (unsupported) {
+    return parseContractError(unsupported);
+  }
+  return null;
+}
+
+/**
+ * Phase 2 of the transaction lifecycle: sign a prepared transaction XDR with
+ * Freighter, broadcast it to the Soroban RPC, and poll for confirmation.
+ *
+ * Expects the `preparedXdr` produced by {@link simulateContractTx} and the
+ * same `txCtx` telemetry handle so the full lifecycle (started → simulated →
+ * submitted → confirmed) is recorded as a single logical operation.
+ *
+ * Pre-checks:
+ *  - Verifies the wallet provider can sign transactions before prompting.
+ *  - Handles wallet rejection with typed error responses.
+ *
+ * Cancellation semantics:
+ *  - If `signal` fires **before** `sendTransaction` is called, the function
+ *    throws the signal's reason immediately.  The transaction has never
+ *    reached the network — on-chain state is guaranteed unchanged.
+ *  - If `signal` fires **after** `sendTransaction` returns a hash (i.e.
+ *    during the confirmation polling loop), the function throws with a
+ *    {@link LocalCancelResult} attached as the error's `cause`.  The
+ *    transaction *may* still confirm — callers should show a "check
+ *    explorer" advisory rather than claiming it was cancelled.
+ *  - Callers that do not pass a `signal` are unaffected — existing behavior
+ *    is fully preserved.
+ *
+ * @param preparedXdr Unsigned, assembled transaction XDR from {@link simulateContractTx}.
+ * @param txCtx       Telemetry context handle from the originating {@link startTx} call.
+ * @param signal      Optional {@link AbortSignal} for local cancellation.
+ */
+export async function submitContractTx(
+  preparedXdr: string,
+  txCtx: ReturnType<typeof startTx>,
+  signal?: AbortSignal,
+): Promise<InvokeResult> {
+  const rpc = getRpc();
+
+  // ── Abort gate: pre-flight ────────────────────────────────────────────────
+  // Checked before touching the wallet so a stale/already-aborted signal
+  // never opens a Freighter prompt.
+  signal?.throwIfAborted();
+
+  // ── Pre-flight: verify wallet can sign ─────────────────────────────────────
+  const capError = checkWalletCapabilities();
+  if (capError) {
+    emit(txCtx, "failed", categorizeError(capError.message));
+    return {
+      txHash: "",
+      success: false,
+      error: userMessageForError(capError),
+      typedError: capError,
+    };
+  }
+
+  // ── Wallet signing ───────────────────────────────────────────────────────
+  // Note: Freighter's signTransaction does not accept an AbortSignal, so we
+  // cannot interrupt the wallet prompt itself.  We check the signal again
+  // immediately after signing returns — if it fired while the user was
+  // approving in the extension we still exit before broadcasting.
+  let signedXdr: string;
+  try {
+    signedXdr = await signTransaction(preparedXdr, {
+      networkPassphrase: NETWORK_PASSPHRASE,
+    });
+  } catch (err: any) {
+    const msg: string = err?.message ?? "";
+    const lower = msg.toLowerCase();
+    if (
+      lower.includes("denied") ||
+      lower.includes("rejected") ||
+      lower.includes("cancelled") ||
+      lower.includes("canceled")
+    ) {
+      emit(txCtx, "wallet_rejected", "wallet_denied");
+      const typedError = parseContractError(msg || "User rejected");
+      return {
+        txHash: "",
+        success: false,
+        error: userMessageForError(typedError),
+        typedError,
+      };
+    }
+    const typedError = parseContractError(msg || "User rejected");
+    emit(txCtx, "failed", categorizeError(msg || "User rejected"));
     return {
       txHash: "",
       success: false,
@@ -857,13 +1032,29 @@ export async function submitContractTx(
       typedError,
     };
   }
+
+  if (!signedXdr) {
+    const typedError = parseContractError("Freighter did not return a signed transaction.");
+    emit(txCtx, "failed", "unknown");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
+    return {
+      txHash: "",
+      success: false,
+      error: userMessageForError(typedError),
+      typedError,
+    };
+  }
+<<<<<<< HEAD
   const signedXdr = signResult.value;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // ── Abort gate: post-signing, pre-broadcast ───────────────────────────────
   // The transaction has been signed but NOT yet broadcast.  Aborting here is
   // still "clean" — no on-chain state has changed.
   signal?.throwIfAborted();
 
+<<<<<<< HEAD
   await assertIdentity();
 
   // ── Submission ───────────────────────────────────────────────────────────
@@ -879,13 +1070,38 @@ export async function submitContractTx(
   let sendResult: Awaited<ReturnType<typeof rpc.sendTransaction>>;
   try {
     sendResult = await boundedRead(rpc.sendTransaction(envelope as any), 15000);
+=======
+  // ── Submission ───────────────────────────────────────────────────────────
+  // withRpcRetry covers transient network blips at the submission layer.
+  // Note: we only retry on transient errors (connection reset, rate-limit).
+  // An "ERROR" status from the RPC means the transaction itself was rejected
+  // by the network and must NOT be retried — doing so would submit it again.
+  // The signal is forwarded so an abort during a retry backoff exits promptly.
+  let sendResult: Awaited<ReturnType<typeof rpc.sendTransaction>>;
+  try {
+    sendResult = await withRpcRetry(
+      "sendTransaction",
+      () =>
+        rpc.sendTransaction(
+          TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as any,
+        ),
+      RPC_RETRY_MAX_ATTEMPTS,
+      RPC_RETRY_BASE_DELAY_MS,
+      sleepWithAbort,
+      signal,
+    );
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   } catch (err: any) {
     // Re-throw abort reasons directly.  At this point the tx may or may not
     // have reached the network depending on which retry attempt was in flight,
     // so we attach a LocalCancelResult as the cause so callers can decide how
     // to message this to the user.
     if (signal?.aborted) {
+<<<<<<< HEAD
       const cancelInfo: LocalCancelResult = { kind: "local_cancel", submittedBeforeAbort: true };
+=======
+      const cancelInfo: LocalCancelResult = { kind: "local_cancel", submittedBeforeAbort: false };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       const abortErr = new Error("Transaction submission cancelled by caller.", {
         cause: cancelInfo,
       });
@@ -894,9 +1110,15 @@ export async function submitContractTx(
     const typedError = parseContractError(err?.message ?? "network error");
     emit(txCtx, "failed", categorizeError(err?.message ?? "network error"));
     return {
+<<<<<<< HEAD
       txHash: submittedHash,
       success: false,
       error: "Submission outcome is unknown. Check Recent transactions before attempting another write.",
+=======
+      txHash: "",
+      success: false,
+      error: userMessageForError(typedError),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       typedError,
     };
   }
@@ -921,10 +1143,16 @@ export async function submitContractTx(
 
   // ── Telemetry: submitted ─────────────────────────────────────────────────
   emit(txCtx, "submitted");
+<<<<<<< HEAD
 
   const hash = sendResult.hash;
   rememberTransaction(hash, sendResult.status === "PENDING" || sendResult.status === "DUPLICATE");
 
+=======
+
+  const hash = sendResult.hash;
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Polling loop ─────────────────────────────────────────────────────────
   //
   // Cancellation semantics inside the loop:
@@ -1033,7 +1261,10 @@ export async function invokeContract(
   signal?: AbortSignal,
 ): Promise<InvokeResult> {
   const txCtx = startTx(method);
+<<<<<<< HEAD
   const initialIdentityRevision = walletRevision();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // Every failure path — including unexpected synchronous exceptions such as
   // address assertions or SDK client throws — is converted to a typed
@@ -1045,7 +1276,10 @@ export async function invokeContract(
   // caller can distinguish "user stopped waiting" from "transaction failed".
   // It is never recorded as a telemetry failure event.
   try {
+<<<<<<< HEAD
     if (!deploymentVerified()) throw new Error('Verify deployment before preparing this action.');
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     const simOutcome = await simulateContractTx(
       contractId,
       method,
@@ -1063,8 +1297,12 @@ export async function invokeContract(
       };
     }
 
+<<<<<<< HEAD
     if (initialIdentityRevision !== walletRevision()) throw new Error('Wallet changed. Review the action again.');
     return await submitContractTx(simOutcome.preparedXdr, walletAddress, txCtx, signal);
+=======
+    return await submitContractTx(simOutcome.preparedXdr, txCtx, signal);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   } catch (err: unknown) {
     // Re-throw LocalCancelResult causes so UI layers can distinguish
     // "stopped waiting" from a genuine transaction failure.
@@ -1087,7 +1325,13 @@ export async function invokeContract(
       txHash: "",
       success: false,
       error:
+<<<<<<< HEAD
         userMessageForError(typedError),
+=======
+        typedError.kind === "unknown" && raw
+          ? raw
+          : userMessageForError(typedError),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       typedError,
     };
   }
@@ -1113,10 +1357,18 @@ export async function readContract<T>(
 
   const rpc = getRpc();
   const contract = new Contract(contractId);
+<<<<<<< HEAD
   const fakeAccount = new Account(
     'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
     '0',
   );
+=======
+  const fakeAccount = {
+    id: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN",
+    sequence: "0",
+    incrementSequenceNumber() {},
+  } as unknown as Account;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const tx = new TransactionBuilder(fakeAccount, {
     fee: BASE_FEE,
@@ -1184,6 +1436,7 @@ export async function getCurrentRound(circleAddress: string): Promise<unknown> {
 export async function getCircleConfig(circleAddress: string): Promise<unknown> {
   assertSorobanContractId(circleAddress, "circleAddress");
   return readContract<unknown>(circleAddress, "get_config", []);
+<<<<<<< HEAD
 }
 
 /** Read-only lookup. NOT_FOUND does not prove cancellation or failure. */
@@ -1227,4 +1480,6 @@ export async function verifyConfiguredDeployment(): Promise<DeploymentFact[]> {
   }
   setDeploymentFacts(checks);
   return checks;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }

@@ -507,6 +507,7 @@ test("log: bigint context values are serialisable to JSON", () => {
  *     error: "ECONNRESET",
  *     label: "getEvents(factory+reputation)",
  *   });
+<<<<<<< HEAD
  */
 
 // ── Structured output shape (explicit pino/scoring rubric check) ──────────────
@@ -549,3 +550,6 @@ test("logEventHandlerError: entry has level, msg, and context fields", () => {
     "msg or error field must reference the failing event or error",
   );
 });
+=======
+ */
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

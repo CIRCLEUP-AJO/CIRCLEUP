@@ -93,10 +93,13 @@ function stroopsToUsdc(stroops: bigint): string {
   return `$${whole}.${frac.toString().padStart(7, "0").slice(0, 2)} USDC`;
 }
 
+<<<<<<< HEAD
 export function hasSufficientBalance(actualStroops: bigint | null, requiredStroops: bigint): boolean {
   return actualStroops !== null && actualStroops >= requiredStroops;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Validate that a string is a G... Stellar public key. */
 function isValidPublicKey(key: string): boolean {
   try {
@@ -267,7 +270,12 @@ export async function runFundingDiagnostics(
     checkType:       "xlm",
     actualStroops:   deployerXlm,
     requiredStroops: MIN_DEPLOYER_STROOPS,
+<<<<<<< HEAD
     sufficient: hasSufficientBalance(deployerXlm, MIN_DEPLOYER_STROOPS),
+=======
+    sufficient:
+      deployerXlm !== null && deployerXlm >= MIN_DEPLOYER_STROOPS,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   };
 
   if (deployerXlm === null) {
@@ -307,7 +315,11 @@ export async function runFundingDiagnostics(
     }
 
     const bal = await getXlmBalanceStroops(horizonUrl, memberKey);
+<<<<<<< HEAD
     const sufficient = hasSufficientBalance(bal, MIN_MEMBER_STROOPS);
+=======
+    const sufficient = bal !== null && bal >= MIN_MEMBER_STROOPS;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     const check: BalanceDiagnostic = {
       label:           `member (${memberKey.slice(0, 8)}…)`,
@@ -345,7 +357,12 @@ export async function runFundingDiagnostics(
         usdcContractId,
         memberKey,
       );
+<<<<<<< HEAD
       const sufficient = hasSufficientBalance(usdcBal, MIN_MEMBER_USDC_STROOPS);
+=======
+      const sufficient =
+        usdcBal !== null && usdcBal >= MIN_MEMBER_USDC_STROOPS;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       const check: BalanceDiagnostic = {
         label:           `member-usdc (${memberKey.slice(0, 8)}…)`,

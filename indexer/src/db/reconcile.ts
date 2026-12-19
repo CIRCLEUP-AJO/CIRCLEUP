@@ -46,8 +46,12 @@ import {
   TransactionBuilder,
   Networks,
 } from "@stellar/stellar-sdk";
+<<<<<<< HEAD
 import type { QueryResultRow } from "pg";
 import { query, pool, withPoolCleanup } from "./pool";
+=======
+import { query, pool } from "./pool";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { rpc } from "../indexer";
 import { REPUTATION_ADDRESS } from "../config";
 
@@ -91,6 +95,7 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 // ── Canonical contract reads ──────────────────────────────────────────────────
 
+<<<<<<< HEAD
 export type SimResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export type QueryFn = <T extends QueryResultRow = QueryResultRow>(
@@ -104,6 +109,9 @@ export type SimulateReadFn = (
   method: string,
   args?: xdr.ScVal[],
 ) => Promise<SimResult<unknown>>;
+=======
+type SimResult<T> = { ok: true; value: T } | { ok: false; error: string };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /**
  * Read-only contract call via `simulateTransaction`. Never submits a
@@ -155,12 +163,20 @@ interface CanonicalCircleState {
 
 async function readCanonicalCircleState(
   circleAddress: string,
+<<<<<<< HEAD
   simFn: SimulateReadFn = simulateContractRead,
 ): Promise<SimResult<CanonicalCircleState>> {
   const [statusResult, configResult, roundResult] = await Promise.all([
     simFn(circleAddress, circleAddress, "get_status"),
     simFn(circleAddress, circleAddress, "get_config"),
     simFn(circleAddress, circleAddress, "get_current_round"),
+=======
+): Promise<SimResult<CanonicalCircleState>> {
+  const [statusResult, configResult, roundResult] = await Promise.all([
+    simulateContractRead(circleAddress, circleAddress, "get_status"),
+    simulateContractRead(circleAddress, circleAddress, "get_config"),
+    simulateContractRead(circleAddress, circleAddress, "get_current_round"),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   ]);
 
   if (!statusResult.ok) return { ok: false, error: `get_status: ${statusResult.error}` };
@@ -241,8 +257,11 @@ export interface ReconciliationOptions {
   /** Restrict the scan to a single circle address. */
   circleAddress?: string;
   log?: (msg: string) => void;
+<<<<<<< HEAD
   queryFn?: QueryFn;
   simulateRead?: SimulateReadFn;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ── Report mode (read-only) ───────────────────────────────────────────────────
@@ -278,8 +297,11 @@ export async function runReconciliationReport(
   const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
   const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
   const log = options.log ?? (() => {});
+<<<<<<< HEAD
   const queryExec = options.queryFn ?? query;
   const simFn = options.simulateRead ?? simulateContractRead;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const graceCutoff = Date.now() - graceMs;
 
   const differences: Difference[] = [];
@@ -294,14 +316,22 @@ export async function runReconciliationReport(
 
   for (;;) {
     const rows = options.circleAddress
+<<<<<<< HEAD
       ? await queryExec<DbCircleRow>(
+=======
+      ? await query<DbCircleRow>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           `SELECT address, status, current_round, total_rounds, member_count,
                   round_amount, updated_at
            FROM circles WHERE address = $1
            ORDER BY address LIMIT $2 OFFSET $3`,
           [options.circleAddress, pageSize, offset],
         )
+<<<<<<< HEAD
       : await queryExec<DbCircleRow>(
+=======
+      : await query<DbCircleRow>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           `SELECT address, status, current_round, total_rounds, member_count,
                   round_amount, updated_at
            FROM circles ORDER BY address LIMIT $1 OFFSET $2`,
@@ -317,7 +347,11 @@ export async function runReconciliationReport(
       }
       circlesScanned++;
 
+<<<<<<< HEAD
       const canonical = await readCanonicalCircleState(row.address, simFn);
+=======
+      const canonical = await readCanonicalCircleState(row.address);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       if (!canonical.ok) {
         unreadable.push({ entity: "circle", key: row.address, error: canonical.error });
         continue;
@@ -360,7 +394,11 @@ export async function runReconciliationReport(
         );
       }
 
+<<<<<<< HEAD
       const members = await queryExec<DbCircleMemberRow>(
+=======
+      const members = await query<DbCircleMemberRow>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         `SELECT member_address, collateral, defaults FROM circle_members WHERE circle_address = $1`,
         [row.address],
       );
@@ -371,8 +409,13 @@ export async function runReconciliationReport(
         const memberScVal = new Address(m.member_address).toScVal();
 
         const [collateralResult, defaultsResult] = await Promise.all([
+<<<<<<< HEAD
           simFn(row.address, row.address, "get_collateral", [memberScVal]),
           simFn(row.address, row.address, "get_defaults", [memberScVal]),
+=======
+          simulateContractRead(row.address, row.address, "get_collateral", [memberScVal]),
+          simulateContractRead(row.address, row.address, "get_defaults", [memberScVal]),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         ]);
 
         if (!collateralResult.ok) {
@@ -412,14 +455,22 @@ export async function runReconciliationReport(
         if (reputationSeen.has(m.member_address)) continue;
         reputationSeen.add(m.member_address);
 
+<<<<<<< HEAD
         const [repRow] = await queryExec<DbReputationRow>(
+=======
+        const [repRow] = await query<DbReputationRow>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           `SELECT score, updated_at FROM reputation WHERE member_address = $1`,
           [m.member_address],
         );
         if (!repRow || new Date(repRow.updated_at).getTime() > graceCutoff) continue;
 
         reputationScanned++;
+<<<<<<< HEAD
         const scoreResult = await simFn(
+=======
+        const scoreResult = await simulateContractRead(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           REPUTATION_ADDRESS,
           REPUTATION_ADDRESS,
           "score",
@@ -475,6 +526,7 @@ export interface RepairOptions {
   log?: (msg: string) => void;
 }
 
+<<<<<<< HEAD
 export interface PlannedRepair {
   entity: Difference["entity"];
   /** circle address, or "circleAddress:memberAddress" for circle_member */
@@ -518,6 +570,8 @@ export interface ApplyPlanOptions extends RepairOptions {
   queryFn?: QueryFn;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 const CIRCLE_FIELD_SQL: Record<string, { column: string; cast: string }> = {
   status: { column: "status", cast: "text" },
   current_round: { column: "current_round", cast: "integer" },
@@ -532,6 +586,7 @@ const CIRCLE_MEMBER_FIELD_SQL: Record<string, { column: string; cast: string }> 
 };
 
 /**
+<<<<<<< HEAD
  * Check whether a field difference is supported by the automated repair mapping.
  */
 export function isFieldSupported(entity: Difference["entity"], field: string): boolean {
@@ -627,6 +682,8 @@ export function createRepairPlan(
 }
 
 /**
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Conditional UPDATE guarded on the exact indexed value the difference was
  * computed from (`... AND <column> = <indexed>::cast`). If the row has since
  * changed — repaired by a previous run, or updated by a fresh event — the
@@ -634,6 +691,7 @@ export function createRepairPlan(
  * "skipped_stale" rather than overwriting newer data. This is what makes
  * repair safe to re-run.
  */
+<<<<<<< HEAD
 async function repairCircleField(
   diff: Difference | PlannedRepair,
   queryFn: QueryFn = query,
@@ -641,6 +699,12 @@ async function repairCircleField(
   const spec = CIRCLE_FIELD_SQL[diff.field];
   if (!spec) return null;
   const rows = await queryFn<{ address: string }>(
+=======
+async function repairCircleField(diff: Difference): Promise<boolean | null> {
+  const spec = CIRCLE_FIELD_SQL[diff.field];
+  if (!spec) return null;
+  const rows = await query<{ address: string }>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `UPDATE circles SET ${spec.column} = $1::${spec.cast}, updated_at = NOW()
      WHERE address = $2 AND ${spec.column} = $3::${spec.cast}
      RETURNING address`,
@@ -649,16 +713,24 @@ async function repairCircleField(
   return rows.length > 0;
 }
 
+<<<<<<< HEAD
 async function repairCircleMemberField(
   diff: Difference | PlannedRepair,
   queryFn: QueryFn = query,
 ): Promise<boolean | null> {
+=======
+async function repairCircleMemberField(diff: Difference): Promise<boolean | null> {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const spec = CIRCLE_MEMBER_FIELD_SQL[diff.field];
   if (!spec) return null;
   const separatorIndex = diff.key.indexOf(":");
   const circleAddress = diff.key.slice(0, separatorIndex);
   const memberAddress = diff.key.slice(separatorIndex + 1);
+<<<<<<< HEAD
   const rows = await queryFn<{ id: number }>(
+=======
+  const rows = await query<{ id: number }>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `UPDATE circle_members SET ${spec.column} = $1::${spec.cast}
      WHERE circle_address = $2 AND member_address = $3 AND ${spec.column} = $4::${spec.cast}
      RETURNING id`,
@@ -667,12 +739,18 @@ async function repairCircleMemberField(
   return rows.length > 0;
 }
 
+<<<<<<< HEAD
 async function repairReputationField(
   diff: Difference | PlannedRepair,
   queryFn: QueryFn = query,
 ): Promise<boolean | null> {
   if (diff.field !== "score") return null;
   const rows = await queryFn<{ member_address: string }>(
+=======
+async function repairReputationField(diff: Difference): Promise<boolean | null> {
+  if (diff.field !== "score") return null;
+  const rows = await query<{ member_address: string }>(
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `UPDATE reputation SET score = $1::integer, updated_at = NOW()
      WHERE member_address = $2 AND score = $3::integer
      RETURNING member_address`,
@@ -682,6 +760,7 @@ async function repairReputationField(
 }
 
 /**
+<<<<<<< HEAD
  * Apply a pre-computed repair plan.
  *
  * Requires explicit confirmation (`confirm === true`).
@@ -776,6 +855,8 @@ export async function applyRepairPlan(
 }
 
 /**
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Apply canonical values for a list of differences (normally the output of
  * {@link runReconciliationReport} run immediately beforehand). Bounded by
  * `maxRepairs` so a large drift event does not turn into an unbounded write
@@ -784,6 +865,7 @@ export async function applyRepairPlan(
 export async function repairDifferences(
   differences: Difference[],
   options: RepairOptions = {},
+<<<<<<< HEAD
   queryFn: QueryFn = query,
 ): Promise<RepairOutcome[]> {
   const dummyReport: ReconciliationReport = {
@@ -797,6 +879,50 @@ export async function repairDifferences(
   };
   const plan = createRepairPlan(dummyReport, { maxRepairs: options.maxRepairs });
   return applyRepairPlan(plan, { confirm: true, log: options.log }, queryFn);
+=======
+): Promise<RepairOutcome[]> {
+  const maxRepairs = options.maxRepairs ?? DEFAULT_MAX_REPAIRS;
+  const log = options.log ?? (() => {});
+  const outcomes: RepairOutcome[] = [];
+
+  const toApply = differences.slice(0, maxRepairs);
+  if (differences.length > maxRepairs) {
+    log(
+      `[reconcile] ${differences.length} difference(s) found; maxRepairs=${maxRepairs} caps this run — ` +
+        `re-run repair to continue with the remainder.`,
+    );
+  }
+
+  for (const diff of toApply) {
+    try {
+      const applied =
+        diff.entity === "circle"
+          ? await repairCircleField(diff)
+          : diff.entity === "circle_member"
+          ? await repairCircleMemberField(diff)
+          : await repairReputationField(diff);
+
+      if (applied === null) {
+        outcomes.push({ ...diff, outcome: "unsupported_field" });
+        continue;
+      }
+
+      outcomes.push({ ...diff, outcome: applied ? "applied" : "skipped_stale" });
+      log(
+        `[reconcile] ${applied ? "repaired" : "skipped (stale)"}: ` +
+          `${diff.entity} ${diff.key} ${diff.field} → ${diff.canonical}`,
+      );
+    } catch (err) {
+      outcomes.push({
+        ...diff,
+        outcome: "error",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return outcomes;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ── Pretty-printers ────────────────────────────────────────────────────────────
@@ -832,6 +958,7 @@ export function printReconciliationReport(report: ReconciliationReport): void {
   console.log("─".repeat(60));
 }
 
+<<<<<<< HEAD
 export function printRepairPlan(plan: RepairPlan): void {
   console.log("\n[reconcile] Dry-run repair plan (read-only preview)");
   console.log("─".repeat(60));
@@ -875,6 +1002,8 @@ export function printRepairPlan(plan: RepairPlan): void {
   console.log("─".repeat(60));
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 export function printRepairOutcomes(outcomes: RepairOutcome[]): void {
   console.log("\n[reconcile] Repair outcomes");
   console.log("─".repeat(60));
@@ -898,6 +1027,7 @@ export function printRepairOutcomes(outcomes: RepairOutcome[]): void {
 // ── CLI entry point ────────────────────────────────────────────────────────────
 //
 // Run directly:
+<<<<<<< HEAD
 //   ts-node src/db/reconcile.ts [--repair] [--confirm|--apply] [--dry-run] [--json]
 //     [--circle=<address>] [--page-size=<n>] [--grace-ms=<n>] [--max-repairs=<n>]
 //
@@ -919,18 +1049,40 @@ if (require.main === module) {
     const repair = args.includes("--repair");
     const confirm = args.includes("--confirm") || args.includes("--apply");
     const jsonOutput = args.includes("--json");
+=======
+//   ts-node src/db/reconcile.ts [--repair] [--circle=<address>]
+//     [--page-size=<n>] [--grace-ms=<n>] [--max-repairs=<n>]
+//
+// Flags:
+//   --repair          Apply canonical values for the differences found
+//                      (default is report-only; never mutates data).
+//   --circle=<addr>   Restrict the scan to one circle.
+//   --page-size=<n>   Circles fetched per DB page (default 100).
+//   --grace-ms=<n>    Eventual-consistency tolerance window (default 30000).
+//   --max-repairs=<n> Cap on repairs applied in one run (default 500).
+
+if (require.main === module) {
+  (async () => {
+    const args = process.argv.slice(2);
+    const repair = args.includes("--repair");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     const circleArg = args.find((a) => a.startsWith("--circle="));
     const pageSizeArg = args.find((a) => a.startsWith("--page-size="));
     const graceMsArg = args.find((a) => a.startsWith("--grace-ms="));
     const maxRepairsArg = args.find((a) => a.startsWith("--max-repairs="));
 
     const options: ReconciliationOptions = {
+<<<<<<< HEAD
       log: jsonOutput ? () => {} : (msg) => console.log(msg),
+=======
+      log: (msg) => console.log(msg),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       ...(circleArg ? { circleAddress: circleArg.replace("--circle=", "") } : {}),
       ...(pageSizeArg ? { pageSize: Number(pageSizeArg.replace("--page-size=", "")) } : {}),
       ...(graceMsArg ? { graceMs: Number(graceMsArg.replace("--grace-ms=", "")) } : {}),
     };
 
+<<<<<<< HEAD
     const maxRepairs = maxRepairsArg
       ? Number(maxRepairsArg.replace("--max-repairs=", ""))
       : undefined;
@@ -975,4 +1127,29 @@ if (require.main === module) {
   })
     .then(() => process.exit(0))
     .catch(() => process.exit(1));
+=======
+    try {
+      const report = await runReconciliationReport(options);
+      printReconciliationReport(report);
+
+      if (repair) {
+        const maxRepairs = maxRepairsArg
+          ? Number(maxRepairsArg.replace("--max-repairs=", ""))
+          : undefined;
+        const outcomes = await repairDifferences(report.differences, {
+          maxRepairs,
+          log: (msg) => console.log(msg),
+        });
+        printRepairOutcomes(outcomes);
+      }
+
+      await pool.end();
+      process.exit(0);
+    } catch (err) {
+      console.error("[reconcile] Error:", err);
+      await pool.end();
+      process.exit(1);
+    }
+  })();
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }

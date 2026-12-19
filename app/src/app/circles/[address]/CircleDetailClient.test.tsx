@@ -30,11 +30,22 @@ import {
   computeDataReadiness,
   fetchCircleData,
   MAX_DATA_AGE_MS,
+<<<<<<< HEAD
+=======
+  CircleDetailClient,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   type CircleDetailData,
   type CircleRound,
   type CircleMember,
   type RefreshResult,
+<<<<<<< HEAD
 } from "./CircleDetailClient";
+=======
+  CircleDetailClient,
+} from "./CircleDetailClient";
+import { buildAppSnapshot, computeActionEligibility } from "@/lib/gating";
+import * as stellarMock from "@/lib/stellar";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 import { Keypair } from "@stellar/stellar-sdk";
 
@@ -458,6 +469,11 @@ vi.mock("@/lib/stellar", () => ({
 
 
 describe("CircleDetailClient render — data readiness banners", () => {
+<<<<<<< HEAD
+=======
+
+describe("CircleDetailClient render — data readiness banners", () => {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   beforeEach(() => {
     vi.clearAllMocks();
     // Default: wallet not connected
@@ -506,9 +522,14 @@ describe("CircleDetailClient render — data readiness banners", () => {
 
     render(<CircleDetailClient circleAddress={CONTRACT} circleData={data} />);
 
+<<<<<<< HEAD
     expect(
       screen.getAllByRole("status").some((status) => /Checking wallet/i.test(status.textContent ?? "")),
     ).toBe(true);
+=======
+    // During wallet loading, the spinner should appear
+    expect(screen.getByText(/Checking wallet…/i)).toBeInTheDocument();
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   test("Trigger Payout button is disabled when members array is empty", async () => {
@@ -763,14 +784,22 @@ describe("Issue #480 — invite URL SSR-safe initialisation", () => {
     const { container } = render(
       <CircleDetailClient circleAddress="invalid" circleData={makeReadyData()} />,
     );
+<<<<<<< HEAD
     expect(container.querySelector<HTMLInputElement>("input[aria-label='Invite link for this circle']")?.value).toBe("");
+=======
+    expect(html).toContain('value=""');
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   test("invite input shows aria-busy=true while URL not yet resolved", async () => {
     const { container } = render(
       <CircleDetailClient circleAddress="invalid" circleData={makeReadyData()} />,
     );
+<<<<<<< HEAD
     expect(container.querySelector("input[aria-label='Invite link for this circle']")).toHaveAttribute("aria-busy", "true");
+=======
+    expect(html).toContain('aria-busy="true"');
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   test("copy button is disabled while invite URL is not yet resolved", async () => {
@@ -896,7 +925,11 @@ describe("Duplicate submission guard", () => {
     render(<CircleDetailClient circleAddress={CONTRACT} circleData={data} />);
 
     await waitFor(() => {
+<<<<<<< HEAD
       expect(screen.getByRole("button", { name: /contribute round/i })).toBeInTheDocument();
+=======
+      expect(screen.getByText(/Contribute Round 0/i)).toBeInTheDocument();
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     });
 
     const btn = screen.getByRole("button", { name: /contribute round/i });
@@ -910,6 +943,7 @@ describe("Duplicate submission guard", () => {
     expect(stellarMock.invokeContract).toHaveBeenCalledTimes(1);
   });
 });
+<<<<<<< HEAD
 
 // ─── useAnnouncer live-region tests ──────────────────────────────────────────
 //
@@ -1460,3 +1494,5 @@ describe("Issue #128 — narrow viewport and 200% zoom structure", () => {
     actions.forEach((btn) => expect(btn).not.toHaveAttribute("aria-hidden", "true"));
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

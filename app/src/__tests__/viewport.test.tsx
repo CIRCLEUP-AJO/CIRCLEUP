@@ -53,9 +53,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+<<<<<<< HEAD
 import CreateClient from "@/app/create/CreateClient";
 import { CircleCard, type Circle } from "@/components/CircleCard";
 import CircleDetailClient from "@/app/circle/[address]/CircleDetailClient";
+=======
+import { CreateClient } from "@/app/create/CreateClient";
+import { CircleCard, type Circle } from "@/components/CircleCard";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const baseCircle: Circle = {
   address: "CCIRCLE111111111111111111111111111111111111111111111111111",
@@ -74,7 +79,11 @@ describe("viewport — create form", () => {
     const name = screen.getByLabelText(/circle name/i);
     const amount = screen.getByLabelText(/contribution amount/i);
     const days = screen.getByLabelText(/round duration/i);
+<<<<<<< HEAD
     const member1 = screen.getByRole("textbox", { name: /member 1 of/i });
+=======
+    const member1 = screen.getByLabelText(/member 1 of/);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     for (const el of [name, amount, days, member1]) {
       expect(el).not.toHaveAttribute("disabled");
@@ -84,7 +93,11 @@ describe("viewport — create form", () => {
 
   it("keeps long member addresses legible on narrow viewports (input stacks full-width)", () => {
     render(<CreateClient />);
+<<<<<<< HEAD
     const member1 = screen.getByRole("textbox", { name: /member 1 of/i }) as HTMLInputElement;
+=======
+    const member1 = screen.getByLabelText(/member 1 of/) as HTMLInputElement;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     expect(member1.className).toContain("w-full");
     expect(member1.className).toContain("sm:flex-1");
     expect(member1.className).toContain("font-mono");
@@ -96,7 +109,11 @@ describe("viewport — create form", () => {
       document.querySelectorAll('input:not([disabled]), button:not([disabled])'),
     );
     const labels = focusable.map((el) => el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.textContent ?? "");
+<<<<<<< HEAD
     const firstMember = labels.find((l) => /member 1 of/i.test(l ?? ""));
+=======
+    const firstMember = labels.find((l) => /member 1 of/.test(l ?? ""));
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     const submit = labels.find((l) => /create circle/i.test(l ?? ""));
     expect(firstMember).toBeDefined();
     expect(submit).toBeDefined();
@@ -109,6 +126,7 @@ describe("viewport — create form", () => {
     expect(submit).not.toHaveAttribute("disabled");
     expect(submit).toHaveClass("min-h-[48px]");
   });
+<<<<<<< HEAD
 
   it.each([
     ["mobile", MOBILE_WIDTH],
@@ -188,13 +206,19 @@ describe.each([
     const back = screen.getByRole("link", { name: /back|all circles/i });
     expect(back).toHaveAttribute("href");
   });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 describe("viewport — circle card", () => {
   it("truncates long addresses with the full value available via title", () => {
     render(<CircleCard circle={baseCircle} />);
+<<<<<<< HEAD
     const shortenedAddress = `${baseCircle.address.slice(0, 4)}…${baseCircle.address.slice(-4)}`;
     const address = screen.getByText(shortenedAddress);
+=======
+    const address = screen.getByText(/CCIR…D2KM/);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     expect(address).toHaveAttribute("title", baseCircle.address);
     expect(address).toHaveClass("truncate");
   });

@@ -99,8 +99,11 @@ See [docs/CONTRACT_SECURITY_CHECKLIST.md](../docs/CONTRACT_SECURITY_CHECKLIST.md
 - [ ] CI passes on this branch
 - [ ] If this PR removes or renames a public interface, I have followed the [Deprecation Policy](../docs/DEPRECATION_POLICY.md) notice procedure
 - [ ] If this PR redeploys contracts, I have followed the [Deployment Lifecycle](../docs/DEPLOYMENT_LIFECYCLE.md) to archive the superseded manifest
+<<<<<<< HEAD
 - [ ] If this PR modifies contracts/, I have worked through [docs/CONTRACT_SECURITY_CHECKLIST.md](../docs/CONTRACT_SECURITY_CHECKLIST.md) and pasted evidence above
 - [ ] If this PR changes a protocol wire format, I have followed the [Protocol and Wire-Format Changes](../CONTRIBUTING.md#protocol-and-wire-format-changes) checklist in CONTRIBUTING.md
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ## Screenshots (if applicable)
 

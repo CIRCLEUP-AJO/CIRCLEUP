@@ -11,12 +11,15 @@
 //!   6. After all rounds complete → Completed; or while still Pending → `cancel` → Cancelled
 //!   7. `close` releases remaining collateral once Completed or Cancelled
 //!
+<<<<<<< HEAD
 //! `pause` / `resume` overlay any status without changing it; `close` sets a
 //! permanent closed overlay.  The full mutation × state matrix, including the
 //! pause and terminal interactions, is specified in [`transition`] and checked
 //! cell by cell in `tests/transition_tests.rs`.  A new status or mutation must
 //! be added there — the matrix will not compile until it is.
 //!
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 //! # Protocol constants
 //!
 //! All numeric parameters that affect the on-chain financial model are defined as
@@ -62,8 +65,11 @@ mod tests; // tests are in tests.rs
 #[cfg(test)]
 mod prop_tests; // property-based / fuzz-style harness (issue #167)
 #[cfg(test)]
+<<<<<<< HEAD
 mod financial_invariant_tests; // financial invariants (#641)
 #[cfg(test)]
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 mod mutation_guards; // explicit guard-removal / mutation tests
 #[cfg(test)]
 mod adversarial_tests; // adversarial authorization tests (issue #87)
@@ -81,6 +87,7 @@ mod transfer_failure_tests; // failed token transfer handling (issue #573)
 mod issue_fixes_tests; // targeted fixes: #552 #553 #554 #555
 #[cfg(test)]
 mod lifecycle_invariant_tests; // settle_round, deadline boundary, close arithmetic, reputation rollback (issue #631)
+<<<<<<< HEAD
 #[cfg(test)]
 mod cancellation_invariants_tests; // cancellation and collateral recovery invariants (issue #689)
 #[cfg(test)]
@@ -102,6 +109,11 @@ mod duration_policy_tests; // centralized duration-to-ledger policy (#920)
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractimpl, contracttype, token, Address, Env, Symbol, Vec,
+=======
+
+use soroban_sdk::{
+    contract, contractimpl, contracttype, contracterror, token, Address, Env, Symbol, Vec,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 };
 
 #[contracterror]
@@ -181,10 +193,23 @@ pub enum DataKey {
 
 // ─── Initialization-specific error type ──────────────────────────────────────
 //
+<<<<<<< HEAD
 // Deterministic initialization validation uses `panic_with_error` so Soroban
 // consumers receive a stable code while the host still rolls back the call.
 // Infrastructure and cross-contract failures that cannot be classified here
 // remain host diagnostics.
+=======
+// `initialize` is a mutating entry-point that uses `panic!` for most
+// guard violations (consistent with every other mutating entry-point in
+// this contract — Soroban rolls the whole invocation back on panic and
+// surfaces the message to the caller).  These `InitError` variants
+// complement the panic messages by giving callers a stable, machine-readable
+// code they can match on when calling `try_initialize` from an SDK or
+// integration test, without requiring a string parse on the diagnostic.
+//
+// The variant names mirror the panic messages one-to-one so auditors can
+// cross-reference them without ambiguity.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /// Typed errors that `initialize` returns via `contracterror` when called
 /// through `try_initialize`.
@@ -229,8 +254,11 @@ pub enum InitError {
     /// Accepting an unusable token would strand all member deposits with no
     /// recovery path.
     UnusableTokenContract = 13,
+<<<<<<< HEAD
     /// `initialize` was re-entered while initialization was in progress.
     InitializeInProgress = 14,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Pause / emergency-recovery error type ───────────────────────────────────
@@ -318,6 +346,7 @@ pub const MIN_ROUND_DEADLINE_LEDGERS: u32 = 100;
 /// prevents accidental multi-year lockups from a typo in the deadline field.
 pub const MAX_ROUND_DEADLINE_LEDGERS: u32 = 1_036_800;
 
+<<<<<<< HEAD
 /// Seconds per ledger used by the shared duration-to-ledger policy.
 ///
 /// The SDK (`sdk/src/deadline.ts`) and app (`app/src/lib/deadline.ts`) convert
@@ -391,6 +420,8 @@ pub fn days_to_ledgers(days: u64) -> Option<u32> {
 /// Minimum number of members a circle may have.
 pub const MIN_MEMBERS: u32 = 2;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /// Maximum number of members a circle may have.
 ///
 /// Keeping the member list bounded limits gas costs for `payout` (which
@@ -442,6 +473,7 @@ pub struct ProtocolParams {
     pub max_members: u32,
 }
 
+<<<<<<< HEAD
 /// The shared duration-to-ledger conversion policy.
 ///
 /// Returned by [`CircleContract::get_duration_policy`] so the SDK and app can
@@ -472,6 +504,19 @@ pub struct DurationPolicy {
 // Stable contract error codes for views and common deterministic mutation
 // guards. Soroban still rolls the whole invocation back on `panic_with_error`;
 // external host and cross-contract failures remain explicit diagnostics.
+=======
+// ─── Contract errors ───────────────────────────────────────────────────────────
+//
+// Used by the public read-only views so callers receive a typed, inspectable
+// error code rather than an opaque panic when the contract has not been
+// initialised or is called in an invalid state.
+//
+// Mutating entry-points (initialize, join, contribute, …) intentionally use
+// `panic!` because Soroban rolls back the whole invocation on panic anyway, and
+// the panic message propagates back to the caller as a diagnostic string via
+// the simulation result.  Read-only views that are frequently called from the
+// SDK/indexer use `contracterror` so consumers can handle them gracefully.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -487,6 +532,7 @@ pub enum ContractError {
     /// should prevent it in practice, but the view returns a typed error rather
     /// than panicking so read-only callers can handle it gracefully.
     PotOverflow = 3,
+<<<<<<< HEAD
     /// Caller is not a configured circle member.
     NotMember = 4,
     /// Member has already joined or contributed for the relevant round.
@@ -509,6 +555,8 @@ pub enum ContractError {
     AlreadyDefaulted = 13,
     /// Member contributed and is therefore ineligible for default.
     MemberContributed = 14,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Contract ─────────────────────────────────────────────────────────────────
@@ -567,7 +615,11 @@ impl CircleContract {
     /// unregistered circle (`UnauthorizedCaller`) from an uninitialized
     /// reputation contract (`NotInitialized`) without replaying the trace.
     fn award_reputation(env: &Env, reputation_contract: &Address, recipient: &Address) {
+<<<<<<< HEAD
         let rep_client = ReputationClient::new(env, reputation_contract);
+=======
+        let rep_client = reputation::ReputationContractClient::new(env, reputation_contract);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         match rep_client.try_increment(&env.current_contract_address(), recipient) {
             Ok(Ok(())) => {}
             Err(Ok(err)) => panic!(
@@ -614,7 +666,11 @@ impl CircleContract {
             .get::<DataKey, bool>(&DataKey::Paused)
             .unwrap_or(false)
         {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::CirclePaused);
+=======
+            panic!("circle is paused: no fund-moving operations are allowed until an admin resumes it");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
     }
 
@@ -647,6 +703,7 @@ impl CircleContract {
     ///
     /// All validation runs before any persistent state is written.  An invalid
     /// configuration makes no state changes — the reentrancy guard is the only
+<<<<<<< HEAD
     /// key touched before the checks, and Soroban rolls it back on any error.
     ///
     /// | Check | Condition | Stable `InitError` code |
@@ -659,6 +716,27 @@ impl CircleContract {
     /// | Deadline | below minimum / above maximum | 8 / 9 |
     /// | Addresses | invalid token / invalid reputation address | 10 / 11 |
     /// | Token usability / rotation | unusable token / inconsistent rotation | 13 / 12 |
+=======
+    /// key touched before the checks, and it is cleared on any panic path.
+    ///
+    /// | Check | Condition | Panic message |
+    /// |---|---|---|
+    /// | Double-init | `Config` key present | `"already initialized"` |
+    /// | Reentrancy | `Initializing` flag present | `"initialize already in progress"` |
+    /// | Min members | `members.len() < 2` | `"need at least 2 members"` |
+    /// | Max members | `members.len() > MAX_MEMBERS` | `"too many members"` |
+    /// | Duplicate members | any two entries equal | `"duplicate members"` |
+    /// | Positive amount | `round_amount <= 0` | `"round_amount must be positive"` |
+    /// | Pot overflow | `round_amount * member_count` overflows `i128` | `"round_amount too large: overflows pot calculation for this member count"` |
+    /// | Penalty overflow | `round_amount * PENALTY_BPS` overflows `i128` | `"round_amount too large: overflows penalty calculation"` |
+    /// | Min deadline | `round_deadline_ledgers < MIN_ROUND_DEADLINE_LEDGERS` | `"round_deadline_ledgers below minimum"` |
+    /// | Max deadline | `round_deadline_ledgers > MAX_ROUND_DEADLINE_LEDGERS` | `"round_deadline_ledgers above maximum"` |
+    /// | Token address | `usdc_token == current contract` | `"usdc_token must not be the circle contract itself"` |
+    /// | Reputation address | `reputation_contract == current contract` | `"reputation_contract must not be the circle contract itself"` |
+    /// | Reputation ≠ token | `reputation_contract == usdc_token` | `"reputation_contract must not be the same address as usdc_token"` |
+    /// | Token usability | `token.try_balance` fails | `"usdc_token does not implement the standard token interface"` |
+    /// | Rotation consistency | `members.len() == 0` after validation passes | (defensive; unreachable in practice) |
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     pub fn initialize(
         env: Env,
         admin: Address,
@@ -678,6 +756,7 @@ impl CircleContract {
         // cross-contract call here) — the flag is checked and set atomically
         // as the very first action, and cleared once setup fully commits.
         if env.storage().instance().has(&DataKey::Initializing) {
+<<<<<<< HEAD
             env.panic_with_error(InitError::InitializeInProgress);
         }
         env.storage().instance().set(&DataKey::Initializing, &true);
@@ -694,6 +773,24 @@ impl CircleContract {
         }
         if members.len() > MAX_MEMBERS {
             env.panic_with_error(InitError::TooManyMembers);
+=======
+            panic!("initialize already in progress");
+        }
+        env.storage().instance().set(&DataKey::Initializing, &true);
+
+        // Admin authorization: the admin must sign this invocation.
+        // The admin is the only account permitted to pause/resume this circle.
+        // Typically the factory contract (Contract Invoker rule) or a governance
+        // multisig in direct deployments.
+        admin.require_auth();
+        env.storage().instance().set(&DataKey::Admin, &admin);
+
+        if members.len() < 2 {
+            panic!("need at least 2 members");
+        }
+        if members.len() > MAX_MEMBERS {
+            panic!("too many members");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
         Self::assert_unique_members(&env, &members);
         if round_amount <= 0 {
@@ -793,6 +890,92 @@ impl CircleContract {
         if member_count == 0 {
             env.panic_with_error(InitError::InconsistentRotation);
         }
+        // round_amount is later multiplied by member_count (payout's pot) and
+        // by PENALTY_BPS (mark_default's penalty). Reject configurations that
+        // would overflow i128 in those paths instead of deferring the failure
+        // to a runtime panic deep in an unrelated call.
+        round_amount
+            .checked_mul(members.len() as i128)
+            .unwrap_or_else(|| panic!("round_amount too large: overflows pot calculation for this member count"));
+        round_amount
+            .checked_mul(PENALTY_BPS)
+            .unwrap_or_else(|| panic!("round_amount too large: overflows penalty calculation"));
+        if round_deadline_ledgers < MIN_ROUND_DEADLINE_LEDGERS {
+            env.panic_with_error(InitError::DeadlineBelowMinimum);
+        }
+        if round_deadline_ledgers > MAX_ROUND_DEADLINE_LEDGERS {
+            env.panic_with_error(InitError::DeadlineAboveMaximum);
+        }
+
+        // ── Token and contract address validation ─────────────────────────────
+        //
+        // A misconfigured deployment where `usdc_token` or `reputation_contract`
+        // points back at the circle itself would make every token transfer a
+        // no-op (the circle can't hold USDC to transfer to itself) and would
+        // allow the circle to award its own reputation scores, breaking both the
+        // financial model and the authorization invariants.
+        //
+        // We also reject `reputation_contract == usdc_token` because mixing the
+        // two roles into a single address is nonsensical and almost certainly a
+        // copy-paste error in the deployment script.
+        //
+        // Note: Soroban `Address` values are always well-formed 32-byte contract
+        // or account identifiers — there is no concept of a "zero address" in the
+        // EVM sense.  The checks here guard against logical misconfiguration
+        // (self-referential or aliased addresses) rather than null inputs.
+        let self_address = env.current_contract_address();
+        if usdc_token == self_address {
+            panic!("usdc_token must not be the circle contract itself");
+        }
+        if reputation_contract == self_address {
+            panic!("reputation_contract must not be the circle contract itself");
+        }
+        if reputation_contract == usdc_token {
+            panic!("reputation_contract must not be the same address as usdc_token");
+        }
+
+        // ── Token identity / usability probe ──────────────────────────────────
+        //
+        // Verify that `usdc_token` is a live, callable token contract by probing
+        // its standard `balance` entry-point with a try_ call.  A successful
+        // probe (even returning 0) confirms the address hosts a contract that
+        // implements the token interface; a failure means the address is either
+        // not a contract, not deployed, or implements a different interface —
+        // any of which would silently strand all member deposits.
+        //
+        // Why probe at initialization rather than at first transfer:
+        //   A misconfigured token cannot be corrected after initialization
+        //   (the stored address is immutable).  Catching it here gives the
+        //   deployer an immediate, clear failure message and leaves the circle
+        //   un-initialized so it can be redeployed with the correct token.
+        //
+        // The probe uses the circle's own address as the balance query target —
+        // this is always a valid address (the contract itself) so the call will
+        // not fail due to an invalid argument.
+        let token_probe = token::Client::new(&env, &usdc_token);
+        if token_probe
+            .try_balance(&env.current_contract_address())
+            .is_err()
+        {
+            panic!("usdc_token does not implement the standard token interface; verify the token contract address");
+        }
+
+        // ── Rotation consistency check ────────────────────────────────────────
+        //
+        // The rotation order is defined by the `members` list — each member at
+        // index `i` is the recipient of round `i`.  After all previous checks
+        // `members.len()` is in [2, MAX_MEMBERS] and every address is unique, so
+        // the rotation is inherently consistent.  We verify this explicitly with
+        // a defensive assertion so that if a future refactor introduces a separate
+        // rotation parameter the compiler flags the missing check rather than
+        // silently shipping a broken invariant.
+        //
+        // This check is intentionally infallible given the earlier validations;
+        // its value is as documentation and a future-proofing guard.
+        let member_count = members.len();
+        if member_count == 0 {
+            panic!("rotation length is zero: members list must have at least 2 entries");
+        }
 
         let config = CircleConfig {
             members: members.clone(),
@@ -817,6 +1000,7 @@ impl CircleContract {
         let first_recipient = members
             .get(0)
             .unwrap_or_else(|| panic!("circle: member list is empty after validation — storage inconsistency"));
+<<<<<<< HEAD
         // Deadline arithmetic is done in u64 with checked addition so a
         // ledger sequence near the u64 ceiling can never wrap into a
         // valid-looking deadline.  `round_deadline_ledgers` is already
@@ -824,6 +1008,8 @@ impl CircleContract {
         let initial_deadline = (env.ledger().sequence() as u64)
             .checked_add(round_deadline_ledgers as u64)
             .unwrap_or_else(|| panic!("circle: initial deadline ledger overflow"));
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         let initial_round = RoundState {
             round_index: 0,
             recipient: first_recipient,
@@ -835,6 +1021,7 @@ impl CircleContract {
 
         env.storage().instance().remove(&DataKey::Initializing);
 
+<<<<<<< HEAD
         // Event: circle/initialized (schema v2)
         // Data: (circle_address, member_count, round_amount, members)
         //   circle_address — identifies this circle in multi-circle indexer queries
@@ -847,6 +1034,16 @@ impl CircleContract {
         env.events().publish(
             event_topics(&env, "initialized"),
             (env.current_contract_address(), member_count, round_amount, members),
+=======
+        // Event: circle/initialized
+        // Data: (circle_address, member_count, round_amount)
+        //   circle_address — identifies this circle in multi-circle indexer queries
+        //   member_count   — number of members configured (equals total rounds)
+        //   round_amount   — USDC stroops each member contributes per round
+        env.events().publish(
+            event_topics(&env, "initialized"),
+            (env.current_contract_address(), member_count, round_amount),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         );
     }
 
@@ -886,7 +1083,11 @@ impl CircleContract {
             .unwrap_or_else(|| panic!("circle: Status missing — storage inconsistency"));
 
         if status != CircleStatus::Pending {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::WrongStatus);
+=======
+            panic!("circle not accepting members");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         if !config.members.contains(&member) {
@@ -900,7 +1101,11 @@ impl CircleContract {
         // transfer cannot double-pull funds.
         let collateral_key = DataKey::Collateral(member.clone());
         if env.storage().persistent().has(&collateral_key) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::DuplicateAction);
+=======
+            panic!("already joined");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Collateral is COLLATERAL_MULTIPLIER × round_amount.
@@ -954,12 +1159,17 @@ impl CircleContract {
                 .instance()
                 .get(&DataKey::CurrentRound)
                 .unwrap_or_else(|| panic!("circle: CurrentRound missing during join activation — storage inconsistency"));
+<<<<<<< HEAD
             // Ledger counts are authoritative after creation: the stored
             // `round_deadline_ledgers` is used verbatim, with checked
             // addition so the deadline can never wrap.
             round.deadline_ledger = (env.ledger().sequence() as u64)
                 .checked_add(config.round_deadline_ledgers as u64)
                 .unwrap_or_else(|| panic!("circle: round-0 deadline ledger overflow"));
+=======
+            round.deadline_ledger = env.ledger().sequence() as u64
+                + config.round_deadline_ledgers as u64;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             env.storage().instance().set(&DataKey::CurrentRound, &round);
 
             // Event: circle/active
@@ -1013,11 +1223,19 @@ impl CircleContract {
             .unwrap_or_else(|| panic!("circle: Status missing — storage inconsistency"));
 
         if status != CircleStatus::Pending {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::WrongStatus);
         }
 
         if !config.members.contains(&caller) {
             env.panic_with_error(ContractError::NotMember);
+=======
+            panic!("can only cancel a pending circle");
+        }
+
+        if !config.members.contains(&caller) {
+            panic!("not a circle member");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         env.storage()
@@ -1077,7 +1295,11 @@ impl CircleContract {
         // Uses the centralized deadline_passed predicate so the boundary
         // semantics are identical to mark_default (strict greater-than).
         if Self::deadline_passed(&env, &round) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::DeadlinePassed);
+=======
+            panic!("round deadline passed; cannot contribute before payout");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         if !config.members.contains(&member) {
@@ -1088,7 +1310,11 @@ impl CircleContract {
         // `mark_default` can accurately tell who missed the current round.
         let key = DataKey::Contributed(member.clone(), round.round_index);
         if env.storage().persistent().has(&key) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::DuplicateAction);
+=======
+            panic!("already contributed this round");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Transfer round amount from member to contract
@@ -1209,7 +1435,11 @@ impl CircleContract {
 
         let member_count = config.members.len();
         if round.contributions_received != member_count {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::IncompleteRound);
+=======
+            panic!("not all members have contributed yet");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Strong invariant: contribution counter must match persisted records.
@@ -1366,10 +1596,15 @@ impl CircleContract {
                 // Use the centralized deadline helper: new deadline = current
                 // ledger + round_deadline_ledgers, sourced from the contract's
                 // own ledger sequence — not from any caller-supplied timestamp.
+<<<<<<< HEAD
                 // Checked addition prevents a wrap into a valid-looking deadline.
                 deadline_ledger: (env.ledger().sequence() as u64)
                     .checked_add(config.round_deadline_ledgers as u64)
                     .unwrap_or_else(|| panic!("circle: next round deadline ledger overflow")),
+=======
+                deadline_ledger: env.ledger().sequence() as u64
+                    + config.round_deadline_ledgers as u64,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
                 paid_out: false,
             };
             env.storage().instance().set(&DataKey::CurrentRound, &next_round);
@@ -1429,7 +1664,11 @@ impl CircleContract {
             .unwrap_or_else(|| panic!("circle: CurrentRound missing for an Active circle — storage inconsistency"));
 
         if round.paid_out {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::AlreadyPaidOut);
+=======
+            panic!("round already paid out");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Uses the centralized deadline_passed predicate — strict greater-than
@@ -1437,7 +1676,11 @@ impl CircleContract {
         // the first moment to default.  This is the same boundary used by
         // contribute() so the two entry-points are always consistent.
         if !Self::deadline_passed(&env, &round) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::DeadlineNotPassed);
+=======
+            panic!("round deadline not yet passed");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         if !config.members.contains(&member) {
@@ -1451,19 +1694,31 @@ impl CircleContract {
             .get(&DataKey::Collateral(member.clone()))
             .unwrap_or(0);
         if collateral <= 0 {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::MemberNotJoined);
+=======
+            panic!("member has not joined");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Only the current round — refuse if already flagged for this round_index
         let defaulted_key = DataKey::Defaulted(member.clone(), round.round_index);
         if env.storage().persistent().has(&defaulted_key) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::AlreadyDefaulted);
+=======
+            panic!("already marked default this round");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Make sure they actually missed the current round
         let contrib_key = DataKey::Contributed(member.clone(), round.round_index);
         if env.storage().persistent().has(&contrib_key) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::MemberContributed);
+=======
+            panic!("member did contribute");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Deduct penalty from collateral.
@@ -1486,6 +1741,7 @@ impl CircleContract {
         // Equivalently:  collateral_N = initial − Σ(penalty_i for i in 0..N)
         //   where penalty_i = collateral_i × PENALTY_BPS / BPS_DENOM
         //
+<<<<<<< HEAD
         // Rounding rule (#874): `collateral` is never negative, so i128
         // division truncates toward zero = FLOOR.  Fractional stroops are
         // dropped in the member's favour; nothing is rounded up or rejected.
@@ -1494,6 +1750,13 @@ impl CircleContract {
         // collateral can never reach zero through penalties.  Pinned by
         // tests/default_penalty_boundary_tests.rs; mirrored by
         // sdk/src/penalty.ts and app/src/lib/penalty.ts.
+=======
+        // Integer arithmetic note: BPS_DENOM is 10_000, so for a collateral of
+        // 100_000_000 stroops the penalty is exactly 20_000_000 stroops.
+        // Integer truncation only occurs for non-multiple-of-10_000 balances
+        // (rare in practice since initial collateral == round_amount which is
+        // typically a whole USDC amount).
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         //
         // The `initialize` guard already rejects any `round_amount` that would
         // overflow `round_amount * PENALTY_BPS`, and collateral starts as
@@ -1617,7 +1880,11 @@ impl CircleContract {
             .unwrap_or_else(|| panic!("circle: Status missing — storage inconsistency"));
 
         if status != CircleStatus::Active {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::WrongStatus);
+=======
+            panic!("circle is not active");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         let mut round: RoundState = env
@@ -1627,18 +1894,30 @@ impl CircleContract {
             .unwrap_or_else(|| panic!("circle: CurrentRound missing for an Active circle — storage inconsistency"));
 
         if round.paid_out {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::AlreadyPaidOut);
+=======
+            panic!("round already paid out");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // Deadline must have strictly passed before exceptional settlement is allowed.
         if !Self::deadline_passed(&env, &round) {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::DeadlineNotPassed);
+=======
+            panic!("round deadline not yet passed; use payout once all members have contributed");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // If everyone has already contributed, the normal payout path works fine.
         let member_count = config.members.len();
         if round.contributions_received == member_count {
+<<<<<<< HEAD
             env.panic_with_error(ContractError::IncompleteRound);
+=======
+            panic!("all members have contributed; use payout instead of settle_round");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
 
         // ── Phase 1: penalise all non-contributors who haven't been flagged yet ──
@@ -1826,11 +2105,16 @@ impl CircleContract {
                 round_index: next_round_index,
                 recipient: next_recipient.clone(),
                 contributions_received: 0,
+<<<<<<< HEAD
                 // Checked addition: the stored ledger count is authoritative
                 // and can never wrap into a valid-looking deadline.
                 deadline_ledger: (env.ledger().sequence() as u64)
                     .checked_add(config.round_deadline_ledgers as u64)
                     .unwrap_or_else(|| panic!("circle: next round deadline ledger overflow")),
+=======
+                deadline_ledger: env.ledger().sequence() as u64
+                    + config.round_deadline_ledgers as u64,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
                 paid_out: false,
             };
             env.storage().instance().set(&DataKey::CurrentRound, &next_round);
@@ -2079,8 +2363,13 @@ impl CircleContract {
     ///
     /// Only the stored `admin` address (set at initialization) may call this.
     /// A paused circle accepts no `join`, `contribute`, `payout`, `mark_default`,
+<<<<<<< HEAD
     /// `settle_round`, or `close` calls. All read-only views remain available so
     /// indexers and front-ends can display the current state and pause reason.
+=======
+    /// or `close` calls.  All read-only views remain available so indexers and
+    /// front-ends can display the current state and the pause reason to members.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     ///
     /// # Authorization
     /// `admin.require_auth()` is called inside this function; the admin must sign
@@ -2257,6 +2546,7 @@ impl CircleContract {
         }
     }
 
+<<<<<<< HEAD
     /// Returns the shared duration-to-ledger conversion policy constants.
     ///
     /// Mirrors the SDK and app conversion so a displayed schedule can never
@@ -2275,6 +2565,8 @@ impl CircleContract {
         }
     }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     /// Returns the circle configuration.
     ///
     /// Returns `Err(ContractError::NotInitialized)` when `initialize` has not

@@ -1,4 +1,7 @@
+<<<<<<< HEAD
 import { indexerFetch } from "@/lib/indexerFetch";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -8,6 +11,7 @@ import { CircleCard, parseCircleRow } from "@/components/CircleCard";
 import type { Circle } from "@/components/CircleCard";
 import { RetryableCirclesList } from "@/components/RetryableCirclesList";
 import { CircleStatusFilter as CircleStatusFilterNav } from "@/components/CircleStatusFilter";
+<<<<<<< HEAD
 export const metadata: Metadata = {
   title: "CircleUp — Trustless Savings Circles on Stellar",
   description:
@@ -35,6 +39,44 @@ import {
   parseBrowseParams,
   type BrowseState,
   type BrowseParams,
+=======
+import {
+  isValidStatusFilter,
+  getBrowseState,
+  type CircleStatusFilter,
+} from "@/lib/circleTypes";
+
+export const metadata: Metadata = {
+  title: "CircleUp — Trustless Savings Circles on Stellar",
+  description:
+    "Start a savings circle on Stellar. Ajo, Esusu, Tanda, and Chama — on-chain. Everyone pays in once a round, and the smart contract hands the pot to whoever's turn it is.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "CircleUp — Trustless Savings Circles on Stellar",
+    description:
+      "Ajo, Esusu, Tanda, and Chama on Stellar. Everyone pays in once a round, and the contract hands the whole pot to whoever's turn it is.",
+    url: "/",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "CircleUp — Trustless Savings Circles on Stellar",
+    description:
+      "Ajo, Esusu, Tanda, and Chama on Stellar. Everyone pays in once a round, and the contract hands the whole pot to whoever's turn it is.",
+  },
+};
+
+import {
+  CIRCLE_STATUS_OPTIONS,
+  isValidStatusFilter,
+  isValidUrl,
+  PROTOCOL_GUARANTEES,
+  getBrowseState,
+  type CircleStatusFilter as StatusFilterType,
+  type BrowseState,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   type FetchResult,
 } from "@/lib/homeHero";
 
@@ -52,6 +94,7 @@ import {
  * `total` comes from the indexer's pagination envelope so the heading can
  * show the accurate filtered count without a second request.
  */
+<<<<<<< HEAD
 function makeGetCircles(params: BrowseParams) {
   const { status, sort, order, page } = params;
   const cacheKey = `circles-homepage-${status ?? "all"}-${sort}-${order}-p${page}`;
@@ -60,11 +103,21 @@ function makeGetCircles(params: BrowseParams) {
     async function fetchCircles(): Promise<FetchResult> {
       // Build the URL with server-side query params so the indexer — not the
       // client — filters, sorts, and paginates (never fetch-all-then-filter).
+=======
+function makeGetCircles(status: StatusFilterType | undefined) {
+  const cacheKey = status ? `circles-homepage-${status}` : "circles-homepage";
+
+  return unstable_cache(
+    async function fetchCircles(): Promise<FetchResult> {
+      // Build the URL: encode the status param when present so a crafted value
+      // can never inject additional query-string segments.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       const segments: string[] = ["circles"];
       const base = indexerEndpoint(segments);
       if (base === null) {
         return { ok: false, error: "misconfigured" };
       }
+<<<<<<< HEAD
       const qs = new URLSearchParams({
         sort,
         order,
@@ -83,6 +136,15 @@ function makeGetCircles(params: BrowseParams) {
       let res: Response;
       try {
         res = await indexerFetch(url, {
+=======
+      const url = status
+        ? `${base}?${new URLSearchParams({ status }).toString()}`
+        : base;
+
+      let res: Response;
+      try {
+        res = await fetch(url, {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           cache: "no-store",
           signal: AbortSignal.timeout(INDEXER_TIMEOUT_MS),
         });
@@ -218,11 +280,19 @@ function CircleListSkeleton() {
 // ─── Circles list (async server component) ────────────────────────────────────
 
 async function CirclesList({
+<<<<<<< HEAD
   browse,
 }: {
   browse: BrowseParams;
 }) {
   const getCircles = makeGetCircles(browse);
+=======
+  status,
+}: {
+  status: StatusFilterType | undefined;
+}) {
+  const getCircles = makeGetCircles(status);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await getCircles();
 
   if (!result.ok) {
@@ -243,6 +313,7 @@ async function CirclesList({
       <div className="text-center py-16 text-slate-500">
         <div className="text-4xl mb-3">NEW</div>
         <p className="font-medium">
+<<<<<<< HEAD
           {browse.status
             ? `No ${browse.status.toLowerCase()} circles found.`
             : "No circles yet."}
@@ -258,6 +329,19 @@ async function CirclesList({
             </Link>
           )}
         </p>
+=======
+          {status
+            ? `No ${status.toLowerCase()} circles found.`
+            : "No circles yet."}
+        </p>
+        {!status && (
+          <p className="text-sm mt-1">
+            <Link href="/create" className="text-brand-600 underline">
+              Create the first one
+            </Link>
+          </p>
+        )}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       </div>
     );
   }
@@ -274,18 +358,30 @@ async function CirclesList({
 // ─── Error-aware list wrapper (server component) ──────────────────────────────
 
 async function CirclesListWithRetry({
+<<<<<<< HEAD
   browse,
 }: {
   browse: BrowseParams;
 }) {
   const getCircles = makeGetCircles(browse);
+=======
+  status,
+}: {
+  status: StatusFilterType | undefined;
+}) {
+  const getCircles = makeGetCircles(status);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await getCircles().catch(() => null);
   const initialError =
     !result || !result.ok ? (result?.error ?? "network") : null;
 
   return (
     <RetryableCirclesList initialError={initialError}>
+<<<<<<< HEAD
       <CirclesList browse={browse} />
+=======
+      <CirclesList status={status} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     </RetryableCirclesList>
   );
 }
@@ -296,6 +392,7 @@ async function CirclesListWithRetry({
 // fetch failed — a stale or missing number is never presented as fact.
 
 async function CircleCount({
+<<<<<<< HEAD
   browse,
 }: {
   browse: BrowseParams;
@@ -309,6 +406,19 @@ async function CircleCount({
     <span className="ml-2 text-sm font-normal text-slate-400">
       ({result.total}
       {totalPages > 1 ? ` · page ${Math.min(browse.page, totalPages)} of ${totalPages}` : ""})
+=======
+  status,
+}: {
+  status: StatusFilterType | undefined;
+}) {
+  const getCircles = makeGetCircles(status);
+  const result = await getCircles().catch(() => null);
+  if (!result || !result.ok) return null;
+
+  return (
+    <span className="ml-2 text-sm font-normal text-slate-400">
+      ({result.total})
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     </span>
   );
 }
@@ -333,7 +443,11 @@ const PROTOCOL_GUARANTEES: readonly ProtocolGuarantee[] = [
   {
     emoji: "🛡️",
     title: "Collateral-backed defaults",
+<<<<<<< HEAD
     desc: "Members lock collateral upfront. Missing a round forfeits 20% of the remaining collateral (rounded down); the rest is returned when the circle closes.",
+=======
+    desc: "Members lock collateral upfront. If anyone defaults on a round, their collateral compensates affected members.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   {
     emoji: "⭐",
@@ -404,6 +518,7 @@ interface HomePageProps {
 export default async function HomePage({ searchParams }: HomePageProps) {
   // Resolve the async searchParams (Next.js 15 dynamic API)
   const params = await searchParams;
+<<<<<<< HEAD
   // Central browse parsing: invalid status/sort/order/page values fall back
   // to explicit defaults (status→All, sort→created_ledger, order→desc,
   // page→1) so shared/edited URLs never break the list.
@@ -411,6 +526,15 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     params as Record<string, string | string[] | undefined>,
   );
   const activeStatus = browse.status;
+=======
+  const rawStatus = Array.isArray(params.status) ? params.status[0] : params.status;
+  // Guard the raw query-string value: only pass it through when it matches a
+  // known status so a crafted URL can never inject an arbitrary string into the
+  // fetch URL or the heading label.
+  const activeStatus: StatusFilterType | undefined = isValidStatusFilter(rawStatus)
+    ? rawStatus
+    : undefined;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // Label for the list section heading.
   const sectionLabel = activeStatus ? `${activeStatus} Circles` : "All Circles";
@@ -516,6 +640,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           <h2 className="text-xl font-bold text-slate-800">
             {sectionLabel}
             <Suspense fallback={null}>
+<<<<<<< HEAD
               <CircleCount browse={browse} />
             </Suspense>
           </h2>
@@ -559,17 +684,36 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               + New circle
             </Link>
           </div>
+=======
+              <CircleCount status={activeStatus} />
+            </Suspense>
+          </h2>
+          <Link
+            href="/create"
+            className="text-brand-600 text-sm font-medium hover:underline"
+          >
+            + New circle
+          </Link>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         </div>
 
         {/* Status filter tabs — client component so selection updates the URL
             without a full page reload. The active value is read back from
             searchParams on the server so the correct circles are streamed
             immediately, even on a direct URL visit or a hard refresh.        */}
+<<<<<<< HEAD
         <CircleStatusFilterNav activeStatus={activeStatus} sort={browse.sort} order={browse.order} />
       </div>
 
       <Suspense fallback={<CircleListSkeleton />}>
         <CirclesListWithRetry browse={browse} />
+=======
+        <CircleStatusFilter activeStatus={activeStatus} />
+      </div>
+
+      <Suspense fallback={<CircleListSkeleton />}>
+        <CirclesListWithRetry status={activeStatus} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       </Suspense>
     </div>
   );

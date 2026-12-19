@@ -1,12 +1,18 @@
 "use client";
+<<<<<<< HEAD
 import { invalidateWalletIdentity } from "@/lib/walletIdentity";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { useState, useEffect, useRef, useCallback } from "react";
 import { getWalletAddress, connectWallet, isFreighterInstalled, WalletError, type WalletErrorReason } from "@/lib/stellar";
 import { shortAddress, NETWORK_PASSPHRASE } from "@/lib/config";
 import {
   detectWalletCapabilities,
   explainUnsupportedAction,
+<<<<<<< HEAD
   explainMonitoringLimitation,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   checkNetworkMismatch,
   describeNetworkMismatch,
   type NetworkMismatchResult,
@@ -28,8 +34,13 @@ type ConnectionState =
   | { status: "idle" }
   | { status: "connecting" }
   | { status: "changing" }
+<<<<<<< HEAD
   | { status: "connected"; address: string; networkMismatch?: NetworkMismatchResult | null; capabilities?: { canSign: boolean; canGetNetwork: boolean; canWatchChanges: boolean }; monitoringLimitation?: string | null }
   | { status: "limited"; message: string; address?: string; monitoringLimitation?: string | null }
+=======
+  | { status: "connected"; address: string; networkMismatch?: NetworkMismatchResult | null; capabilities?: { canSign: boolean; canGetNetwork: boolean } }
+  | { status: "limited"; message: string; address?: string }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   | { status: "not_installed" }
   | { status: "error"; message: string; reason: WalletErrorReason }
 
@@ -70,7 +81,10 @@ async function runNetworkCheck(): Promise<NetworkMismatchResult | null> {
 export function WalletButton() {
   const [state, setState] = useState<ConnectionState>({ status: "checking" });
   const mountedRef = useRef(true);
+<<<<<<< HEAD
   const resolutionRef = useRef(0);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   useEffect(() => {
     mountedRef.current = true;
@@ -84,12 +98,19 @@ export function WalletButton() {
   // state once the wallet address and capabilities are known.
 
   const resolveAccount = useCallback(async () => {
+<<<<<<< HEAD
     const resolution = ++resolutionRef.current;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     let address: string | null;
     try {
       address = await getWalletAddress();
     } catch (err) {
+<<<<<<< HEAD
       if (!mountedRef.current || resolution !== resolutionRef.current) return;
+=======
+      if (!mountedRef.current) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       // getWalletAddress only throws WalletError("not_installed") — but handle
       // all reasons explicitly so a permission_denied or unknown error during
       // the silent probe surfaces as an error state rather than the install link.
@@ -103,14 +124,22 @@ export function WalletButton() {
         // Non-WalletError (e.g. network failure talking to the extension).
         setState({
           status: "error",
+<<<<<<< HEAD
           message: "Unable to check your wallet. Unlock Freighter and reconnect.",
+=======
+          message: (err as Error)?.message || "An unexpected error occurred checking your wallet.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           reason: "unknown",
         });
       }
       return;
     }
 
+<<<<<<< HEAD
     if (!mountedRef.current || resolution !== resolutionRef.current) return;
+=======
+    if (!mountedRef.current) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     if (!address) {
       setState(isFreighterInstalled() ? { status: "idle" } : { status: "not_installed" });
@@ -124,21 +153,34 @@ export function WalletButton() {
     try { signWarning = caps ? explainUnsupportedAction("sign", caps) : null; } catch { signWarning = null; }
 
     if (signWarning) {
+<<<<<<< HEAD
       if (mountedRef.current && resolution === resolutionRef.current) setState({ status: "limited", message: signWarning, address, monitoringLimitation: caps ? explainMonitoringLimitation(caps) : null });
+=======
+      if (mountedRef.current) setState({ status: "limited", message: signWarning, address });
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       return;
     }
 
     const networkMismatch = await runNetworkCheck();
+<<<<<<< HEAD
     if (!mountedRef.current || resolution !== resolutionRef.current) return;
+=======
+    if (!mountedRef.current) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     setState({
       status: "connected",
       address,
       networkMismatch,
       capabilities: caps
+<<<<<<< HEAD
         ? { canSign: caps.canSignTransaction, canGetNetwork: caps.canGetNetwork, canWatchChanges: caps.canWatchChanges }
         : undefined,
       monitoringLimitation: caps ? explainMonitoringLimitation(caps) : null,
+=======
+        ? { canSign: caps.canSignTransaction, canGetNetwork: caps.canGetNetwork }
+        : undefined,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -154,7 +196,10 @@ export function WalletButton() {
 
     const handleChange = () => {
       if (!mountedRef.current) return;
+<<<<<<< HEAD
       invalidateWalletIdentity();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       setState({ status: "changing" });
       void resolveAccount();
     };
@@ -172,12 +217,19 @@ export function WalletButton() {
 
   // ── Connect handler ─────────────────────────────────────────────────────
   async function connect() {
+<<<<<<< HEAD
     const resolution = ++resolutionRef.current;
     setState({ status: "connecting" });
     try {
       const address = await connectWallet();
       invalidateWalletIdentity();
       if (!mountedRef.current || resolution !== resolutionRef.current) return;
+=======
+    setState({ status: "connecting" });
+    try {
+      const address = await connectWallet();
+      if (!mountedRef.current) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       let caps;
       try { caps = detectWalletCapabilities(); } catch { caps = null; }
@@ -187,30 +239,50 @@ export function WalletButton() {
 
 
       if (signWarning) {
+<<<<<<< HEAD
         setState({ status: "limited", message: signWarning, address, monitoringLimitation: caps ? explainMonitoringLimitation(caps) : null });
+=======
+        setState({ status: "limited", message: signWarning, address });
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         return;
       }
 
       const networkMismatch = await runNetworkCheck();
+<<<<<<< HEAD
       if (!mountedRef.current || resolution !== resolutionRef.current) return;
+=======
+      if (!mountedRef.current) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       setState({
         status: "connected",
         address,
         networkMismatch,
         capabilities: caps
+<<<<<<< HEAD
           ? { canSign: caps.canSignTransaction, canGetNetwork: caps.canGetNetwork, canWatchChanges: caps.canWatchChanges }
           : undefined,
         monitoringLimitation: caps ? explainMonitoringLimitation(caps) : null,
       });
     } catch (err) {
       if (!mountedRef.current || resolution !== resolutionRef.current) return;
+=======
+          ? { canSign: caps.canSignTransaction, canGetNetwork: caps.canGetNetwork }
+          : undefined,
+      });
+    } catch (err) {
+      if (!mountedRef.current) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       if (err instanceof WalletError) {
         setState(err.reason === "not_installed"
           ? { status: "not_installed" }
           : { status: "error", message: err.message, reason: err.reason });
       } else {
+<<<<<<< HEAD
         setState({ status: "error", message: "Unable to connect your wallet. Unlock Freighter and try again.", reason: "unknown" });
+=======
+        setState({ status: "error", message: (err as Error)?.message || "Failed to connect wallet.", reason: "unknown" });
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       }
     }
   }
@@ -252,6 +324,7 @@ export function WalletButton() {
               ⚠ {mismatchMessage}
             </span>
           )}
+<<<<<<< HEAD
           {!mismatchMessage && state.monitoringLimitation && (
             <span
               className="text-xs text-slate-400 max-w-[180px] truncate"
@@ -261,6 +334,8 @@ export function WalletButton() {
               ⓘ No live change detection
             </span>
           )}
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         </div>
       </>
     );
@@ -355,6 +430,7 @@ export function WalletButton() {
     );
   }
 
+<<<<<<< HEAD
   // ── Render: account changing ────────────────────────────────────────────
   //
   // Shown when the provider fires accountChanged or networkChanged.
@@ -377,6 +453,29 @@ export function WalletButton() {
             viewBox="0 0 24 24"
             aria-hidden="true"
           >
+=======
+  // ── Checking / Connecting / Changing / Idle ─────────────────────────────
+  const isLoading =
+    state.status === "checking" ||
+    state.status === "connecting" ||
+    state.status === "changing";
+
+  const label =
+    state.status === "connecting" ? "Connecting…"
+    : state.status === "changing" ? "Updating…"
+    : "Connect Freighter";
+
+  return (
+    <button
+      onClick={connect}
+      disabled={isLoading}
+      className="bg-brand-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-700 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+      aria-busy={isLoading}
+    >
+      {isLoading ? (
+        <span className="flex items-center gap-1.5">
+          <svg className="animate-spin h-3.5 w-3.5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
           </svg>

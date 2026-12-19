@@ -43,6 +43,7 @@
  *   - Idempotent: calling prepareReplay(N) twice has the same effect as once.
  */
 
+<<<<<<< HEAD
 import { pool, withTransaction, closePool } from "./pool";
 import { assertLocalDatabase } from "./dbGuard";
 import type { PoolClient } from "pg";
@@ -56,6 +57,12 @@ export function assertReplayTarget(databaseUrl: string | undefined): void {
   assertLocalDatabase(databaseUrl, "replay");
 }
 
+=======
+import { pool, withTransaction } from "./pool";
+import { assertLocalDatabase } from "./dbGuard";
+import type { PoolClient } from "pg";
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export type ReplayMode = "full" | "partial" | "retry-failed";
@@ -290,9 +297,13 @@ export async function prepareReplay(opts: ReplayOptions): Promise<ReplayResult> 
 
   assertValidFromLedger(fromLedger);
   const mode = resolveReplayMode(fromLedger, fullWipe);
+<<<<<<< HEAD
   // Local-target and explicit-intent checks happen before a connection is
   // even opened, so a refused replay never touches a remote database.
   assertReplayTarget(process.env.DATABASE_URL);
+=======
+  // Explicit intent is checked before a connection is even opened.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   assertReplayConfirmed(mode, fromLedger, opts.confirm);
 
   log(`[replay] Preparing ${mode} replay from ledger ${fromLedger}...`);
@@ -360,6 +371,7 @@ export interface FailedEventRetryOptions {
   transaction?: typeof withTransaction;
 }
 
+<<<<<<< HEAD
 // ─── Quarantined failed events (stable identity replay) ───────────────────────
 
 /**
@@ -660,6 +672,8 @@ export async function cleanupFailedEvents(
   });
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 export interface FailedEventRetryResult {
   /** Ledger the poller will resume from; null when there was nothing to retry. */
   fromLedger: number | null;
@@ -691,8 +705,11 @@ export async function prepareFailedEventRetry(
   opts: FailedEventRetryOptions,
 ): Promise<FailedEventRetryResult> {
   const { log = console.log, transaction = withTransaction } = opts;
+<<<<<<< HEAD
   // Refuse non-local targets before any connection is opened.
   assertReplayTarget(process.env.DATABASE_URL);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (opts.fromLedger !== undefined) {
     assertValidFromLedger(opts.fromLedger);
     // Check intent up front when the target is already known.
@@ -1222,10 +1239,13 @@ export function formatPreflightReport(p: ReplayPreflightResult): string[] {
 
 if (require.main === module) {
   (async () => {
+<<<<<<< HEAD
     const finish = async (code: number): Promise<never> => {
       await closePool();
       process.exit(code);
     };
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     const args = process.argv.slice(2);
     const fromArg = [...args].reverse().find((a) => a.startsWith("--from="));
     const confirmArg = [...args].reverse().find((a) => a.startsWith("--confirm="));
@@ -1233,6 +1253,7 @@ if (require.main === module) {
     const retryFailed = args.includes("--retry-failed");
     const dryRun = args.includes("--dry-run");
     const json = args.includes("--json");
+<<<<<<< HEAD
     const eventArg = [...args].reverse().find((a) => a.startsWith("--event="));
     const listFailed = args.includes("--list-failed");
     const cleanupFailed = args.includes("--cleanup-failed");
@@ -1247,16 +1268,34 @@ if (require.main === module) {
     if (partial && retryFailed) {
       console.error("[replay] --partial and --retry-failed are mutually exclusive.");
       return finish(1);
+=======
+
+    const usage =
+      "[replay] Usage: ts-node src/db/replay.ts --from=<ledger> [--partial | --retry-failed] " +
+      "[--dry-run] [--confirm=<token>] [--json]";
+    if (!fromArg && !retryFailed) {
+      console.error(usage);
+      process.exit(1);
+    }
+    if (partial && retryFailed) {
+      console.error("[replay] --partial and --retry-failed are mutually exclusive.");
+      process.exit(1);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     const fromLedger = fromArg ? Number(fromArg.replace("--from=", "")) : 0;
     if (!Number.isInteger(fromLedger) || fromLedger < 0) {
       console.error(`[replay] --from must be a non-negative integer, got: "${fromArg}"`);
+<<<<<<< HEAD
       return finish(1);
+=======
+      process.exit(1);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     // Refuse to run against staging or production — this operation wipes tables.
     try {
+<<<<<<< HEAD
       assertReplayTarget(process.env.DATABASE_URL);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
@@ -1317,6 +1356,12 @@ if (require.main === module) {
           (result.alreadyApplied ? " (already applied — not re-projected)" : ""),
       );
       return finish(0);
+=======
+      assertLocalDatabase(process.env.DATABASE_URL, "replay");
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     if (dryRun) {
@@ -1331,7 +1376,12 @@ if (require.main === module) {
         }
       }
       console.log("[replay] Dry run complete — no changes made.");
+<<<<<<< HEAD
       return finish(0);
+=======
+      await pool.end();
+      process.exit(code);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     };
 
     try {

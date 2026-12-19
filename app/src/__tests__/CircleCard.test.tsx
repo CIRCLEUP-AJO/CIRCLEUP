@@ -177,6 +177,7 @@ describe("getStatusMeta", () => {
     expect(meta.label).toBe("Unknown");
   });
 });
+<<<<<<< HEAD
 
 describe("CircleCard — unknown / future status fixtures", () => {
   const futureStatuses = [
@@ -254,3 +255,5 @@ describe("CircleCard — unknown / future status fixtures", () => {
     }
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

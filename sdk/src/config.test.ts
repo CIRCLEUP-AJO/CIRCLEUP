@@ -46,6 +46,7 @@ describe("validateCircleUpConfig", () => {
 
   it("accepts mainnet passphrase", () => {
     expect(() =>
+<<<<<<< HEAD
       validateCircleUpConfig({
         ...VALID_CONFIG,
         rpcUrl: "https://soroban-mainnet.stellar.org",
@@ -58,6 +59,10 @@ describe("validateCircleUpConfig", () => {
     expect(() =>
       validateCircleUpConfig({ ...VALID_CONFIG, networkPassphrase: MAINNET_PASSPHRASE }),
     ).toThrow("config.rpcUrl is the public testnet endpoint");
+=======
+      validateCircleUpConfig({ ...VALID_CONFIG, networkPassphrase: MAINNET_PASSPHRASE }),
+    ).not.toThrow();
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   it("throws for null / non-object input", () => {
@@ -115,6 +120,7 @@ describe("validateCircleUpConfig", () => {
     expect(message).toMatch("config.contracts.usdc");
   });
 });
+<<<<<<< HEAD
 // --- @circleup/sdk client.ts --------------------------------------------------
 //
 // Sub-client classes: FactoryClient, CircleClient, ReputationClient,
@@ -2468,3 +2474,5 @@ export class IndexerClient {
     return this.get<ApiHealthResponse>("/health", { status: "string" }, options);
   }
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

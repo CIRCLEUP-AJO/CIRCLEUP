@@ -434,6 +434,7 @@ describe("#460 stroopsToUsdc — return type is always string", () => {
     }
   });
 });
+<<<<<<< HEAD
 
 // ─── Issue #919: exact conversion vs. lossy display formatting ───────────────
 //
@@ -509,3 +510,5 @@ describe("#919 exact decimal strings round-trip through stroops (7th decimal pre
     }
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

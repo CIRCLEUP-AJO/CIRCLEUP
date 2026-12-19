@@ -69,7 +69,10 @@ export default function RootLayout({
             <a href="/create" className="text-slate-600 hover:text-brand-600 transition-colors">
               Create
             </a>
+<<<<<<< HEAD
             <a href="/transactions">Recent transactions</a>
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             <WalletRepLink />
             <WalletButton />
           </div>

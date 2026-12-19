@@ -7,10 +7,18 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+<<<<<<< HEAD
 soroban-sdk = { version = "29.0.1" }
 
 [dev-dependencies]
 soroban-sdk = { version = "29.0.1", features = ["testutils"] }
+=======
+soroban-sdk = { version = "21.7.7" }
+circle       = { path = "../circle" }
+
+[dev-dependencies]
+soroban-sdk = { version = "21.7.7", features = ["testutils"] }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 circle       = { path = "../circle", features = ["testutils"] }
 reputation   = { path = "../reputation", features = ["testutils"] }
 

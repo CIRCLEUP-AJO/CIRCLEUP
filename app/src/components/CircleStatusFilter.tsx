@@ -5,7 +5,11 @@ import { useTransition } from "react";
 import clsx from "clsx";
 import type { CircleLifecycleStatus as StatusFilter } from "@/lib/lifecycle";
 import { CIRCLE_STATUS_OPTIONS } from "@/lib/lifecycle";
+<<<<<<< HEAD
 import { getCircleStatusMeta, UNKNOWN_STATUS_META } from "@/lib/circleStatus";
+=======
+import { getCircleStatusMeta } from "@/lib/circleStatus";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Label + colour map ───────────────────────────────────────────────────────
 //
@@ -23,11 +27,14 @@ const FILL_CLASSES: Record<StatusFilter, string> = {
   Closed: "bg-slate-500",
 };
 
+<<<<<<< HEAD
 /** Sentinel filter value used to surface rows whose status is unrecognized. */
 export const UNKNOWN_STATUS_FILTER = "Unknown" as const;
 
 type FilterKey = StatusFilter | typeof UNKNOWN_STATUS_FILTER | "All";
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 function statusUi(status: StatusFilter) {
   const meta = getCircleStatusMeta(status);
   const fill = FILL_CLASSES[status];
@@ -39,7 +46,11 @@ function statusUi(status: StatusFilter) {
 }
 
 const STATUS_UI: Record<
+<<<<<<< HEAD
   FilterKey,
+=======
+  StatusFilter | "All",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   { label: string; activeClasses: string; dotClasses: string }
 > = {
   All: {
@@ -50,17 +61,21 @@ const STATUS_UI: Record<
   ...Object.fromEntries(
     CIRCLE_STATUS_OPTIONS.map((s) => [s, statusUi(s)]),
   ) as Record<StatusFilter, { label: string; activeClasses: string; dotClasses: string }>,
+<<<<<<< HEAD
   // Explicit presentation for statuses this client version does not understand.
   [UNKNOWN_STATUS_FILTER]: {
     label: UNKNOWN_STATUS_META.label,
     activeClasses: "bg-slate-700 text-white border-slate-700",
     dotClasses: UNKNOWN_STATUS_META.dotClasses,
   },
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 interface CircleStatusFilterProps {
+<<<<<<< HEAD
   /**
    * The currently active status filter, or `undefined` for "All".  May be the
    * `"Unknown"` sentinel when the URL asks to filter unrecognized statuses.
@@ -68,6 +83,10 @@ interface CircleStatusFilterProps {
   activeStatus: FilterKey | undefined;
   sort?: string;
   order?: string;
+=======
+  /** The currently active status filter, or `undefined` for "All". */
+  activeStatus: StatusFilter | undefined;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /**
@@ -82,11 +101,16 @@ interface CircleStatusFilterProps {
  * the corresponding status value.  The selected pill is announced to screen
  * readers via `aria-pressed` on each button.
  */
+<<<<<<< HEAD
 export function CircleStatusFilter({ activeStatus, sort, order }: CircleStatusFilterProps) {
+=======
+export function CircleStatusFilter({ activeStatus }: CircleStatusFilterProps) {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const router = useRouter();
   const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
 
+<<<<<<< HEAD
   function handleSelect(status: FilterKey | undefined) {
     startTransition(() => {
       // Preserve sort/order in the URL; reset page/cursor on filter change.
@@ -99,17 +123,27 @@ export function CircleStatusFilter({ activeStatus, sort, order }: CircleStatusFi
       if (order) params.set("order", order);
       params.delete("page");
       params.delete("cursor");
+=======
+  function handleSelect(status: StatusFilter | undefined) {
+    startTransition(() => {
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       // Preserve the circles anchor so the list stays in view after filtering.
       const qs = params.toString();
       router.replace(`${pathname}${qs ? `?${qs}` : ""}#circles`, { scroll: false });
     });
   }
 
+<<<<<<< HEAD
   const allOptions: Array<FilterKey | undefined> = [
     undefined,
     ...CIRCLE_STATUS_OPTIONS,
     UNKNOWN_STATUS_FILTER,
   ];
+=======
+  const allOptions: Array<StatusFilter | undefined> = [undefined, ...CIRCLE_STATUS_OPTIONS];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   return (
     <div

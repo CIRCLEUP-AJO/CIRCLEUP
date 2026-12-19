@@ -32,6 +32,7 @@ body {
  *
  * 4. form-row      — two-column form rows collapse to a single column below
  *    the sm breakpoint to prevent input fields being too narrow to type in.
+<<<<<<< HEAD
  *
  * 5. scroll-container — labeled horizontal scroll region for tables that
  *    cannot reflow. The label stays visible above the scroll area so users
@@ -39,6 +40,8 @@ body {
  *
  * 6. break-long / break-amount — wrap long Stellar addresses and large
  *    amounts without breaking card bounds or losing digit grouping.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 
 @layer utilities {
@@ -90,6 +93,7 @@ body {
       grid-template-columns: 1fr 1fr;
     }
   }
+<<<<<<< HEAD
 
   /* Labeled horizontal scroll container for wide tables.
    * The caption is rendered above the scroll area and remains visible so the
@@ -133,6 +137,8 @@ body {
     font-variant-numeric: tabular-nums;
     min-width: 0;
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /* ── Focus visible ring ───────────────────────────────────────────────────────

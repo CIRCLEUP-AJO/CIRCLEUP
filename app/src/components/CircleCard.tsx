@@ -11,10 +11,17 @@ import type { Circle } from "@/lib/circleTypes";
 // Shared status presentation model — single source of truth for status labels,
 // descriptions, and visual variants across list cards, the detail header, and
 // the status filter pills.  Re-exported here so existing imports keep working.
+<<<<<<< HEAD
 import { getStatusPresentation, type CircleStatusPresentation } from "@/lib/circleStatus";
 
 export type { CircleStatusPresentation as StatusMeta } from "@/lib/circleStatus";
 export { getStatusPresentation as getStatusMeta } from "@/lib/circleStatus";
+=======
+import { getCircleStatusMeta, type CircleStatusPresentation } from "@/lib/circleStatus";
+
+export type { CircleStatusPresentation as StatusMeta } from "@/lib/circleStatus";
+export { getCircleStatusMeta as getStatusMeta } from "@/lib/circleStatus";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Input guards ─────────────────────────────────────────────────────────────
 //
@@ -66,7 +73,11 @@ function safeFormatPot(stroops: string, memberCount: number): string {
 // have not changed.
 
 export const CircleCard = memo(function CircleCard({ circle }: { circle: Circle }) {
+<<<<<<< HEAD
   const status = getStatusPresentation(circle.status);
+=======
+  const status = getStatusMeta(circle.status);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const totalRounds = circle.total_rounds > 0 ? circle.total_rounds : 0;
   const currentRound = Math.max(0, circle.current_round);
   const progressPct =
@@ -208,6 +219,7 @@ export const CircleCard = memo(function CircleCard({ circle }: { circle: Circle 
           </div>
         )}
 
+<<<<<<< HEAD
         {/*
           Unknown / future statuses: render an explicit unsupported notice
           instead of silently falling back to a known state.  The raw value is
@@ -227,6 +239,8 @@ export const CircleCard = memo(function CircleCard({ circle }: { circle: Circle 
           </p>
         )}
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         <p className="text-xs text-slate-400 mt-2 truncate" title={`Created by ${circle.creator}`}>
           by {shortAddress(circle.creator)}
         </p>

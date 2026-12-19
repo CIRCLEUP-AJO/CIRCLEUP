@@ -236,6 +236,7 @@ export const INDEXER_STATE_FIXTURE = {
     circlesByStatus: { Active: 1 },
   },
 };
+<<<<<<< HEAD
 
 /** GET /members/:member/circles — member dashboard */
 export const MEMBER_CIRCLES_FIXTURE = {
@@ -467,3 +468,5 @@ export const LEGACY_FIXTURES = {
   memberContributions: MEMBER_CONTRIBUTIONS_LEGACY_FIXTURE,
   reputation: REPUTATION_LEGACY_FIXTURE,
 } as const;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

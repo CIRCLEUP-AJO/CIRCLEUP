@@ -22,7 +22,10 @@
 
 import fs from 'fs';
 import path from 'path';
+<<<<<<< HEAD
 import { spawnSync } from 'child_process';
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -46,9 +49,13 @@ interface CargoToml {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
+<<<<<<< HEAD
 const ROOT = typeof __dirname !== 'undefined'
   ? path.resolve(__dirname, '..', '..')
   : path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+=======
+const ROOT = path.resolve(__dirname, '..', '..');
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 const VERBOSE = process.argv.includes('--verbose');
 
 /** Sub-headings that must appear in [Unreleased] when it is non-empty. */
@@ -64,6 +71,7 @@ const MIGRATION_SIGNAL_PATTERNS = [
   /indexer\/src\/db\/migrations\//,
 ];
 
+<<<<<<< HEAD
 /**
  * Paths that define the public HTTP wire contract (Issue #149).
  *
@@ -96,6 +104,8 @@ const DEPRECATION_MARKERS = [
   /\bno deprecation\b/i,
 ];
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function readJson<T>(filePath: string): T | null {
@@ -344,7 +354,10 @@ function checkSdkVersionAlignment(): CheckResult {
  * "dry-run is safe for contributor machines" acceptance criterion.
  */
 function checkNoCommittedEnvFiles(): CheckResult {
+<<<<<<< HEAD
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const envFiles = [
     path.join(ROOT, 'app', '.env'),
     path.join(ROOT, 'indexer', '.env'),
@@ -365,6 +378,7 @@ function checkNoCommittedEnvFiles(): CheckResult {
   return pass('no-committed-env', 'No .env files found on disk (secrets safe)');
 }
 
+<<<<<<< HEAD
 /**
  * Check 6 — Deployment order guidance for coordinated schema + code changes.
  *
@@ -959,6 +973,8 @@ export function formatGateReport(report: GateReport): string {
   return lines.join('\n');
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 function runChecks(): void {
@@ -970,10 +986,13 @@ function runChecks(): void {
     checkMigrationNotes,
     checkSdkVersionAlignment,
     checkNoCommittedEnvFiles,
+<<<<<<< HEAD
     checkDeploymentOrderGuidance,
     checkSdkCompatibilityNotes,
     checkArtifactHashDocumentation,
     checkSdkCompatibilityPolicy,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   ];
 
   const results: CheckResult[] = checks.map(fn => {
@@ -1011,6 +1030,7 @@ function runChecks(): void {
   }
 }
 
+<<<<<<< HEAD
 function runGate(): void {
   const releaseType = parseReleaseType();
   const report = buildGateReport(releaseType);
@@ -1035,3 +1055,6 @@ if ((typeof require !== 'undefined' && require.main === module) || (typeof proce
     runChecks();
   }
 }
+=======
+runChecks();
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

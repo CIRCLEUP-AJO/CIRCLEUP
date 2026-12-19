@@ -28,12 +28,16 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+<<<<<<< HEAD
 import { validateManifest } from "./deployment-manifest";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   runFundingDiagnostics,
   printFundingDiagnostics,
   checkRpcReachability,
 } from "./funding-diagnostics";
+<<<<<<< HEAD
 import {
   assertAlwaysCreate,
   assertSeedNetwork,
@@ -48,6 +52,9 @@ import {
   printPreflightReport,
   PreflightReport,
 } from "./seed-demo-preflight";
+=======
+import { redactSecrets } from "./redact";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // Load from scripts/.env if present, otherwise fall back to root .env
 dotenv.config({ path: path.join(__dirname, "../.env") });
@@ -135,7 +142,11 @@ async function buildAndSend(
   const simResult = await rpc.simulateTransaction(tx);
 
   if (SorobanRpc.Api.isSimulationError(simResult)) {
+<<<<<<< HEAD
     throw new Error(`Simulation error: ${redactSeedError(String(simResult.error))}`);
+=======
+    throw new Error(`Simulation error: ${redactSecrets(String(simResult.error))}`);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 
   const preparedTx = SorobanRpc.assembleTransaction(tx, simResult).build();
@@ -146,9 +157,13 @@ async function buildAndSend(
 
   const sendResult = await rpc.sendTransaction(preparedTx);
   if (sendResult.status === "ERROR") {
+<<<<<<< HEAD
     recordSeedTransaction(activeJournal!, step, transactionHash, "failed");
     persistJournal();
     throw new Error(`Send error: ${transactionHash} ${redactSeedError(JSON.stringify(sendResult.errorResult))}`);
+=======
+    throw new Error(`Send error: ${redactSecrets(JSON.stringify(sendResult.errorResult))}`);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 
   const hash = sendResult.hash || transactionHash;
@@ -363,7 +378,14 @@ async function main() {
   console.log("[seed] Checking RPC reachability and account funding...");
   const rpcOk = await checkRpcReachability(RPC_URL);
   if (!rpcOk) {
+<<<<<<< HEAD
     throw new Error("[seed] RPC endpoint is unreachable. Check the configured testnet endpoint and network connectivity.");
+=======
+    throw new Error(
+      `[seed] RPC endpoint is unreachable: ${RPC_URL}\n` +
+      "  Check your internet connection or set RPC_URL to an available testnet endpoint.",
+    );
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 
   // Generate 4 member keypairs
@@ -409,7 +431,11 @@ async function main() {
     rpcUrl:            RPC_URL,
     deployerPublicKey: alice.publicKey(), // alice acts as circle creator
     memberPublicKeys:  members.map((kp) => kp.publicKey()),
+<<<<<<< HEAD
     usdcContractId:    deployed.contracts.usdc,
+=======
+    usdcContractId:    deployed.usdc,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     networkPassphrase: NETWORK_PASSPHRASE,
   });
 
@@ -558,6 +584,7 @@ async function main() {
 }
 
 main().catch((err) => {
+<<<<<<< HEAD
   if (activeJournal) {
     activeJournal.status = "failed";
     activeJournal.failure = redactSeedError(String(err.message));
@@ -568,6 +595,9 @@ main().catch((err) => {
     }
   }
   console.error("[seed] Fatal:", redactSeedError(String(err.message)));
+=======
+  console.error("[seed] Fatal:", redactSecrets(String(err.message)));
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   process.exit(1);
 });
 

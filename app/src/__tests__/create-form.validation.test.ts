@@ -33,6 +33,7 @@ import {
   type CreateFormErrors,
   type ValidatedCreateForm,
 } from "../app/create/CreateClient";
+<<<<<<< HEAD
 import {
   buildFieldErrors,
   fieldErrorId,
@@ -49,6 +50,8 @@ import {
   MIN_LEDGER_DURATION,
   LEDGERS_PER_DAY,
 } from "../lib/duration";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -785,6 +788,7 @@ describe("validateCreateForm — membersGeneral reflects the valid-only count (G
   });
 });
 
+<<<<<<< HEAD
 // ─── Field-level validation summaries (Issue #125) ───────────────────────────
 //
 // These tests pin the structured field-error layer that backs the create
@@ -944,6 +948,8 @@ describe("isWalletOrRpcError — wallet/RPC failures stay distinct", () => {
   });
 });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── validMembers output purity — no invalid address ever reaches the contract ─
 
 describe("validateCreateForm — validMembers output purity", () => {
@@ -975,6 +981,7 @@ describe("validateCreateForm — validMembers output purity", () => {
     });
   });
 });
+<<<<<<< HEAD
 
 // ─── Centralized duration-to-ledger policy (Issue #84) ────────────────────────
 //
@@ -1076,3 +1083,5 @@ describe("exact amount input — no lossy display value reaches the write path",
     expect(fromInteger.amountStroops).toBe(1n);
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

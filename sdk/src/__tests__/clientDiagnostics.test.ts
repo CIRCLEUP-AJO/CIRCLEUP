@@ -19,7 +19,11 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+<<<<<<< HEAD
 import { rpc as SorobanRpc, xdr } from "@stellar/stellar-sdk";
+=======
+import { SorobanRpc, xdr } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   FactoryClient,
   CircleClient,
@@ -326,8 +330,13 @@ describe("validateCircleUpConfig — indexerUrl", () => {
 describe("extractSimulationError — host-error patterns (via buildAndSend)", () => {
   // A thin subclass that exposes buildAndSend for direct testing
   class TestClient extends CircleUpClient {
+<<<<<<< HEAD
     call(method = "join", contractId = CIRCLE_ADDR) {
       return this.buildAndSend(MEMBER_A, contractId, method, []);
+=======
+    call(method = "join") {
+      return this.buildAndSend(MEMBER_A, CIRCLE_ADDR, method, []);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
   }
 
@@ -415,11 +424,16 @@ describe("extractSimulationError — host-error patterns (via buildAndSend)", ()
 
   it("falls back to the contract error code when no pattern matches", async () => {
     vi.spyOn(SorobanRpc.Server.prototype, "simulateTransaction").mockResolvedValue(
+<<<<<<< HEAD
       simulationError("HostError: SomeUnknownVariant\nError(Contract, #99)"),
+=======
+      simulationError("HostError: SomeUnknownVariant\nError(Contract, #7)"),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     );
     const result = await new TestClient(SDK_CONFIG, FAST_POLL).call();
     expect(isTxFailure(result)).toBe(true);
     if (isTxFailure(result)) {
+<<<<<<< HEAD
       expect(result.errorMessage).toContain("Contract error code 99");
       expect(result.contractError).toMatchObject({
         contract: "circle",
@@ -499,6 +513,9 @@ describe("extractSimulationError — host-error patterns (via buildAndSend)", ()
         code: 7,
         category: "initialization",
       });
+=======
+      expect(result.errorMessage).toContain("Contract error code 7");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
   });
 

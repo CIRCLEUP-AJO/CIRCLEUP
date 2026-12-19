@@ -15,11 +15,14 @@ These guarantees are enforced through:
 2. **Canonical event identity** — database-level deduplication
 3. **Exponential backoff with cancellation** — graceful handling of transient failures
 
+<<<<<<< HEAD
 Retention, archive integrity, and the current RPC-history dependency are
 documented in [`INDEXER_RETENTION.md`](./INDEXER_RETENTION.md). The indexer
 does not currently archive complete event payloads; do not prune indexed rows
 or assume a database snapshot can replace missing RPC event history.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ## Atomic Ledger Processing (Issue 31)
 
 ### Design
@@ -253,6 +256,7 @@ POLL_BACKOFF_MULTIPLIER=2.0
 POLL_INTERVAL_MS=5000
 ```
 
+<<<<<<< HEAD
 ## Ledger Finality Assumptions & Contradiction Handling (Issue 98)
 
 ### Supported-Network Finality Assumptions
@@ -299,6 +303,8 @@ When a `ledger_contradiction_detected` alert fires:
    - If an RPC provider was migrated to a different network or testnet reset: The cursor in `indexer_state` must be reset deliberately by an operator after validating the contract addresses.
    - Safe Replay: If events in a range need re-processing, replay is safe because event ingestion uses `ON CONFLICT DO NOTHING` on `(tx_hash, event_index)`.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ## Testing
 
 ### Backoff Tests

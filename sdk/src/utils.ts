@@ -67,22 +67,41 @@ function toStroopsBigInt(stroops: StroopsInput): bigint {
  *   usdcToStroops("0.0000001") → 1n            // one stroop
  *   usdcToStroops("1.5000000") → 15_000_000n   // trailing zeros are fine
  *
+<<<<<<< HEAD
  * Only `string` input is accepted: JavaScript `number` values are floating
  * point and cannot represent most decimal fractions exactly, so they are
  * rejected outright rather than silently corrupted. Exponent notation
  * ("1e-7") is expanded to a plain decimal string first (see
  * {@link toPlainDecimalString}).
+=======
+ * `string` input is recommended for exact values. A `number` is accepted for
+ * convenience and converted via its shortest round-tripping decimal
+ * representation (`String(n)`); JavaScript renders very small or very large
+ * magnitudes in exponent notation ("1e-7", "1e+21"), which is expanded to a
+ * plain decimal string first (see {@link toPlainDecimalString}). A `number`
+ * literal such as `0.1 + 0.2` is already an inexact double
+ * (`0.30000000000000004`) before it ever reaches this function; that is
+ * rejected below rather than silently truncated.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * @throws `TypeError` — with a specific message — for:
  *   - Negative amounts.
  *   - Empty, non-numeric, or malformed strings.
+<<<<<<< HEAD
  *   - JavaScript `number` (floating-point) inputs.
+=======
+ *   - Non-finite numbers (`NaN`, `Infinity`).
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *   - Malformed exponent notation ("1e", "1e2e3").
  *   - More than {@link USDC_DECIMALS} significant decimal places (silent
  *     precision loss is never performed; the caller must round or truncate
  *     deliberately).
  */
+<<<<<<< HEAD
 export function usdcToStroops(usdc: ExactUsdcInput): bigint {
+=======
+export function usdcToStroops(usdc: number | string): bigint {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const str = toPlainDecimalString(usdc);
 
   if (!/^\d+(\.\d+)?$/.test(str)) {
@@ -121,6 +140,7 @@ export function usdcToStroops(usdc: ExactUsdcInput): bigint {
  * @throws `TypeError` for non-finite numbers, empty strings, negative amounts,
  *   or malformed exponent notation.
  */
+<<<<<<< HEAD
 function toPlainDecimalString(usdc: ExactUsdcInput): string {
   let str: string;
 
@@ -132,6 +152,20 @@ function toPlainDecimalString(usdc: ExactUsdcInput): string {
       `usdcToStroops: floating-point numbers are not accepted for exact amounts ` +
         `(got ${String(usdc)}). Pass a decimal string instead, e.g. "1.50".`,
     );
+=======
+function toPlainDecimalString(usdc: number | string): string {
+  let str: string;
+
+  if (typeof usdc === "number") {
+    if (!Number.isFinite(usdc)) {
+      throw new TypeError(
+        `usdcToStroops: amount must be a finite number, got ${String(usdc)}.`,
+      );
+    }
+    // String(number) is the shortest decimal that round-trips to the same
+    // double; it uses exponent notation only for very small/large magnitudes.
+    str = String(usdc);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   } else {
     str = usdc.trim();
   }
@@ -230,9 +264,13 @@ export function stroopsToUsdc(stroops: StroopsInput): string {
  * rounding, so the shown value never *overstates* the true balance
  * (12_349_999n → "1.23", never "1.24"). Use this for consistent dollar-amount
  * display (UI labels, summaries, card stats) and reserve {@link stroopsToUsdc}
+<<<<<<< HEAD
  * for the exact, lossless value.  The result must **never** be passed back
  * into a write path — see {@link formatUsdcForDisplay} and
  * {@link assertWritableStroops}.
+=======
+ * for the exact, lossless value.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 export function formatUsdc(stroops: StroopsInput): string {
   let n: bigint;
@@ -276,6 +314,7 @@ export function formatPot(
   return formatUsdc(n * BigInt(memberCount));
 }
 
+<<<<<<< HEAD
 /**
  * Display-only alias of {@link formatUsdc} whose name makes the lossiness
  * explicit.  Truncates to 2 decimal places and must **never** be fed back into
@@ -506,6 +545,36 @@ export function ledgersToDays(ledgers: number): number {
   }
   if (ledgers < 0) throw new RangeError(`ledgersToDays: ledgers must be >= 0, got ${ledgers}`);
   return Math.round((ledgers * SECONDS_PER_LEDGER) / SECONDS_PER_DAY);
+=======
+// ─── Ledger / time helpers ────────────────────────────────────────────────────
+//
+// UTC / rounding policy (single source of truth for schedule → ledger math):
+//
+//   • A "day" is always a fixed 86_400-second UTC day. It is NOT a local
+//     calendar day, so midnight, leap days, and daylight-saving transitions
+//     never shift the result — the conversion is pure arithmetic and is
+//     therefore independent of the host timezone.
+//   • Stellar produces one ledger approximately every 5 seconds, so a day is
+//     86_400 / 5 = 17_280 ledgers.
+//   • Fractional ledgers are rounded to the nearest whole ledger
+//     (`Math.round`), so identical inputs always yield identical, deterministic
+//     ledger deadlines.
+//   • The minimum meaningful interval is 1 ledger (~5 s). A sub-ledger input
+//     (e.g. 0.00001 days) rounds to 0 ledgers, which is treated as "no
+//     deadline" by callers; use `daysToLedgers` with a value of at least
+//     `1 / 17_280` to request a non-zero window.
+
+/** Approximate ledgers for a given number of days (Stellar: ~5 s/ledger). */
+export function daysToLedgers(days: number): number {
+  if (days < 0) throw new RangeError(`daysToLedgers: days must be >= 0, got ${days}`);
+  return Math.round((days * 24 * 60 * 60) / 5);
+}
+
+/** Approximate days for a given number of ledgers. */
+export function ledgersToDays(ledgers: number): number {
+  if (ledgers < 0) throw new RangeError(`ledgersToDays: ledgers must be >= 0, got ${ledgers}`);
+  return Math.round((ledgers * 5) / (24 * 60 * 60));
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Address helpers ──────────────────────────────────────────────────────────

@@ -13,6 +13,10 @@
     "declarationMap": false,
     "sourceMap": false,
     "rootDir": "..",
+<<<<<<< HEAD
+=======
+    "baseUrl": ".",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     "paths": {
       "@circleup/sdk": ["../src/index.ts"]
     }

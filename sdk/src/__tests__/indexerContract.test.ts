@@ -18,6 +18,7 @@ import {
   type IndexerEndpointName,
 } from "../indexerSchema";
 import {
+<<<<<<< HEAD
   DEPRECATION_POLICY,
   findDeprecation,
   isPastSunset,
@@ -28,13 +29,19 @@ import {
   CIRCLE_ACTIVITY_CURSOR_FIXTURE,
   CIRCLE_ACTIVITY_EMPTY_FIXTURE,
   CIRCLE_ACTIVITY_FIXTURE,
+=======
+  AUDIT_EVENTS_FIXTURE,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   CIRCLE_DETAIL_FIXTURE,
   CIRCLES_LIST_FIXTURE,
   HEALTH_FIXTURE,
   INDEXER_STATE_FIXTURE,
+<<<<<<< HEAD
   MEMBER_CIRCLES_EMPTY_FIXTURE,
   MEMBER_CIRCLES_FIXTURE,
   MEMBER_CONTRIBUTIONS_CURSOR_FIXTURE,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   MEMBER_CONTRIBUTIONS_FIXTURE,
   MEMBERS_FIXTURE,
   REPUTATION_FIXTURE,
@@ -43,6 +50,7 @@ import {
 } from "./indexerResponseFixtures";
 
 const FIXTURES: Array<[IndexerEndpointName, string, unknown]> = [
+<<<<<<< HEAD
   ["circlesList",          "GET /circles",                              CIRCLES_LIST_FIXTURE],
   ["circleDetail",         "GET /circles/:address",                     CIRCLE_DETAIL_FIXTURE],
   ["members",              "GET /circles/:address/members",             MEMBERS_FIXTURE],
@@ -59,6 +67,18 @@ const FIXTURES: Array<[IndexerEndpointName, string, unknown]> = [
   ["auditEvents",          "GET /circles/:address/audit",              AUDIT_EVENTS_FIXTURE],
   ["health",               "GET /health",                              HEALTH_FIXTURE],
   ["indexerState",         "GET /indexer/state",                       INDEXER_STATE_FIXTURE],
+=======
+  ["circlesList", "GET /circles", CIRCLES_LIST_FIXTURE],
+  ["circleDetail", "GET /circles/:address", CIRCLE_DETAIL_FIXTURE],
+  ["members", "GET /circles/:address/members", MEMBERS_FIXTURE],
+  ["rounds", "GET /circles/:address/rounds", ROUNDS_FIXTURE],
+  ["memberContributions", "GET /members/:member/contributions", MEMBER_CONTRIBUTIONS_FIXTURE],
+  ["reputation", "GET /reputation/:member", REPUTATION_FIXTURE],
+  ["reputation", "GET /reputation/:member (unknown member)", REPUTATION_UNKNOWN_MEMBER_FIXTURE],
+  ["auditEvents", "GET /circles/:address/audit", AUDIT_EVENTS_FIXTURE],
+  ["health", "GET /health", HEALTH_FIXTURE],
+  ["indexerState", "GET /indexer/state", INDEXER_STATE_FIXTURE],
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ];
 
 /** Deep clone so mutation tests never leak into other cases. */
@@ -126,6 +146,7 @@ describe("additive changes are compatible", () => {
     expect(validateIndexerResponse("memberContributions", body)).toEqual([]);
   });
 
+<<<<<<< HEAD
   it("accepts a persisted BIGINT ledger only as a decimal string (issue #897)", () => {
     expect(validateIndexerResponse("circlesList", CIRCLES_LIST_FIXTURE)).toEqual([]);
     const asNumber = clone(CIRCLES_LIST_FIXTURE);
@@ -156,6 +177,13 @@ describe("transitional response forms (issue #985)", () => {
     const body = clone(MEMBER_CONTRIBUTIONS_FIXTURE) as Record<string, unknown>;
     delete body.totalAmount;
     expect(validateIndexerResponse("memberContributions", body)).toEqual([]);
+=======
+  it("accepts a BIGINT ledger as either a decimal string or a JSON number", () => {
+    const asNumber = clone(CIRCLES_LIST_FIXTURE);
+    (asNumber.circles[0] as Record<string, unknown>).created_ledger = 1_200_000;
+    expect(validateIndexerResponse("circlesList", asNumber)).toEqual([]);
+    expect(validateIndexerResponse("circlesList", CIRCLES_LIST_FIXTURE)).toEqual([]);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 });
 
@@ -235,6 +263,7 @@ describe("incompatible wire drift is reported", () => {
     expect(JSON.stringify(violations)).not.toContain("secret-looking-value");
   });
 });
+<<<<<<< HEAD
 
 // ─── Deprecation transition window (issue #149) ───────────────────────────────
 
@@ -307,3 +336,5 @@ describe("deprecation transition window", () => {
     expect(findDeprecation("circlesList", "$.circles[0].roundAmount")).toBeUndefined();
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

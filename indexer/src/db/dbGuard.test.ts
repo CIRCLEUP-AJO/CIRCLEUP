@@ -7,6 +7,7 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+<<<<<<< HEAD
 import {
   parseDbIdentity,
   isLocalDatabase,
@@ -15,6 +16,9 @@ import {
   deploymentIdentityKey,
   type DeploymentIdentity,
 } from "./dbGuard";
+=======
+import { parseDbIdentity, isLocalDatabase, assertLocalDatabase } from "./dbGuard";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── parseDbIdentity ─────────────────────────────────────────────────────────
 
@@ -192,6 +196,7 @@ describe("assertLocalDatabase", () => {
     assert.doesNotMatch(caught.message, /topsecret123/);
   });
 });
+<<<<<<< HEAD
 
 // ─── deployment identity guard ───────────────────────────────────────────────
 
@@ -316,3 +321,5 @@ describe("assertDeploymentIdentity", () => {
     );
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

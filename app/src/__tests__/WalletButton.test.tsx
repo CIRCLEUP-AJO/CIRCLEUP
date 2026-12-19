@@ -797,6 +797,7 @@ describe("WalletButton — error render per-reason guidance", () => {
   });
 });
 
+<<<<<<< HEAD
 // ─── CSP enforcement — wallet flow compatibility ─────────────────────────────
 //
 // The enforced Content Security Policy (see docs/SECURITY_HEADERS.md) must not
@@ -862,6 +863,8 @@ describe("WalletButton — Freighter flow under enforced CSP", () => {
   });
 });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Checking state ───────────────────────────────────────────────────────────
 //
 // On mount the component sets status:"checking" while getWalletAddress() is

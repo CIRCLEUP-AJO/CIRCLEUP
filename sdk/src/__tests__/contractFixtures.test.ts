@@ -181,6 +181,7 @@ describe("CircleFactory contract fixtures", () => {
       expect(reencoded).toBe(FIXTURE_VALID);
     });
   });
+<<<<<<< HEAD
 
   /**
    * Rust signature:
@@ -228,6 +229,8 @@ describe("CircleFactory contract fixtures", () => {
       expect(native.total).toBe(0);
     });
   });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 // ─── Circle contract fixtures ─────────────────────────────────────────────────

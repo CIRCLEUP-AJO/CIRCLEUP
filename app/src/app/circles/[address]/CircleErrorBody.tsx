@@ -1,7 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+<<<<<<< HEAD
 import Link from "next/link";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { useState } from "react";
 
 export type FetchError =
@@ -9,10 +12,14 @@ export type FetchError =
   | "server"
   | "parse"
   | "misconfigured"
+<<<<<<< HEAD
   | "indexer_outage"
   | "invalid_address"
   | "contract_read"
   | "indexing_delayed";
+=======
+  | "indexer_outage";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Error copy ───────────────────────────────────────────────────────────────
 //
@@ -32,6 +39,7 @@ const ERROR_MESSAGES: Record<FetchError, string> = {
   indexer_outage:
     "The indexer is running but currently degraded. It may be catching up with the chain or experiencing a service disruption. " +
     "Circle details may be incomplete or temporarily unavailable. Try refreshing in a few minutes.",
+<<<<<<< HEAD
   invalid_address:
     "The circle address in the URL is not a valid address. Check the link and make sure it points to a circle contract address.",
   contract_read:
@@ -48,6 +56,12 @@ const RETRYABLE_ERRORS: FetchError[] = [
   "contract_read",
   "indexing_delayed",
 ];
+=======
+};
+
+/** Errors a page refresh can sensibly be asked to recover from. */
+const RETRYABLE_ERRORS: FetchError[] = ["network", "server", "parse"];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /**
  * Circle detail fetch error, rendered below the header so the circle address
@@ -97,11 +111,14 @@ export default function CircleErrorBody({
             {retrying ? "Retrying…" : "Try again"}
           </button>
         )}
+<<<<<<< HEAD
         <p className="mt-3 text-xs">
           <Link href="/" className="underline text-amber-800 hover:text-amber-900">
             Back to circles
           </Link>
         </p>
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       </div>
     </div>
   );

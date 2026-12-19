@@ -210,6 +210,7 @@ describe("CircleClient.invalidateCache", () => {
     }).not.toThrow();
   });
 });
+<<<<<<< HEAD
 
 // ─── Network and Account Cache Isolation (Issue #915 / Issue 79) ─────────────
 
@@ -326,3 +327,5 @@ describe("Network and Account Cache Isolation (Issue #915)", () => {
     expect(client.getCachedState()).toBeNull();
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

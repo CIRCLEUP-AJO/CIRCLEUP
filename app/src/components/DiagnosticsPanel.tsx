@@ -44,17 +44,23 @@ import { useState, useId, useCallback, useRef } from "react";
 import { buildAndSerialise, type DiagnosticsBundleInput } from "@/lib/diagnostics";
 import type { ContractAppError } from "@/lib/contractErrors";
 import type { TxStage, TxErrorCategory } from "@/lib/telemetry";
+<<<<<<< HEAD
 import {
   describeStatusSafely,
   isKnownCircleStatus,
   type CircleStatusLike,
 } from "@/lib/circleStatus";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Prop types ───────────────────────────────────────────────────────────────
 
 export interface DiagnosticsPanelProps {
   /** Typed error from the failed transaction. */
+<<<<<<< HEAD
   operation?: string;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   typedError?: ContractAppError | null;
   /** On-chain tx hash when available (always redacted in the bundle). */
   txHash?: string | null;
@@ -62,12 +68,15 @@ export interface DiagnosticsPanelProps {
   stage?: TxStage;
   /** TxErrorCategory — included as error.category in the bundle. */
   errorCategory?: TxErrorCategory;
+<<<<<<< HEAD
   /**
    * Raw lifecycle status value observed from the indexer or API payload.
    * May be a known status, a future status string, or a malformed value.
    * Rendered as plain text only — never interpolated as HTML.
    */
   status?: CircleStatusLike;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Copy / download state ────────────────────────────────────────────────────
@@ -82,6 +91,7 @@ type ActionState = "idle" | "success" | "error";
 
 const INCLUDED_FIELDS: readonly string[] = [
   "App version and active network (testnet / mainnet)",
+<<<<<<< HEAD
   "Stellar RPC and indexer origins (no credentials, path or query)",
   "Whether the Freighter wallet extension is detected",
   "Allowed public environment variable names and values (redacted for safety)",
@@ -89,6 +99,15 @@ const INCLUDED_FIELDS: readonly string[] = [
   "Allowlisted operation, error kind, code, and canonical user guidance",
   "Transaction lifecycle stage and error category (when available)",
   "Validated public transaction hash (when available)",
+=======
+  "Stellar RPC and indexer URLs",
+  "Whether the Freighter wallet extension is detected",
+  "Allowed public environment variable names and values (redacted for safety)",
+  "Browser user-agent string, language, and online status",
+  "Error kind, code, and user-facing message",
+  "Transaction lifecycle stage and error category (when available)",
+  "Whether a transaction hash was produced (hash itself is always redacted)",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   "Bundle generation timestamp",
 ];
 
@@ -96,6 +115,10 @@ const EXCLUDED_FIELDS: readonly string[] = [
   "Wallet addresses or private keys",
   "Secret keys, seed phrases, or mnemonics",
   "Signed or unsigned XDR",
+<<<<<<< HEAD
+=======
+  "Transaction hash values",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   "ScVal arguments (which may encode amounts or addresses)",
   "Raw provider error messages",
   "Any environment variable not on the explicit allowlist",
@@ -104,12 +127,18 @@ const EXCLUDED_FIELDS: readonly string[] = [
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export function DiagnosticsPanel({
+<<<<<<< HEAD
   operation,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   typedError,
   txHash,
   stage,
   errorCategory,
+<<<<<<< HEAD
   status,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }: DiagnosticsPanelProps) {
   const [isExpanded,    setIsExpanded]    = useState(false);
   const [copyState,     setCopyState]     = useState<ActionState>("idle");
@@ -127,12 +156,19 @@ export function DiagnosticsPanel({
   // ── Bundle builder ─────────────────────────────────────────────────────────
 
   const buildInput = useCallback((): DiagnosticsBundleInput => ({
+<<<<<<< HEAD
     operation,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     typedError:    typedError ?? undefined,
     txHash:        txHash     ?? undefined,
     stage,
     errorCategory,
+<<<<<<< HEAD
   }), [operation, typedError, txHash, stage, errorCategory]);
+=======
+  }), [typedError, txHash, stage, errorCategory]);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // ── Toggle ─────────────────────────────────────────────────────────────────
 
@@ -196,6 +232,7 @@ export function DiagnosticsPanel({
     downloadState === "error"   ? "Download failed" :
     "Download as JSON";
 
+<<<<<<< HEAD
   // ── Status diagnostics ─────────────────────────────────────────────────────
   //
   // Unknown / future / malformed status values are surfaced here as plain
@@ -205,6 +242,8 @@ export function DiagnosticsPanel({
   const statusIsKnown = hasStatus && isKnownCircleStatus(status);
   const statusDescription = hasStatus ? describeStatusSafely(status) : null;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
@@ -310,6 +349,7 @@ export function DiagnosticsPanel({
             </details>
           </div>
 
+<<<<<<< HEAD
           {/* ── Unrecognized status ───────────────────────────────────── */}
           {hasStatus && !statusIsKnown && (
             <div
@@ -332,6 +372,8 @@ export function DiagnosticsPanel({
             </div>
           )}
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           {/* ── Action buttons ─────────────────────────────────────────── */}
           <div className="flex flex-wrap gap-2" role="group" aria-label="Diagnostics bundle actions">
 
@@ -435,7 +477,11 @@ export function DiagnosticsPanel({
           <p className="text-xs text-slate-400 leading-relaxed border-t border-slate-100 pt-3">
             This bundle is generated locally and is never submitted to a server.
             Share it only with people you trust to help diagnose the issue.
+<<<<<<< HEAD
             Wallet keys, addresses, and raw provider error bodies are excluded
+=======
+            Wallet keys, addresses, and transaction hashes are always redacted
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             before the bundle is created.
           </p>
         </div>

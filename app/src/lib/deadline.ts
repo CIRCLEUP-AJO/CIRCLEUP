@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 ﻿// ─── Deadline display model (Issues: stale ledger data must not look exact; #866) ───
 //
 // A round deadline is a LEDGER SEQUENCE (`deadline_ledger`), not a timestamp.
@@ -43,10 +44,30 @@ export {
   MIN_DURATION_DAYS,
   LEDGERS_PER_DAY,
 };
+=======
+﻿// ΓöÇΓöÇΓöÇ Deadline display model (Issue: stale ledger data must not look exact) ΓöÇΓöÇΓöÇ
+//
+// Deadline indicators are derived from ledger estimates (deadline_ledger from
+// the indexer, latestLedger from the indexer's tip). Ledger production (~5 s
+// per ledger) and indexing can lag, so a countdown that ticks down to the
+// second looks far more precise than its inputs justify.  This module defines
+// the shared display model so every deadline surface communicates freshness
+// honestly:
+//
+//   ΓÇó "unavailable"  ΓÇö deadline_ledger or latestLedger is missing ΓåÆ no countdown
+//   ΓÇó "stale"        ΓÇö data older than MAX_DATA_AGE_MS ΓåÆ last-known value shown
+//                      as a static estimate, never as a live countdown
+//   ΓÇó "fresh"        ΓåÆ countdown shown, still labelled as an estimate (~5 s/
+//                      ledger is an approximation, not a wall-clock promise)
+//
+// Contract validation (lib/gating.ts) remains authoritative for every
+// deadline-sensitive action; this module only concerns presentation.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /** Maximum age of indexed data before the deadline is treated as stale. */
 export const DEADLINE_MAX_DATA_AGE_MS = 2 * 60 * 1000; // 2 minutes
 
+<<<<<<< HEAD
 /** Documented default cadence used when no override is configured. */
 export const DEFAULT_SECONDS_PER_LEDGER = 5;
 
@@ -81,10 +102,17 @@ export const URGENCY_YELLOW_LEDGERS = 2 * 17_280;
 
 export type DeadlineDataKind = "fresh" | "stale" | "unavailable";
 export type DeadlineUrgency = "green" | "yellow" | "red";
+=======
+/** Approximate seconds per Stellar ledger. Wall-clock conversion is always an estimate. */
+export const SECONDS_PER_LEDGER = 5;
+
+export type DeadlineDataKind = "fresh" | "stale" | "unavailable";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export interface DeadlineDisplay {
   /** Whether the underlying ledger data is fresh, stale, or unavailable. */
   readonly kind: DeadlineDataKind;
+<<<<<<< HEAD
   /** Ledger-authoritative phase (from lib/gating.ts). */
   readonly phase: LedgerDeadlinePhase;
   /** Deadline ledger, forwarded so it can be shown even when latestLedger is missing. */
@@ -127,6 +155,22 @@ export interface DeadlineDisplay {
    * the authoritative ledger count so the summary never hides the conversion.
    */
   readonly requestedDays?: number | null;
+=======
+  /** Ledgers between the latest indexed ledger and the deadline ledger. */
+  readonly ledgersRemaining: number | null;
+  /** Seconds remaining (ledgersRemaining ├ù ~5 s). Always an estimate. */
+  readonly secondsRemaining: number | null;
+  /** Human-readable duration, e.g. "2h 15m". Null when unavailable. */
+  readonly human: string;
+  readonly isOverdue: boolean;
+  readonly urgency: "green" | "yellow" | "red";
+  /** Label shown above the countdown. Always signals estimate status. */
+  readonly label: string;
+  /** Wall-clock age of the data in ms (null when unavailable). */
+  readonly dataAgeMs: number | null;
+  /** Wall-clock timing is always an estimate ΓÇö never presented as exact. */
+  readonly isEstimate: true;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   /**
    * ISO-8601 checkpoint timestamp from the indexer, forwarded for display.
    * null when the field was absent from the response — absence must never be
@@ -135,6 +179,7 @@ export interface DeadlineDisplay {
   readonly checkpointTime: string | null;
 }
 
+<<<<<<< HEAD
 /**
  * Convert a requested duration in days to the exact ledger count that will be
  * submitted to the contract.
@@ -206,6 +251,20 @@ function labelFor(phase: LedgerDeadlinePhase, urgency: DeadlineUrgency): string 
           ? "Deadline approaching"
           : "Time remaining";
   }
+=======
+export function ledgersToHuman(ledgers: number): string {
+  if (ledgers <= 0) return "overdue";
+  const totalSeconds = ledgers * SECONDS_PER_LEDGER;
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /**
@@ -213,26 +272,42 @@ function labelFor(phase: LedgerDeadlinePhase, urgency: DeadlineUrgency): string 
  * heights and the age of the data.
  *
  * The boundary for staleness is inclusive: data exactly `maxDataAgeMs` old is
+<<<<<<< HEAD
  * already stale. `status` is accepted for API compatibility; non-Active
  * circles are handled by the rendering component.
+=======
+ * already stale.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 export function computeDeadlineDisplay({
   deadlineLedger,
   latestLedger,
+<<<<<<< HEAD
+=======
+  status,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   fetchedAtMs,
   checkpointTime = null,
   nowMs = Date.now(),
   maxDataAgeMs = DEADLINE_MAX_DATA_AGE_MS,
+<<<<<<< HEAD
   secondsPerLedger = SECONDS_PER_LEDGER,
   requestedDays = null,
 }: {
   deadlineLedger: number | null | undefined;
   latestLedger: number | null | undefined;
   status?: string;
+=======
+}: {
+  deadlineLedger: number | null | undefined;
+  latestLedger: number | null | undefined;
+  status: string;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   fetchedAtMs: number;
   checkpointTime?: string | null;
   nowMs?: number;
   maxDataAgeMs?: number;
+<<<<<<< HEAD
   secondsPerLedger?: number;
   requestedDays?: number | null;
 }): DeadlineDisplay {
@@ -335,5 +410,56 @@ export function computeDeadlineDisplay({
     secondsPerLedger: spl,
     checkpointTime,
     requestedDays,
+=======
+}): DeadlineDisplay {
+  // Missing ledger data ΓåÆ never fabricate a countdown.
+  if (deadlineLedger == null || latestLedger == null) {
+    return {
+      kind: "unavailable",
+      ledgersRemaining: null,
+      secondsRemaining: null,
+      human: "ΓÇö",
+      isOverdue: false,
+      urgency: "green",
+      label: "Deadline data not available",
+      dataAgeMs: null,
+      isEstimate: true,
+      checkpointTime,
+    };
+  }
+
+  const dataAgeMs = nowMs - fetchedAtMs;
+  const isStale = dataAgeMs >= maxDataAgeMs;
+
+  const ledgersRemaining = deadlineLedger - latestLedger;
+  const isOverdue = ledgersRemaining <= 0;
+  const secondsRemaining = ledgersRemaining * SECONDS_PER_LEDGER;
+  const human = ledgersToHuman(ledgersRemaining);
+
+  const urgency =
+    isOverdue || secondsRemaining < 86_400
+      ? "red"
+      : secondsRemaining < 2 * 86_400
+      ? "yellow"
+      : "green";
+
+  const label = isOverdue
+    ? "Payout overdue"
+    : urgency === "yellow"
+      ? "Deadline approaching"
+      : "Time remaining";
+
+  return {
+    kind: isStale ? "stale" : "fresh",
+    ledgersRemaining,
+    secondsRemaining,
+    human,
+    isOverdue,
+    urgency,
+    label: isStale ? `${label} (data may be stale)` : `${label} (estimate)`,
+    dataAgeMs,
+    isEstimate: true,
+    checkpointTime,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   };
 }

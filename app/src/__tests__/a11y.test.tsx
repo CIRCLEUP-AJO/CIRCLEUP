@@ -75,7 +75,10 @@ async function checkA11y(container: HTMLElement) {
 import { WalletButton } from "@/components/WalletButton";
 import { CircleCard, type Circle } from "@/components/CircleCard";
 import { ReputationBadge, ReputationLegend } from "@/components/ReputationBadge";
+<<<<<<< HEAD
 import { CopyControl } from "@/components/CopyControl";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -168,6 +171,7 @@ describe("a11y: ReputationLegend", () => {
   });
 });
 
+<<<<<<< HEAD
 // ── CopyControl ───────────────────────────────────────────────────────────────
 
 describe("a11y: CopyControl", () => {
@@ -287,6 +291,10 @@ function parseCspHeader(header: string): Record<string, string[]> {
   return out;
 }
 
+=======
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 function formatViolations(violations: axe.Result[]): string {
   if (violations.length === 0) return "";
   return violations

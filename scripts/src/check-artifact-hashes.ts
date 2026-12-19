@@ -1,11 +1,19 @@
 #!/usr/bin/env ts-node
 /**
+<<<<<<< HEAD
  * check-artifact-hashes.ts — Contract build reproducibility and provenance check (Issues #396, #705)
  *
  * Verifies that the compiled WASM artifacts match the expected SHA-256
  * hashes committed in contracts/expected-hashes.json. Also records and verifies
  * build provenance metadata (git revision, compiler version, toolchain, and artifact sizes)
  * to guard against supply-chain and toolchain drift.
+=======
+ * check-artifact-hashes.ts — Contract build reproducibility check (Issue #396)
+ *
+ * Verifies that the compiled WASM artifacts match the expected SHA-256
+ * hashes committed in contracts/expected-hashes.json.  When run with
+ * --update it rebuilds the artifacts and writes fresh expected hashes.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * Usage:
  *   # Verify existing artifacts against expected hashes
@@ -14,6 +22,7 @@
  *   # Rebuild contracts and update expected-hashes.json
  *   npx ts-node src/check-artifact-hashes.ts --update
  *
+<<<<<<< HEAD
  *   # Generate provenance metadata file (contracts/provenance.json)
  *   npx ts-node src/check-artifact-hashes.ts --provenance
  *
@@ -23,6 +32,14 @@
  * Exit codes:
  *   0 — All hashes match (verify mode) or hashes/provenance written.
  *   1 — One or more hashes differ, artifacts are missing, or drift detected.
+=======
+ *   # Print hashes without comparing (useful for first-time setup)
+ *   npx ts-node src/check-artifact-hashes.ts --print
+ *
+ * Exit codes:
+ *   0 — All hashes match (verify mode) or hashes written (update mode).
+ *   1 — One or more hashes differ or artifacts are missing.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * This script never deploys contracts or submits transactions.
  * It is safe to run on any contributor machine.
@@ -32,6 +49,7 @@ import crypto from 'crypto';
 import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+<<<<<<< HEAD
 import { fileURLToPath } from 'url';
 
 // ── Directory Resolution (Compatible with both ESM and CJS) ───────────────────
@@ -67,12 +85,30 @@ export type WasmName = typeof WASM_NAMES[number];
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface ExpectedHashes {
+=======
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const ROOT         = path.resolve(__dirname, '..', '..');
+const CONTRACTS    = path.join(ROOT, 'contracts');
+const WASM_DIR     = path.join(CONTRACTS, 'target', 'wasm32-unknown-unknown', 'release');
+const HASHES_FILE  = path.join(CONTRACTS, 'expected-hashes.json');
+const TOOLCHAIN_FILE = path.join(CONTRACTS, 'rust-toolchain.toml');
+
+const WASM_NAMES = ['reputation.wasm', 'circle_factory.wasm', 'circle.wasm'] as const;
+type WasmName = typeof WASM_NAMES[number];
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface ExpectedHashes {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   _comment?: string;
   _comment2?: string;
   _comment3?: string;
   toolchain: string;
   target: string;
   profile: string;
+<<<<<<< HEAD
   /** Exact compiler version the hashes were generated with (e.g. "rustc 1.81.0 ..."). */
   rustc?: string;
   /** Soroban SDK version resolved from contracts/Cargo.toml. */
@@ -146,10 +182,20 @@ export interface HashReport {
 
 /** Compute SHA-256 of a file, returned as a lowercase hex string. */
 export function sha256File(filePath: string): string {
+=======
+  artifacts: Record<WasmName, string>;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Compute SHA-256 of a file, returned as a lowercase hex string. */
+function sha256File(filePath: string): string {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const buf = fs.readFileSync(filePath);
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
+<<<<<<< HEAD
 /** Get file size in bytes. */
 export function getFileSize(filePath: string): number {
   const stat = fs.statSync(filePath);
@@ -158,6 +204,10 @@ export function getFileSize(filePath: string): number {
 
 /** Read rust-toolchain.toml and extract the channel (e.g. "1.81.0"). */
 export function readPinnedToolchain(): string {
+=======
+/** Read rust-toolchain.toml and extract the channel (e.g. "1.81.0"). */
+function readPinnedToolchain(): string {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (!fs.existsSync(TOOLCHAIN_FILE)) {
     return 'unknown (rust-toolchain.toml not found)';
   }
@@ -166,6 +216,7 @@ export function readPinnedToolchain(): string {
   return match ? match[1] : 'unknown (channel not found)';
 }
 
+<<<<<<< HEAD
 /** Read the Soroban SDK version declared in contracts/Cargo.toml. */
 export function readSdkVersion(): string {
   if (!fs.existsSync(CARGO_TOML)) {
@@ -243,6 +294,8 @@ export function sanitizeProvenanceValue(value: string): string {
     .replace(/(token|password|secret|passwd|api[_-]?key)\s*[=:]\s*\S+/gi, '$1=***');
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Run a shell command and return its trimmed stdout. */
 function run(cmd: string, label: string): string {
   console.log(`\n  [build] ${label}...`);
@@ -251,18 +304,42 @@ function run(cmd: string, label: string): string {
   return out.trim();
 }
 
+<<<<<<< HEAD
 // ── Build ─────────────────────────────────────────────────────────────────────
 
 export function buildContracts(): void {
   run(
     `cargo build ${BUILD_FLAGS.join(' ')} --manifest-path ${CONTRACTS}/Cargo.toml`,
+=======
+/** Resolve the active toolchain via `rustup show active-toolchain`. */
+function activeToolchain(): string {
+  try {
+    const out = execSync('rustup show active-toolchain', { encoding: 'utf-8', stdio: 'pipe' });
+    return out.trim().split(' ')[0] ?? 'unknown';
+  } catch {
+    return 'unknown (rustup not available)';
+  }
+}
+
+// ── Build ─────────────────────────────────────────────────────────────────────
+
+function buildContracts(): void {
+  run(
+    `cargo build --release --target wasm32-unknown-unknown --manifest-path ${CONTRACTS}/Cargo.toml`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     'Building all contracts',
   );
 }
 
+<<<<<<< HEAD
 // ── Compute hashes & Provenance ───────────────────────────────────────────────
 
 export function computeHashes(): Record<WasmName, string> {
+=======
+// ── Compute hashes ────────────────────────────────────────────────────────────
+
+function computeHashes(): Record<WasmName, string> {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = {} as Record<WasmName, string>;
   for (const name of WASM_NAMES) {
     const p = path.join(WASM_DIR, name);
@@ -278,6 +355,7 @@ export function computeHashes(): Record<WasmName, string> {
   return result;
 }
 
+<<<<<<< HEAD
 export function generateProvenance(): ProvenanceMetadata {
   const hashes = computeHashes();
   const artifacts = {} as Record<WasmName, ArtifactProvenance>;
@@ -355,6 +433,12 @@ export function generateHashReport(): HashReport {
 
 export function updateHashes(): void {
   console.log('CircleUp — updating expected artifact hashes and provenance (Issues #396, #705)\n');
+=======
+// ── Update mode ───────────────────────────────────────────────────────────────
+
+function updateHashes(): void {
+  console.log('CircleUp — updating expected artifact hashes (Issue #396)\n');
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const pinned = readPinnedToolchain();
   const active = activeToolchain();
@@ -379,11 +463,16 @@ export function updateHashes(): void {
     _comment2: 'Regenerate with: npm run hash-artifacts --workspace=scripts',
     _comment3: 'Commit this file together with contracts/rust-toolchain.toml whenever contracts change.',
     toolchain: pinned,
+<<<<<<< HEAD
     target:    BUILD_TARGET,
     profile:   BUILD_PROFILE,
     rustc:     rustcVersion(),
     sdk:       readSdkVersion(),
     buildFlags: [...BUILD_FLAGS],
+=======
+    target:    'wasm32-unknown-unknown',
+    profile:   'release',
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     artifacts: hashes,
   };
 
@@ -393,6 +482,7 @@ export function updateHashes(): void {
   for (const [name, hash] of Object.entries(hashes)) {
     console.log(`     ${name}: ${hash}`);
   }
+<<<<<<< HEAD
 
   // Also write provenance record
   const provenance = generateProvenance();
@@ -450,6 +540,23 @@ export function printHashes(): void {
       console.log(`    path=${entry.path} revision=${entry.sourceRevision} dirty=${entry.sourceDirty}`);
       console.log(`    toolchain=${entry.toolchain} rustc=${entry.rustc} sdk=${entry.sdk}`);
       console.log(`    target=${entry.target} profile=${entry.profile} flags=${entry.buildFlags.join(' ')}`);
+=======
+  console.log(`\n  Commit contracts/expected-hashes.json and contracts/rust-toolchain.toml.`);
+}
+
+// ── Print mode ────────────────────────────────────────────────────────────────
+
+function printHashes(): void {
+  console.log('CircleUp — artifact hash report (Issue #396)\n');
+  console.log(`  Active toolchain: ${activeToolchain()}`);
+  console.log(`  Pinned toolchain: ${readPinnedToolchain()}`);
+  console.log(`  WASM directory  : ${WASM_DIR}\n`);
+
+  try {
+    const hashes = computeHashes();
+    for (const [name, hash] of Object.entries(hashes)) {
+      console.log(`  ${hash}  ${name}`);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
   } catch (err) {
     console.error(`  Error: ${(err as Error).message}`);
@@ -459,8 +566,13 @@ export function printHashes(): void {
 
 // ── Verify mode ───────────────────────────────────────────────────────────────
 
+<<<<<<< HEAD
 export function verifyHashes(): void {
   console.log('CircleUp — contract build reproducibility check (Issues #396, #705)\n');
+=======
+function verifyHashes(): void {
+  console.log('CircleUp — contract build reproducibility check (Issue #396)\n');
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // 1. Check that expected-hashes.json exists
   if (!fs.existsSync(HASHES_FILE)) {
@@ -481,6 +593,7 @@ export function verifyHashes(): void {
   console.log(`  Active toolchain : ${active}`);
 
   const toolchainOk = active.includes(pinned);
+<<<<<<< HEAD
   console.log(`  Toolchain match  : ${toolchainOk ? '✅' : '✗  (mismatch — artifacts will differ)'}`);
 
   // 2b. Fail hard when the active toolchain does not match the pinned toolchain.
@@ -548,6 +661,9 @@ export function verifyHashes(): void {
     );
     process.exit(1);
   }
+=======
+  console.log(`  Toolchain match  : ${toolchainOk ? '✅' : '⚠  (mismatch — artifacts may differ)'}`);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   // 3. Verify that all expected artifacts are populated (no empty strings)
   const unpopulated = Object.entries(expected.artifacts)
@@ -555,12 +671,21 @@ export function verifyHashes(): void {
     .map(([n]) => n);
 
   if (unpopulated.length > 0) {
+<<<<<<< HEAD
     console.error(
       `\n  ✗ The following artifacts have no expected hash in expected-hashes.json:\n` +
       `     ${unpopulated.join(', ')}\n` +
       `     CI requires expected hashes to be populated. Run --update to populate them.`,
     );
     process.exit(1);
+=======
+    console.warn(
+      `\n  ⚠  The following artifacts have no expected hash in expected-hashes.json:\n` +
+      `     ${unpopulated.join(', ')}\n` +
+      `     Run --update after a clean build to populate them.`,
+    );
+    // Not a hard failure — expected when first bootstrapping the repo
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 
   // 4. Compare file hashes
@@ -568,6 +693,15 @@ export function verifyHashes(): void {
   const populated = (Object.entries(expected.artifacts) as [WasmName, string][])
     .filter(([, h]) => !!h);
 
+<<<<<<< HEAD
+=======
+  if (populated.length === 0) {
+    console.log('\n  ℹ  No populated hashes to compare — nothing to verify.');
+    console.log('     Run: npx ts-node src/check-artifact-hashes.ts --update');
+    process.exit(0);
+  }
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   console.log('\n  Artifact verification:\n');
 
   for (const [name, expectedHash] of populated) {
@@ -580,6 +714,7 @@ export function verifyHashes(): void {
     }
 
     const actual = sha256File(p);
+<<<<<<< HEAD
     const size = getFileSize(p);
     const match  = actual === expectedHash;
 
@@ -594,6 +729,17 @@ export function verifyHashes(): void {
       console.log(`     expected : ${expectedHash}`);
       console.log(`     actual   : ${actual} (${size} bytes)`);
       console.log(`     path=${relPath} revision=${git.commit} toolchain=${pinned} profile=${BUILD_PROFILE}`);
+=======
+    const match  = actual === expectedHash;
+
+    if (match) {
+      console.log(`  ✅ ${name}`);
+      console.log(`     ${actual}`);
+    } else {
+      console.log(`  ✗  ${name}: HASH MISMATCH`);
+      console.log(`     expected : ${expectedHash}`);
+      console.log(`     actual   : ${actual}`);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       allMatch = false;
     }
   }
@@ -605,6 +751,7 @@ export function verifyHashes(): void {
       '  One or more artifacts do not match expected hashes.\n' +
       '  Possible causes:\n' +
       '    • Toolchain version differs from contracts/rust-toolchain.toml\n' +
+<<<<<<< HEAD
       '    • Soroban SDK version changed in contracts/Cargo.toml\n' +
       '    • Contract source was modified without updating expected-hashes.json\n' +
       '    • Build environment differs (OS, linker, optimization flags)\n\n' +
@@ -613,11 +760,21 @@ export function verifyHashes(): void {
       '  To update expected hashes after an intentional change:\n' +
       '    npx ts-node src/check-artifact-hashes.ts --update\n' +
       '  and commit the updated hashes, provenance, and toolchain together.',
+=======
+      '    • Contract source was modified without updating expected-hashes.json\n' +
+      '    • Build environment differs (OS, linker, optimization flags)\n\n' +
+      '  To update expected hashes after an intentional change:\n' +
+      '    npx ts-node src/check-artifact-hashes.ts --update',
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     );
     process.exit(1);
   }
 
+<<<<<<< HEAD
   console.log('  All artifact hashes match. Build is reproducible and provenance verified. ✅');
+=======
+  console.log('  All artifact hashes match. Build is reproducible. ✅');
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   process.exit(0);
 }
 
@@ -627,6 +784,7 @@ const args = process.argv.slice(2);
 
 if (args.includes('--update')) {
   updateHashes();
+<<<<<<< HEAD
 } else if (args.includes('--provenance')) {
   const outIdx = args.indexOf('--output');
   const outFile = outIdx !== -1 && args[outIdx + 1] ? args[outIdx + 1] : undefined;
@@ -642,6 +800,8 @@ if (args.includes('--update')) {
   } else {
     process.stdout.write(serialized);
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 } else if (args.includes('--print')) {
   printHashes();
 } else {

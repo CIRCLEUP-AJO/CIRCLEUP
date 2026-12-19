@@ -14,16 +14,23 @@
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
+<<<<<<< HEAD
 import { CircleClient, CircleUpClient, ReputationClient, isCircleNotActive } from "../client";
+=======
+import { CircleClient, CircleUpClient, isCircleNotActive } from "../client";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   mapRawConfig,
   mapRawRoundState,
   assertValidCircleStatus,
   isReadSuccess,
   isReadFailure,
+<<<<<<< HEAD
   isConfirmedZero,
   isReadUninitialized,
   isStateUnavailable,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   decodeU32,
   decodeBigInt,
   decodeBoolean,
@@ -522,6 +529,7 @@ describe("mapRawConfig / mapRawRoundState — non-object input", () => {
     );
   });
 });
+<<<<<<< HEAD
 
 // ─── Typed result reads & zero-valued distinction ─────────────────────────────
 
@@ -656,3 +664,5 @@ describe("ReputationClient.getScoreResult", () => {
     expect(isStateUnavailable(result)).toBe(true);
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

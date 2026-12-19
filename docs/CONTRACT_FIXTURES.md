@@ -6,8 +6,11 @@ for new methods.
 
 See also: [`docs/API_INVARIANTS.md`](./API_INVARIANTS.md) for the full
 invariant catalog, [`docs/EVENTS.md`](./EVENTS.md) for event payload shapes.
+<<<<<<< HEAD
 Storage keys, persisted values, and error discriminants are reviewed under
 [`docs/UPGRADE_COMPATIBILITY.md`](./UPGRADE_COMPATIBILITY.md).
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 

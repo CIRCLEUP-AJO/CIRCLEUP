@@ -408,6 +408,7 @@ export function validateAddress(
 // ─── Assertion helpers ────────────────────────────────────────────────────────
 
 /**
+<<<<<<< HEAD
  * Alias for {@link isStellarPublicKey}.
  *
  * Provided for call-sites that use the more explicit name `isStellarAccountId`
@@ -418,6 +419,8 @@ export function validateAddress(
 export const isStellarAccountId = isStellarPublicKey;
 
 /**
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Throws a `TypeError` with a descriptive message when `address` is not a
  * valid Stellar public key.
  *
@@ -466,6 +469,7 @@ export function assertCanonicalStellarAddress(address: string, label = "address"
     );
   }
 }
+<<<<<<< HEAD
 
 // ─── Route-level outcome normalization ────────────────────────────────────────
 //
@@ -724,3 +728,5 @@ export function routeOutcomeStatus(outcome: RouteOutcome): 400 | 404 | 502 | 503
 export function isRetryableOutcome(outcome: RouteOutcome): boolean {
   return outcome.recovery.retryable;
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

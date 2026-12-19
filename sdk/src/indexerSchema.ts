@@ -26,8 +26,12 @@
  * | `integer`   | a JSON number that is a safe integer                       |
  * | `boolean`   | `true` / `false`                                           |
  * | `stroops`   | a decimal integer **string** (e.g. `"100000000"`) — monetary amounts must never be JSON numbers, which lose precision above 2^53 |
+<<<<<<< HEAD
  * | `uint_string` | a non-negative decimal integer **string** (e.g. `"1200000"`) — persisted Postgres BIGINT columns (row-level ledger sequences, `round_deadline_ledgers`) |
  * | `bigint`    | **legacy, lenient** — a non-negative integer as a JSON number *or* decimal string. No built-in schema uses it any more (issue #897); kept so external schemas that reference it keep compiling |
+=======
+ * | `bigint`    | a non-negative integer as a JSON number *or* decimal string — Postgres BIGINT columns (ledger sequences) serialise as strings, while values computed in JS serialise as numbers |
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * | `timestamp` | an ISO-8601 string that `Date.parse` accepts               |
  * | `object`    | a JSON object validated against `fields`                   |
  * | `array`     | a JSON array whose elements match `items`                  |
@@ -38,13 +42,17 @@ export type IndexerWireType =
   | "integer"
   | "boolean"
   | "stroops"
+<<<<<<< HEAD
   | "uint_string"
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   | "bigint"
   | "timestamp"
   | "object"
   | "array"
   | "record";
 
+<<<<<<< HEAD
 /**
  * Deprecation metadata for a field or endpoint (issue #149).
  *
@@ -62,6 +70,8 @@ export interface IndexerDeprecation {
   replacement?: string;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Contract for one field (or array element / record value). */
 export interface IndexerFieldSpec {
   type: IndexerWireType;
@@ -77,6 +87,7 @@ export interface IndexerFieldSpec {
   items?: IndexerFieldSpec;
   /** For `record`: the contract every value must satisfy. */
   values?: IndexerFieldSpec;
+<<<<<<< HEAD
   /** Deprecation window — the field is still accepted while set. */
   deprecated?: IndexerDeprecation;
   /**
@@ -88,11 +99,14 @@ export interface IndexerFieldSpec {
    * while it is marked `deprecated`.
    */
   legacy?: readonly IndexerFieldSpec[];
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /** Field contracts for a JSON object, keyed by field name. */
 export type IndexerObjectSchema = Record<string, IndexerFieldSpec>;
 
+<<<<<<< HEAD
 /**
  * An endpoint schema entry: the field contracts plus optional endpoint-level
  * deprecation metadata (issue #149).
@@ -103,6 +117,8 @@ export type IndexerEndpointSchema = {
   deprecated?: IndexerDeprecation;
 };
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** One mismatch between a response body and its schema. */
 export interface IndexerSchemaViolation {
   /** JSONPath-style location, e.g. `$.circles[0].round_amount`. */
@@ -119,8 +135,12 @@ const str = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "s
 const int = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "integer", ...extra });
 const bool = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "boolean", ...extra });
 const stroops = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "stroops", ...extra });
+<<<<<<< HEAD
 /** Persisted BIGINT column — always a decimal string on the wire. */
 const seq = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "uint_string", ...extra });
+=======
+const big = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "bigint", ...extra });
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 const ts = (extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({ type: "timestamp", ...extra });
 const obj = (fields: IndexerObjectSchema, extra?: Partial<IndexerFieldSpec>): IndexerFieldSpec => ({
   type: "object",
@@ -145,6 +165,7 @@ const PAGINATION = obj({
   total: int(),
   totalPages: int(),
   hasMore: bool({ optional: true }),
+<<<<<<< HEAD
   // Opaque keyset continuation token (issue #898). Sent by the cursor-capable
   // history endpoints only; `null` on the last page.
   nextCursor: str({ optional: true, nullable: true }),
@@ -158,6 +179,8 @@ const CURSOR_PAGINATION = obj({
   limit: int(),
   hasMore: bool(),
   nextCursor: str({ nullable: true }),
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 /** ApiCircleRow — GET /circles rows and the `circle` of GET /circles/:address. */
@@ -169,6 +192,7 @@ const CIRCLE_ROW: IndexerObjectSchema = {
   status: str({ enum: CIRCLE_STATUSES }),
   current_round: int(),
   total_rounds: int(),
+<<<<<<< HEAD
   created_ledger: seq(),
   updated_at: ts(),
   // Detail-only fields (the detail endpoint selects every column).
@@ -176,6 +200,14 @@ const CIRCLE_ROW: IndexerObjectSchema = {
   // Computed in JS from created_ledger — a JSON integer.
   deadline_ledger: int({ optional: true, nullable: true }),
   round_deadline_ledgers: seq({ optional: true, nullable: true }),
+=======
+  created_ledger: big(),
+  updated_at: ts(),
+  // Detail-only fields (the detail endpoint selects every column).
+  id: int({ optional: true }),
+  deadline_ledger: big({ optional: true, nullable: true }),
+  round_deadline_ledgers: big({ optional: true, nullable: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 };
 
 /** ApiMemberRow — GET /circles/:address and GET /circles/:address/members. */
@@ -203,7 +235,11 @@ const ROUND_CONTRIBUTION = obj({
   id: int({ optional: true }),
   circle_address: str({ optional: true }),
   round_index: int({ optional: true }),
+<<<<<<< HEAD
   ledger: seq({ optional: true }),
+=======
+  ledger: big({ optional: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   created_at: ts({ optional: true }),
 });
 
@@ -215,7 +251,11 @@ const DEFAULT_ROW = obj({
   circle_address: str({ optional: true }),
   round_index: int({ optional: true }),
   tx_hash: str({ optional: true }),
+<<<<<<< HEAD
   ledger: seq({ optional: true }),
+=======
+  ledger: big({ optional: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   created_at: ts({ optional: true }),
 });
 
@@ -226,13 +266,19 @@ const ROUND_ROW = obj({
   recipient: str({ nullable: true }),
   amount: stroops({ nullable: true }),
   txHash: str({ nullable: true }),
+<<<<<<< HEAD
   ledger: seq({ optional: true, nullable: true }),
   // Computed in JS — a JSON integer.
   deadlineLedger: int({ optional: true, nullable: true }),
+=======
+  ledger: big({ optional: true, nullable: true }),
+  deadlineLedger: big({ optional: true, nullable: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   contributions: arr(ROUND_CONTRIBUTION),
   defaults: arr(DEFAULT_ROW),
 });
 
+<<<<<<< HEAD
 /** One row of GET /members/:member/contributions. */
 const MEMBER_CONTRIBUTION_ROW = obj({
   circle_address: str(),
@@ -259,6 +305,8 @@ const ACTIVITY_EVENT = obj({
   timestamp:      ts({ nullable: true }),
 });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Endpoint schemas ───────────────────────────────────────────────────────────
 
 /**
@@ -276,8 +324,12 @@ export const INDEXER_RESPONSE_SCHEMAS = {
   circleDetail: {
     circle: obj(CIRCLE_ROW),
     members: arr(obj(MEMBER_ROW)),
+<<<<<<< HEAD
     // Number(indexer_state.last_ledger) — a JSON integer.
     latestLedger: int({ nullable: true }),
+=======
+    latestLedger: big({ nullable: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   /** GET /circles/:address/members */
   members: {
@@ -290,7 +342,11 @@ export const INDEXER_RESPONSE_SCHEMAS = {
       },
       { optional: true },
     ),
+<<<<<<< HEAD
     roundDeadlineLedgers: seq({ optional: true, nullable: true }),
+=======
+    roundDeadlineLedgers: big({ optional: true, nullable: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   /** GET /circles/:address/rounds */
   rounds: {
@@ -303,6 +359,7 @@ export const INDEXER_RESPONSE_SCHEMAS = {
   memberContributions: {
     member: str(),
     circle: str({ nullable: true }),
+<<<<<<< HEAD
     contributions: arr(MEMBER_CONTRIBUTION_ROW),
     totalAmount: stroops({ optional: true }),
     pagination: PAGINATION,
@@ -315,6 +372,22 @@ export const INDEXER_RESPONSE_SCHEMAS = {
     totalAmount: stroops({ optional: true }),
     pagination: CURSOR_PAGINATION,
   },
+=======
+    contributions: arr(
+      obj({
+        circle_address: str(),
+        member_address: str(),
+        round_index: int(),
+        amount: stroops(),
+        tx_hash: str(),
+        ledger: big(),
+        created_at: ts(),
+      }),
+    ),
+    totalAmount: stroops({ optional: true }),
+    pagination: PAGINATION,
+  },
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   /** GET /reputation/:member */
   reputation: {
     member: str(),
@@ -337,7 +410,11 @@ export const INDEXER_RESPONSE_SCHEMAS = {
         circle_address: str(),
         event_type: str({ enum: ["cancelled", "closed"] }),
         triggered_by: str({ nullable: true }),
+<<<<<<< HEAD
         ledger: seq({ nullable: true }),
+=======
+        ledger: big({ nullable: true }),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         tx_hash: str({ nullable: true }),
         total_released: stroops({ nullable: true }),
         total_expected_collateral: stroops({ nullable: true }),
@@ -357,8 +434,12 @@ export const INDEXER_RESPONSE_SCHEMAS = {
   },
   /** GET /indexer/state */
   indexerState: {
+<<<<<<< HEAD
     // Number(indexer_state.last_ledger) — a JSON integer.
     lastLedger: int(),
+=======
+    lastLedger: big(),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     updatedAt: ts(),
     totalEvents: int(),
     eventCounts: rec(int()),
@@ -371,6 +452,7 @@ export const INDEXER_RESPONSE_SCHEMAS = {
       circlesByStatus: rec(int()),
     }),
   },
+<<<<<<< HEAD
   /** GET /members/:member/circles */
   memberCircles: {
     circles: arr(
@@ -402,6 +484,9 @@ export const INDEXER_RESPONSE_SCHEMAS = {
     pagination: CURSOR_PAGINATION,
   },
 } satisfies Record<string, IndexerEndpointSchema>;
+=======
+} satisfies Record<string, IndexerObjectSchema>;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /** Identifier of a schema in {@link INDEXER_RESPONSE_SCHEMAS}. */
 export type IndexerEndpointName = keyof typeof INDEXER_RESPONSE_SCHEMAS;
@@ -439,6 +524,7 @@ function checkField(
     return;
   }
 
+<<<<<<< HEAD
   // Transition window (issue #149): a deprecated field may still arrive in a
   // legacy wire form. Accept it when any alternative form validates.
   if (spec.legacy && spec.legacy.length > 0) {
@@ -454,6 +540,8 @@ function checkField(
     return;
   }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const mismatch = (expected: string, actual = describe(value)): void => {
     out.push({ path, expected, actual });
   };
@@ -475,10 +563,13 @@ function checkField(
       if (typeof value !== "string") return mismatch("decimal integer string");
       if (!STROOPS_RE.test(value)) return mismatch("decimal integer string", "non-numeric string");
       return;
+<<<<<<< HEAD
     case "uint_string":
       if (typeof value !== "string") return mismatch("decimal integer string");
       if (!UINT_STRING_RE.test(value)) return mismatch("decimal integer string", "non-numeric string");
       return;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     case "bigint":
       if (typeof value === "number") {
         if (!Number.isSafeInteger(value) || value < 0) return mismatch("non-negative integer");
@@ -521,8 +612,11 @@ function checkObject(
   out: IndexerSchemaViolation[],
 ): void {
   for (const [key, spec] of Object.entries(schema)) {
+<<<<<<< HEAD
     // Endpoint-level `deprecated` metadata is not a field contract.
     if (key === "deprecated") continue;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     checkField(spec, value[key], `${path}.${key}`, out);
   }
 }
@@ -565,7 +659,10 @@ export function listUnknownFields(endpoint: IndexerEndpointName, body: unknown):
   const walk = (schema: IndexerObjectSchema, value: unknown, path: string) => {
     if (!isPlainObject(value)) return;
     for (const [key, child] of Object.entries(value)) {
+<<<<<<< HEAD
       if (key === "deprecated") continue;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       const spec = schema[key];
       const childPath = `${path}.${key}`;
       if (!spec) {
@@ -584,6 +681,7 @@ export function listUnknownFields(endpoint: IndexerEndpointName, body: unknown):
   walk(INDEXER_RESPONSE_SCHEMAS[endpoint], body, "$");
   return out;
 }
+<<<<<<< HEAD
 
 /**
  * List the deprecation markers declared by an endpoint schema (issue #149).
@@ -617,3 +715,5 @@ export function listDeprecations(
   walk(INDEXER_RESPONSE_SCHEMAS[endpoint], "$");
   return out;
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
