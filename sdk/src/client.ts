@@ -52,6 +52,7 @@ import type {
   GetMemberContributionsParams, PaginateOptions, FactoryCirclePage,
   IndexerCursorPagination, CursorPageParams, GetMemberContributionsCursorParams,
   ApiMemberContributionsCursorResponse, ApiCircleActivityCursorResponse,
+  GetCirclesCursorParams, ApiCirclesListCursorResponse,
 } from './types';
 import {
   validateContractArgs, isValidContractAddress, isValidStellarAddress,
@@ -1566,13 +1567,17 @@ function buildContributionsQuery(
 const MAX_CURSOR_LENGTH = 512;
 
 /**
- * Validate the cursor-page parameters shared by the keyset history reads and
- * build their query. A missing/`null` cursor is sent as `cursor=` (start a
- * new keyset scan) so the server always answers with a cursor envelope.
+ * Validate the cursor-page parameters shared by the keyset reads (circle list,
+ * member contribution history, circle activity) and build their query. A
+ * missing/`null` cursor is sent as `cursor=` (start a new keyset scan) so the
+ * server always answers with a cursor envelope.
+ *
+ * The circle list (issue #1051) additionally accepts `status`; it is validated
+ * against the same closed enum `GET /circles` uses.
  */
 function buildCursorQuery(
   method: string,
-  params: GetMemberContributionsCursorParams | undefined,
+  params: GetMemberContributionsCursorParams | GetCirclesCursorParams | CursorPageParams | undefined,
   allowed: readonly string[],
 ): { query: string; limit?: number } {
   const check = new QueryProblems(method);
@@ -1582,6 +1587,7 @@ function buildCursorQuery(
       `circle must be a Stellar address (G… or C…, 56 characters), got ${describeOption(o.circle)}.`,
     );
   }
+  check.oneOf("status", o.status, CIRCLE_STATUS_FILTERS);
   if (
     o.cursor !== undefined &&
     o.cursor !== null &&
@@ -1599,6 +1605,7 @@ function buildCursorQuery(
   return {
     query: toQuery({
       circle: o.circle as string | undefined,
+      status: o.status as string | undefined,
       cursor: (o.cursor as string | null | undefined) ?? "",
       limit,
     }),
@@ -2037,6 +2044,58 @@ export class IndexerClient {
       options,
       (r) => r.circles,
       (p) => this.getCircles({ ...params, page: p }),
+    );
+  }
+
+  /**
+   * Fetch one **keyset page** of the circle registry, newest first by default
+   * (issue #1051).
+   *
+   * Pass the previous page's `pagination.nextCursor` as `cursor` to continue;
+   * omit it to start. Unlike {@link getCircles}, pages never shift when new
+   * circles are indexed between requests, duplicate `created_ledger` values
+   * cannot reorder a page (the row id is the unique tie-breaker), and deep
+   * pages cost the same as the first. The response carries no `total` — the
+   * server skips the COUNT(*) — so registry-size counts come from
+   * `GET /circles/summary`.
+   *
+   * Equivalent to `GET /circles?cursor=…`.
+   *
+   * @throws `RangeError` before any request on an unknown option key, an
+   *   invalid `status` / `limit`, or a value that cannot be a cursor.
+   * @throws {@link IndexerError} on an HTTP/network failure (HTTP 400 for a
+   *   cursor the indexer rejects — restart the scan without one), or when the
+   *   cursor envelope is malformed.
+   */
+  async getCirclesByCursor(
+    params?: GetCirclesCursorParams,
+    options?: IndexerRequestOptions,
+  ): Promise<ApiCirclesListCursorResponse> {
+    const { query, limit } = buildCursorQuery("getCirclesByCursor", params, ["status", "cursor", "limit"]);
+    return this.getCursorPage<ApiCirclesListCursorResponse>(
+      `/circles${query}`,
+      "circles",
+      limit,
+      options,
+    );
+  }
+
+  /**
+   * Walk the circle registry by cursor, yielding each page response intact
+   * (rows plus cursor metadata). Bounded by `options.maxPages` (default 10,
+   * max 1000); resume a cut-short walk with the last page's `nextCursor`.
+   */
+  iterateCirclesByCursor(
+    params?: GetCirclesCursorParams,
+    options?: PaginateOptions,
+  ): AsyncGenerator<ApiCirclesListCursorResponse, void, undefined> {
+    buildCursorQuery("iterateCirclesByCursor", params, ["status", "cursor", "limit"]);
+    resolveMaxPages("iterateCirclesByCursor", options);
+    return this.paginateByCursor(
+      "iterateCirclesByCursor",
+      params?.cursor,
+      options,
+      (cursor) => this.getCirclesByCursor({ ...params, cursor }),
     );
   }
 

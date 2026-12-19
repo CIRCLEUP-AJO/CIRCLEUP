@@ -151,8 +151,8 @@ const PAGINATION = obj({
 });
 
 /**
- * Envelope of a keyset (cursor) page — issue #898. Cursor pages skip the
- * COUNT(*) so they carry no `page` / `total` / `totalPages`.
+ * Envelope of a keyset (cursor) page — issues #898 and #1051. Cursor pages
+ * skip the COUNT(*) so they carry no `page` / `total` / `totalPages`.
  */
 const CURSOR_PAGINATION = obj({
   limit: int(),
@@ -271,6 +271,11 @@ export const INDEXER_RESPONSE_SCHEMAS = {
   circlesList: {
     circles: arr(obj(CIRCLE_ROW)),
     pagination: PAGINATION,
+  },
+  /** GET /circles?cursor= (issue #1051) */
+  circlesListCursor: {
+    circles: arr(obj(CIRCLE_ROW)),
+    pagination: CURSOR_PAGINATION,
   },
   /** GET /circles/:address */
   circleDetail: {

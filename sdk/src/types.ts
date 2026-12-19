@@ -970,9 +970,9 @@ export interface IndexerPagination {
   /** `page < totalPages`. Sent by `/members/:member/contributions` only. */
   hasMore?: boolean;
   /**
-   * Opaque keyset continuation token (issue #898), sent by the history
-   * endpoints that support cursor pagination
-   * (`/circles/:address/activity`, `/members/:member/contributions`).
+   * Opaque keyset continuation token (issues #898 and #1051), sent by the
+   * endpoints that support cursor pagination (`/circles`,
+   * `/circles/:address/activity`, `/members/:member/contributions`).
    * Pass it back as `cursor` to read the next page; `null` on the last page.
    * Never parse it — its encoding is not part of the contract.
    */
@@ -1194,15 +1194,16 @@ export interface ApiMemberContributionsResponse {
   pagination: IndexerPagination;
 }
 
-// ─── Cursor (keyset) pagination — issue #898 ──────────────────────────────────
+// ─── Cursor (keyset) pagination — issues #898 and #1051 ───────────────────────
 //
-// `/members/:member/contributions` and `/circles/:address/activity` accept an
-// opaque `cursor` in addition to `page`. A cursor scan continues strictly
-// after the last row of the previous page using the endpoint's full, unique
-// sort key, so rows inserted between requests never shift a page and no row
-// that existed when the scan started is duplicated or skipped. See
-// docs/INDEXER_API_COMPATIBILITY.md ("Cursor pagination") for the ordering
-// and mutation model of each endpoint. The page-based methods are unchanged.
+// `/circles`, `/members/:member/contributions` and `/circles/:address/activity`
+// accept an opaque `cursor` in addition to `page`. A cursor scan continues
+// strictly after the last row of the previous page using the endpoint's full,
+// unique sort key, so rows inserted between requests never shift a page and no
+// row that existed when the scan started is duplicated or skipped. See
+// docs/INDEXER_API_COMPATIBILITY.md ("Cursor pagination" and "Circle list
+// cursor pagination") for the ordering and mutation model of each endpoint.
+// The page-based methods are unchanged.
 
 /** Envelope of a cursor page. Cursor pages skip COUNT(*), so there is no `total`. */
 export interface IndexerCursorPagination {
@@ -1224,6 +1225,23 @@ export interface CursorPageParams {
   cursor?: string | null;
   /** Results per page (1–100). Defaults to `20`. */
   limit?: number;
+}
+
+/** Parameters for {@link IndexerClient.getCirclesByCursor} (issue #1051). */
+export interface GetCirclesCursorParams extends CursorPageParams {
+  /**
+   * Restrict results to circles in this lifecycle state. A cursor only
+   * continues the scan it was issued for, so keep this identical on every
+   * page of a walk.
+   */
+  status?: ApiCircleStatus;
+}
+
+/** Response body for GET /circles?cursor= (issue #1051). */
+export interface ApiCirclesListCursorResponse {
+  /** Newest first by default: created_ledger DIR, id DIR. */
+  circles: ApiCircleRow[];
+  pagination: IndexerCursorPagination;
 }
 
 /** Parameters for {@link IndexerClient.getMemberContributionsByCursor}. */

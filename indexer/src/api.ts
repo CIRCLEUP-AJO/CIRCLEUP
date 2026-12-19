@@ -9,6 +9,13 @@ import { requestTracing } from "./requestTracing";
  *                                        ?order=   asc|desc  (default: desc)
  *                                        ?page=    positive integer (default: 1)
  *                                        ?limit=   1–100 (default: 20)
+ *                                        ?cursor=  opaque keyset continuation token (issue #1051);
+ *                                                  starts/continues a stable cursor scan of the
+ *                                                  registry ordered by created_ledger, id. Cannot be
+ *                                                  combined with ?page= and requires the default
+ *                                                  sort (created_ledger); the response then carries
+ *                                                  the cursor envelope { limit, hasMore, nextCursor }
+ *                                                  instead of { page, limit, total, totalPages }
  * GET /circles/summary                 → circle counts by status (Pending/Active/Completed/Cancelled/Closed)
  * GET /circles/:address                → circle detail + members + rounds
  * GET /circles/:address/members        → members with reputation, contribution counts, and current-round status
@@ -63,7 +70,7 @@ import { requestTracing } from "./requestTracing";
  *   GET /health/live, /livez               —                                        liveness
  *   GET /health/ready, /readyz             —                                        readiness
  *   GET /metrics                           ?format=json|prometheus                  metrics
- *   GET /circles                           ?status ?sort ?order ?page ?limit        circles[], pagination
+ *   GET /circles                           ?status ?sort ?order ?page ?limit ?cursor circles[], pagination (page or cursor envelope)
  *   GET /circles/summary                   —                                        total, byStatus
  *   GET /circles/:address                  —                                        circle, members, latestLedger
  *   GET /circles/:address/members          —                                        members[], totals, roundDeadlineLedgers
@@ -147,6 +154,12 @@ import { redactAddress } from "./redact";
 import { logApiCorsRejected, logApiRequest, logApiRequestError } from "./logger";
 import type { MigrationHealth } from "./db/migrate";
 import { encodeHistoryCursor, parseHistoryCursor } from "./historyCursor";
+import {
+  circlesCursorFilter,
+  encodeCirclesCursor,
+  parseCirclesCursor,
+  INVALID_CIRCLES_CURSOR_ERROR,
+} from "./circlesCursor";
 import { API_DEPRECATIONS, deprecationHeaders, findDeprecation } from "./apiDeprecation";
 
 // ── Address validation ────────────────────────────────────────────────────────
@@ -538,6 +551,50 @@ function parseCircleFilter(value: unknown): ParseResult<string | undefined> {
   return trimmed;
 }
 
+// ── Deprecated query-parameter aliases (issue #149 window) ───────────────────
+//
+// `?page_size=` and `?sort_by=` are legacy aliases of `?limit=` and `?sort=`.
+// They stay accepted for the documented migration window; while accepted,
+// every response they appear in carries the observable sunset signal via
+// markDeprecated(). Values are validated with the same closed rules as the
+// current parameter — an alias never widens what the endpoint accepts.
+
+const PAGE_SIZE_ALIAS_DEPRECATION: DeprecationInfo = {
+  since: "1.5.0",
+  sunset: "2027-07-01",
+  replacement: "limit",
+};
+
+const SORT_BY_ALIAS_DEPRECATION: DeprecationInfo = {
+  since: "1.5.0",
+  sunset: "2027-07-01",
+  replacement: "sort",
+};
+
+function parseLegacyInteger(value: unknown, label: string): ParseResult<number> {
+  const n = Number(value);
+  if (
+    typeof value !== "string" ||
+    !/^[1-9][0-9]*$/.test(value) ||
+    !Number.isSafeInteger(n) ||
+    n < 1 ||
+    n > MAX_LIMIT
+  ) {
+    return { error: `${label} must be an integer between 1 and ${MAX_LIMIT}` };
+  }
+  return n;
+}
+
+function parseLegacySort(value: unknown): ParseResult<SortableField> {
+  if (
+    typeof value === "string" &&
+    (SORTABLE_FIELDS as readonly string[]).includes(value)
+  ) {
+    return value as SortableField;
+  }
+  return { error: `sort_by must be one of: ${SORTABLE_FIELDS.join(", ")}` };
+}
+
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
     promise,
@@ -596,6 +653,49 @@ interface CircleMemberRow {
 interface CircleMemberWithContributionsRow extends CircleMemberRow {
   total_contributions: string;
   has_contributed_current_round: boolean;
+}
+
+// ── Circle list rows (issue #1051) ───────────────────────────────────────────
+//
+// One row of GET /circles, in both offset (`?page=`) and cursor (`?cursor=`)
+// mode. `id` and `created_ledger` are selected even though they are not part
+// of the response contract: they are the unique keyset (created_ledger, id)
+// that cursor tokens encode, so the cursor never depends on column values the
+// query did not read. `id` is SERIAL (int4) and `created_ledger` is BIGINT
+// (decimal string on the wire).
+interface CircleListRow {
+  address: string;
+  creator: string;
+  round_amount: string;
+  member_count: number | string;
+  status: string;
+  current_round: number | string;
+  total_rounds: number | string;
+  created_ledger: string;
+  round_deadline_ledgers: string | null;
+  updated_at: string;
+  id: number | string;
+}
+
+/**
+ * Serialise one circle-list row for the JSON envelope. Counts and the SERIAL
+ * id are converted with toSafeInteger (they are computed/int4 values); the
+ * persisted BIGINT columns stay decimal strings (issue #897 wire format).
+ */
+function serializeCircleListRow(row: CircleListRow): Record<string, unknown> {
+  return {
+    address: row.address,
+    creator: row.creator,
+    round_amount: row.round_amount,
+    member_count: toSafeInteger(row.member_count, "member_count"),
+    status: row.status,
+    current_round: toSafeInteger(row.current_round, "current_round"),
+    total_rounds: toSafeInteger(row.total_rounds, "total_rounds"),
+    created_ledger: row.created_ledger,
+    round_deadline_ledgers: row.round_deadline_ledgers ?? null,
+    updated_at: row.updated_at,
+    id: toSafeInteger(row.id, "id"),
+  };
 }
 
 interface CircleMemberTotalsRow {
@@ -737,6 +837,249 @@ export function noteDbQuery(res: Response): void {
   if (counter) counter.count += 1;
 }
 
+/**
+ * Stamp the route-level deprecation headers (issue #985) for the current
+ * request when its route is in the registry. A no-op otherwise, so handlers
+ * and middleware can call it unconditionally.
+ */
+export function applyDeprecationHeaders(req: Request, res: Response): void {
+  const routePath =
+    req.route && typeof (req.route as { path?: unknown }).path === "string"
+      ? (req.route as unknown as { path: string }).path
+      : undefined;
+  if (routePath === undefined) return;
+  const deprecation = findDeprecation(req.method, routePath);
+  if (!deprecation) return;
+  for (const [name, value] of Object.entries(deprecationHeaders(deprecation))) {
+    res.setHeader(name, value);
+  }
+}
+
+// ── Route-class metrics buckets (issue #97) ──────────────────────────────────
+//
+// Coarse per-class request counters used by the finish-time middleware below.
+// They record only the class, the count, and summed latency — never a path,
+// query string, or response value — so the buckets are safe to expose in
+// diagnostics without redaction.
+
+type RouteClass = "list" | "detail" | "history" | "health" | "metrics" | "other";
+
+const ROUTE_CLASS_SAMPLES: Record<RouteClass, { count: number; totalLatencyMs: number }> = {
+  list: { count: 0, totalLatencyMs: 0 },
+  detail: { count: 0, totalLatencyMs: 0 },
+  history: { count: 0, totalLatencyMs: 0 },
+  health: { count: 0, totalLatencyMs: 0 },
+  metrics: { count: 0, totalLatencyMs: 0 },
+  other: { count: 0, totalLatencyMs: 0 },
+};
+
+function recordRouteClassSample(routeClass: RouteClass, durationMs: number): void {
+  const bucket = ROUTE_CLASS_SAMPLES[routeClass];
+  bucket.count += 1;
+  bucket.totalLatencyMs += durationMs;
+}
+
+// ── GET /circles — offset and cursor pagination (issue #1051) ───────────────
+//
+// Offset mode (?page=) is unchanged for existing consumers: same filters,
+// same sort allowlist, same { page, limit, total, totalPages, hasMore }
+// envelope. Cursor mode (?cursor=) is the stable alternative for large
+// registries: it continues strictly after the last row of the previous page
+// on the unique keyset (created_ledger, id) and answers with the cursor
+// envelope { limit, hasMore, nextCursor }. The two modes are mutually
+// exclusive, and cursor mode requires the default sort column because a token
+// is only meaningful for the keyset it was issued for.
+
+const CIRCLES_LIST_COLUMNS =
+  "address, creator, round_amount, member_count, status, current_round, " +
+  "total_rounds, created_ledger, round_deadline_ledgers, updated_at, id";
+
+async function handleCirclesList(req: Request, res: Response): Promise<void> {
+  const q = req.query as Record<string, unknown>;
+  const problems: string[] = [];
+
+  const pageParsed = parsePage(q.page);
+  if (isParseError(pageParsed)) problems.push(pageParsed.error);
+  const limitParsed = parseLimit(q.limit);
+  if (isParseError(limitParsed)) problems.push(limitParsed.error);
+  const sortParsed = parseSort(q.sort);
+  if (isParseError(sortParsed)) problems.push(sortParsed.error);
+  const orderParsed = parseOrder(q.order);
+  if (isParseError(orderParsed)) problems.push(orderParsed.error);
+  const statusParsed = parseStatus(q.status);
+  if (isParseError(statusParsed)) problems.push(statusParsed.error);
+
+  // Deprecated aliases: accepted and validated exactly like the current
+  // parameter, and flagged with the observable sunset signal.
+  const hasPageSize = q.page_size !== undefined;
+  const hasSortBy = q.sort_by !== undefined;
+  let pageSize: number | undefined;
+  let sortBy: SortableField | undefined;
+  if (hasPageSize) {
+    markDeprecated(res, PAGE_SIZE_ALIAS_DEPRECATION);
+    const parsed = parseLegacyInteger(q.page_size, "page_size");
+    if (isParseError(parsed)) problems.push(parsed.error);
+    else pageSize = parsed;
+  }
+  if (hasSortBy) {
+    markDeprecated(res, SORT_BY_ALIAS_DEPRECATION);
+    const parsed = parseLegacySort(q.sort_by);
+    if (isParseError(parsed)) problems.push(parsed.error);
+    else sortBy = parsed;
+  }
+
+  const pageOk = isParseError(pageParsed) ? null : pageParsed;
+  const limitOk = isParseError(limitParsed) ? null : limitParsed;
+  const sortOk = isParseError(sortParsed) ? null : sortParsed;
+  const orderOk = isParseError(orderParsed) ? null : orderParsed;
+  const statusOk = isParseError(statusParsed) ? null : statusParsed;
+
+  if (limitOk !== null && pageSize !== undefined && limitOk !== pageSize) {
+    problems.push("page_size and limit must agree when both are given");
+  }
+  if (sortOk !== null && sortBy !== undefined && sortOk !== sortBy) {
+    problems.push("sort_by and sort must agree when both are given");
+  }
+
+  const effPage = pageOk ?? DEFAULT_PAGE;
+  const effLimit = limitOk ?? pageSize ?? DEFAULT_LIMIT;
+  const effSort = sortOk ?? sortBy ?? "created_ledger";
+  const effOrder = orderOk ?? "desc";
+  const effStatus = statusOk === null ? undefined : statusOk;
+  const cursorFilter = circlesCursorFilter(effStatus, effOrder);
+
+  const cursorParsed = parseCirclesCursor(q.cursor, cursorFilter);
+  if ("error" in cursorParsed) problems.push(cursorParsed.error);
+  if (q.cursor !== undefined) {
+    if (q.page !== undefined) {
+      problems.push("cursor and page cannot be combined; restart the scan using cursor only");
+    }
+    if (effSort !== "created_ledger") {
+      problems.push(
+        "cursor pagination requires sort=created_ledger; restart the scan without a cursor to use another sort",
+      );
+    }
+  }
+
+  if (problems.length > 0) {
+    sendError(res, 400, problems.join("; "));
+    return;
+  }
+
+  const dir = effOrder === "asc" ? "ASC" : "DESC";
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  let n = 1;
+  if (effStatus !== undefined) {
+    conditions.push(`status = $${n}`);
+    params.push(effStatus);
+    n += 1;
+  }
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const deprecationBody = res.locals.deprecation
+    ? { deprecated: res.locals.deprecation }
+    : {};
+
+  try {
+    if ("mode" in cursorParsed && cursorParsed.mode === "cursor") {
+      const after = cursorParsed.after;
+      if (after !== null) {
+        const cmp = effOrder === "asc" ? ">" : "<";
+        conditions.push(
+          `(created_ledger ${cmp} $${n} OR (created_ledger = $${n} AND id ${cmp} $${n + 1}))`,
+        );
+        params.push(after[0], after[1]);
+        n += 2;
+      }
+      const cursorWhere = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+      const rows = await query<CircleListRow>(
+        `SELECT ${CIRCLES_LIST_COLUMNS} FROM circles ${cursorWhere} ` +
+          `ORDER BY created_ledger ${dir}, id ${dir} LIMIT $${n}`,
+        [...params, effLimit + 1],
+      );
+      noteDbQuery(res);
+
+      const hasMore = rows.length > effLimit;
+      const pageRows = hasMore ? rows.slice(0, effLimit) : rows;
+      const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+      const nextCursor =
+        hasMore && lastRow !== null
+          ? encodeCirclesCursor(cursorFilter, [lastRow.created_ledger, lastRow.id])
+          : null;
+      res.json({
+        circles: pageRows.map(serializeCircleListRow),
+        pagination: { limit: effLimit, hasMore, nextCursor },
+        ...deprecationBody,
+      });
+      return;
+    }
+
+    // Offset mode: unchanged wire contract for existing consumers.
+    const countRows = await query<{ count: string }>(
+      `SELECT COUNT(*)::bigint AS count FROM circles ${whereSql}`,
+      params,
+    );
+    noteDbQuery(res);
+    const total = countRows[0] ? toSafeInteger(countRows[0].count, "total") : 0;
+    const totalPages = total === 0 ? 0 : Math.ceil(total / effLimit);
+    const offset = (effPage - 1) * effLimit;
+    const rows = await query<CircleListRow>(
+      `SELECT ${CIRCLES_LIST_COLUMNS} FROM circles ${whereSql} ` +
+        `ORDER BY "${effSort}" ${dir}, id ${dir} LIMIT $${n} OFFSET $${n + 1}`,
+      [...params, effLimit, offset],
+    );
+    noteDbQuery(res);
+    res.json({
+      circles: rows.map(serializeCircleListRow),
+      pagination: {
+        page: effPage,
+        limit: effLimit,
+        total,
+        totalPages,
+        hasMore: effPage < totalPages,
+      },
+      ...deprecationBody,
+    });
+  } catch (err) {
+    handleRequestError(res, err, "Failed to list circles");
+  }
+}
+
+// ── GET /circles/summary ──────────────────────────────────────────────────────
+
+async function handleCirclesSummary(_req: Request, res: Response): Promise<void> {
+  try {
+    const rows = await query<CircleStatusCountRow>(
+      "SELECT status, COUNT(*)::bigint AS count FROM circles GROUP BY status ORDER BY status",
+    );
+    noteDbQuery(res);
+    const byStatus: Record<string, number> = {};
+    let total = 0;
+    for (const row of rows) {
+      const count = toSafeInteger(row.count, "count");
+      byStatus[row.status] = (byStatus[row.status] ?? 0) + count;
+      total += count;
+    }
+    res.json({ total, byStatus });
+  } catch (err) {
+    handleRequestError(res, err, "Failed to summarise circles");
+  }
+}
+
+// ── Health routes ─────────────────────────────────────────────────────────────
+
+async function handleHealthRoute(
+  res: Response,
+  check: () => Promise<unknown>,
+  message: string,
+): Promise<void> {
+  try {
+    res.json(await check());
+  } catch (err) {
+    handleRequestError(res, err, message);
+  }
+}
+
 export function createApp(options: {
   cachedMigrationHealth?: MigrationHealth | null;
   /** Returns true once the coordinated shutdown sequence has begun. */
@@ -835,4 +1178,60 @@ export function createApp(options: {
         routeClass = "detail";
       } else if (
         path === "/circles" ||
-        path
+        /^\/members\/[^/]+\/circles$/.test(path)
+      ) {
+        routeClass = "list";
+      }
+      recordRouteClassSample(routeClass, durationMs);
+    });
+    next();
+  });
+
+  // ── Routes ─────────────────────────────────────────────────────────────────
+  //
+  // Public HTTP surface (see the inventory block at the top of this file).
+  // Every route is registered directly behind its rate-limit bucket so the
+  // bucket assignment is auditable next to the path it guards, and every
+  // handler funnels failures through sendError/handleRequestError so no raw
+  // error object, SQL fragment, or stack trace reaches a response body.
+  // Address-bearing routes also answer 404 with a detail sentence and echo
+  // the requested address, so a caller can tell "the indexer has not yet
+  // processed this circle" apart from "the contract does not exist on-chain".
+
+  app.get("/circles", listRateLimiter, (req: Request, res: Response) => {
+    void handleCirclesList(req, res);
+  });
+
+  app.get("/circles/summary", detailRateLimiter, (_req: Request, res: Response) => {
+    void handleCirclesSummary(_req, res);
+  });
+
+  app.get("/indexer/deprecations", detailRateLimiter, (_req: Request, res: Response) => {
+    applyDeprecationHeaders(_req, res);
+    res.json({ deprecations: API_DEPRECATIONS });
+  });
+
+  app.get("/health", healthRateLimiter, (_req: Request, res: Response) => {
+    applyDeprecationHeaders(_req, res);
+    void handleHealthRoute(res, () => runAllHealthChecks(), "Health check failed");
+  });
+
+  app.get("/livez", healthRateLimiter, (_req: Request, res: Response) => {
+    applyDeprecationHeaders(_req, res);
+    void handleHealthRoute(res, () => checkLiveness(), "Liveness check failed");
+  });
+
+  app.get("/readyz", healthRateLimiter, (_req: Request, res: Response) => {
+    applyDeprecationHeaders(_req, res);
+    void handleHealthRoute(res, () => checkReadiness(), "Readiness check failed");
+  });
+
+  app.use((req: Request, res: Response) => {
+    sendError(res, 404, "Route not found", {
+      detail: "The requested route is not part of the indexer API surface.",
+      path: req.path,
+    });
+  });
+
+  return app;
+}
