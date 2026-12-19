@@ -84,6 +84,7 @@ export type LogEventKey =
   | "poll_completed"
   | "poll_failed"
   | "poll_backoff"                  // consecutive failures, backoff applied
+  | "poll_cycle_slow"               // cycle exceeded POLL_CYCLE_WARN_MS threshold
   // Ledger processing
   | "ledger_processed"
   | "ledger_gap_detected"           // ledgers with no events in the range
@@ -143,6 +144,26 @@ export interface PollFailedCtx {
 export interface PollBackoffCtx {
   consecutiveFailures: number;
   currentIntervalMs: number;
+}
+
+export interface PollCycleSlowCtx {
+  /**
+   * Actual duration of the cycle in milliseconds.
+   */
+  durationMs: number;
+  /**
+   * The configured threshold that was exceeded (POLL_CYCLE_WARN_MS).
+   */
+  thresholdMs: number;
+  /**
+   * Which sub-phase the cycle was in when the threshold was crossed:
+   *   "rpc"  — still waiting on a Soroban RPC call (getLatestLedger or getEvents)
+   *   "db"   — still writing a ledger batch to Postgres
+   *   "done" — cycle completed but its total wall time exceeded the threshold
+   */
+  phase: "rpc" | "db" | "done";
+  /** Last indexed ledger at the start of the slow cycle, for context. */
+  fromLedger?: number;
 }
 
 export interface LedgerProcessedCtx {
@@ -466,6 +487,25 @@ export function logPollBackoff(ctx: PollBackoffCtx): void {
   log("warn", "poll_backoff", ctx,
     `Poll has failed ${ctx.consecutiveFailures} consecutive times. ` +
       `Backoff interval: ${Math.floor(ctx.currentIntervalMs / 1000)}s`);
+}
+
+/**
+ * A single poll cycle exceeded the configured POLL_CYCLE_WARN_MS threshold.
+ *
+ * This fires whether the cycle eventually succeeded or is still running —
+ * in the "still running" case the phase distinguishes where time is being
+ * spent so operators can tell apart a slow RPC from a slow DB write.
+ */
+export function logPollCycleSlow(ctx: PollCycleSlowCtx): void {
+  const phaseLabel =
+    ctx.phase === "done" ? "completed but was slow" : `still in phase "${ctx.phase}"`;
+  log(
+    "warn",
+    "poll_cycle_slow",
+    ctx,
+    `Poll cycle ${phaseLabel}: ${ctx.durationMs}ms exceeded threshold ${ctx.thresholdMs}ms` +
+      (ctx.fromLedger !== undefined ? ` (from ledger ${ctx.fromLedger})` : ""),
+  );
 }
 
 /** One ledger's event batch was processed. */

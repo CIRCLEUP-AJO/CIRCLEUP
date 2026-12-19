@@ -480,3 +480,69 @@ export const POLL_BACKOFF_MULTIPLIER = parsePollBackoffMultiplier(
 export const BACKFILL_MAX_LEDGERS = boundedInteger("BACKFILL_MAX_LEDGERS", process.env.BACKFILL_MAX_LEDGERS, 100, 10000);
 export const BACKFILL_MAX_EVENTS = boundedInteger("BACKFILL_MAX_EVENTS", process.env.BACKFILL_MAX_EVENTS, 10000, 100000);
 export const BACKFILL_MAX_PAGES = boundedInteger("BACKFILL_MAX_PAGES", process.env.BACKFILL_MAX_PAGES, 100, 1000);
+
+// ── Poll-cycle watchdog ───────────────────────────────────────────────────────
+// POLL_CYCLE_WARN_MS: when a single poll cycle (RPC fetch + DB write) exceeds
+// this duration a structured warning is emitted at the "warn" level so
+// operators can observe and alert on slow or stuck cycles before they delay
+// shutdown or cascade into the backoff state.
+//
+// A cycle that hangs without rejecting is the primary risk: exponential
+// backoff only fires after a failure, so a cycle that just takes a very long
+// time (e.g. an RPC call that never returns, or a DB write waiting on a lock)
+// is invisible without a watchdog.
+//
+// Setting this below POLL_INTERVAL_MS would fire on nearly every healthy
+// cycle; we default to 4× the default poll interval (20 s) which covers
+// several RPC retries + a DB commit while still giving operators an early
+// signal before the SHUTDOWN_GRACE_PERIOD_MS is reached.
+//
+// 0 disables the watchdog warning.  Range: [0, 300_000].  Default: 20_000 ms.
+export function parsePollCycleWarnMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 20_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 300_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be at most 300000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+// ── RPC call timeout ──────────────────────────────────────────────────────────
+// POLL_RPC_TIMEOUT_MS bounds each individual Soroban RPC call (getLatestLedger
+// and each getEvents page) so a call that connects but never receives a
+// response does not hold the poll cycle open indefinitely.
+//
+// This is applied as an AbortSignal.timeout() on the underlying fetch inside
+// withRpcRetry.  It caps one attempt, not the total retry budget; each retry
+// starts a fresh timeout.  Set to 0 to rely on the OS/network stack's own
+// connection timeout instead.
+//
+// The value must be large enough to accommodate slow Soroban RPCs under load
+// (observed p99 ~8 s) while still allowing a failed attempt to be retried
+// within the poll interval.  Default: 30_000 ms (covers RPC_RETRY_MAX_ATTEMPTS
+// retries of 4× before the poll cycle gives up).  Range: [0, 120_000].
+export function parsePollRpcTimeoutMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 30_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 120_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be at most 120000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+export const POLL_CYCLE_WARN_MS = parsePollCycleWarnMs(process.env.POLL_CYCLE_WARN_MS);
+export const POLL_RPC_TIMEOUT_MS = parsePollRpcTimeoutMs(process.env.POLL_RPC_TIMEOUT_MS);
