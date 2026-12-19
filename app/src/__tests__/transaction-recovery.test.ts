@@ -36,6 +36,28 @@ describe('read-only recovery categories', () => {
     expect(await lookupTransactionStatus('ab'.repeat(32))).toBe('success');
     expect(rpc.sendTransaction).not.toHaveBeenCalled();
   });
+  it('confirms a timed-out transaction by hash without a second write', async () => {
+    const hash = 'cd'.repeat(32);
+    rpc.getTransaction.mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'SUCCESS' });
+    expect(await lookupTransactionStatus(hash, true)).toBe('pending');
+    expect(await lookupTransactionStatus(hash, true)).toBe('success');
+    expect(wallet.signTransaction).not.toHaveBeenCalled();
+    expect(rpc.sendTransaction).not.toHaveBeenCalled();
+  });
+  it('surfaces a duplicate attempt rejection without resubmitting', async () => {
+    const hash = 'ef'.repeat(32);
+    rpc.getTransaction.mockResolvedValue({ status: 'FAILED' });
+    expect(await lookupTransactionStatus(hash, true)).toBe('failed');
+    expect(wallet.signTransaction).not.toHaveBeenCalled();
+    expect(rpc.sendTransaction).not.toHaveBeenCalled();
+  });
+  it('reports an unavailable status endpoint without signing or sending', async () => {
+    const hash = '12'.repeat(32);
+    rpc.getTransaction.mockRejectedValue(new Error('status endpoint down'));
+    expect(await lookupTransactionStatus(hash, true)).toBe('unavailable');
+    expect(wallet.signTransaction).not.toHaveBeenCalled();
+    expect(rpc.sendTransaction).not.toHaveBeenCalled();
+  });
 });
 describe('identity gates', () => {
   it('does not prompt when the current account differs from the prepared identity', async () => {

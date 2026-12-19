@@ -27,6 +27,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { rpc as SorobanRpc, xdr } from "@stellar/stellar-sdk";
 import { CircleUpClient, type PollConfig } from "../client";
 import { isTxSuccess, isTxFailure } from "../types";
+import { recoverTransaction } from "../recovery";
 import {
   CIRCLE_ADDR,
   FAST_POLL,
@@ -585,5 +586,80 @@ describe("buildAndSend — return value decoding", () => {
     // confirmed payout into a reported failure.
     expect(isTxSuccess(result)).toBe(true);
     if (isTxSuccess(result)) expect(result.returnValue).toBeUndefined();
+  });
+});
+
+// ─── Safe recovery helper ─────────────────────────────────────────────────────
+
+describe("recoverTransaction — safe recovery without resubmission", () => {
+  const TX_HASH = "a".repeat(64);
+
+  /** Fails loudly if recovery ever tries to build or sign a new transaction. */
+  function forbidNewTransactions() {
+    const boom = () => {
+      throw new Error("recovery must never construct or sign a transaction");
+    };
+    vi.spyOn(SorobanRpc.Server.prototype, "sendTransaction").mockImplementation(boom);
+    vi.spyOn(SorobanRpc.Server.prototype, "simulateTransaction").mockImplementation(boom);
+    vi.spyOn(SorobanRpc.Server.prototype, "getAccount").mockImplementation(boom);
+  }
+
+  it("observes a confirmed transaction by hash after a client timeout", async () => {
+    forbidNewTransactions();
+    const getTxSpy = vi
+      .spyOn(SorobanRpc.Server.prototype, "getTransaction")
+      .mockResolvedValue(mockGetTxSuccess(99, xdr.ScVal.scvU32(5)));
+
+    const result = await recoverTransaction(SDK_CONFIG, TX_HASH, FAST_POLL);
+
+    expect(result.status).toBe("confirmed");
+    if (result.status === "confirmed") {
+      expect(result.txHash).toBe(TX_HASH);
+      expect(result.ledger).toBe(99);
+      expect(result.returnValue).toBe(5);
+    }
+    expect(getTxSpy).toHaveBeenCalledWith(TX_HASH);
+    // No second write: sendTransaction/simulateTransaction/getAccount were
+    // stubbed to throw and were never reached.
+    expect(SorobanRpc.Server.prototype.sendTransaction).not.toHaveBeenCalled();
+    expect(SorobanRpc.Server.prototype.simulateTransaction).not.toHaveBeenCalled();
+  });
+
+  it("reports the original outcome when a duplicate attempt is rejected by the contract guard", async () => {
+    forbidNewTransactions();
+    // The original transaction is already on-chain; a resubmission would be
+    // rejected by the contract's duplicate guard. Recovery reports the
+    // original outcome instead of attempting another write.
+    vi.spyOn(SorobanRpc.Server.prototype, "getTransaction").mockResolvedValue(
+      mockGetTxSuccess(55),
+    );
+
+    const result = await recoverTransaction(SDK_CONFIG, TX_HASH, FAST_POLL);
+
+    expect(result.status).toBe("confirmed");
+    if (result.status === "confirmed") {
+      expect(result.txHash).toBe(TX_HASH);
+      expect(result.ledger).toBe(55);
+    }
+    expect(SorobanRpc.Server.prototype.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it("returns 'unavailable' when the status endpoint cannot be reached", async () => {
+    forbidNewTransactions();
+    vi.spyOn(SorobanRpc.Server.prototype, "getTransaction").mockRejectedValue(
+      new Error("status endpoint unavailable"),
+    );
+
+    const result = await recoverTransaction(SDK_CONFIG, TX_HASH, FAST_POLL);
+
+    expect(result.status).toBe("unavailable");
+    if (result.status === "unavailable") {
+      expect(result.txHash).toBe(TX_HASH);
+      expect(result.errorMessage).toContain("status endpoint unavailable");
+    }
+    // Recovery must not fall back to constructing or signing a new transaction.
+    expect(SorobanRpc.Server.prototype.sendTransaction).not.toHaveBeenCalled();
+    expect(SorobanRpc.Server.prototype.simulateTransaction).not.toHaveBeenCalled();
+    expect(SorobanRpc.Server.prototype.getAccount).not.toHaveBeenCalled();
   });
 });

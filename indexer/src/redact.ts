@@ -103,3 +103,138 @@ export function redactTxHash(hash: unknown): string {
 export function formatAmount(stroops: bigint | string | number): string {
   return `[${stroops.toString()} stroops]`;
 }
+
+// ─── Failed-event payload redaction ───────────────────────────────────────────
+
+/**
+ * Keys whose values are treated as secrets and always replaced with a fixed
+ * placeholder before a failed-event payload is persisted or logged.
+ *
+ * Matching is case-insensitive and substring-based so that variants such as
+ * "apiKey", "API_SECRET", "x-auth-token" or "private_key" are all caught.
+ */
+const SECRET_KEY_PATTERNS: readonly RegExp[] = [
+  /secret/i,
+  /passw(or)?d/i,
+  /token/i,
+  /api[-_]?key/i,
+  /private[-_]?key/i,
+  /seed/i,
+  /mnemonic/i,
+  /credential/i,
+  /authorization/i,
+  /auth[-_]?header/i,
+  /signature/i,
+  /cookie/i,
+];
+
+/** Placeholder written in place of any redacted secret value. */
+export const REDACTED_PLACEHOLDER = "[REDACTED]";
+
+/** Returns true when a payload key name looks like it carries a secret. */
+export function isSecretKey(key: string): boolean {
+  return SECRET_KEY_PATTERNS.some((re) => re.test(key));
+}
+
+/**
+ * Maximum depth walked when redacting a failed-event payload.  Deeper
+ * structures are replaced with a truncation marker so that a hostile or
+ * accidentally recursive payload cannot exhaust the stack.
+ */
+const MAX_REDACT_DEPTH = 8;
+
+/**
+ * Maximum number of array elements / object keys retained per container when
+ * redacting a failed-event payload.
+ */
+const MAX_REDACT_ITEMS = 64;
+
+/**
+ * Maximum length of any single string value retained in a redacted payload.
+ * Longer strings are truncated with an ellipsis marker.
+ */
+const MAX_REDACT_STRING_LENGTH = 512;
+
+/**
+ * Recursively redact a failed-event payload so it is safe to persist and to
+ * surface in operator diagnostics.
+ *
+ * Rules applied, in order:
+ *   1. Secret-looking keys (see {@link isSecretKey}) are replaced wholesale
+ *      with {@link REDACTED_PLACEHOLDER}; their values are never inspected.
+ *   2. Stellar addresses are shortened via {@link redactAddress}.
+ *   3. Transaction hashes are shortened via {@link redactTxHash}.
+ *   4. Strings that embed an address or tx hash are scrubbed in place.
+ *   5. Strings longer than {@link MAX_REDACT_STRING_LENGTH} are truncated.
+ *   6. Containers are bounded to {@link MAX_REDACT_ITEMS} entries and
+ *      {@link MAX_REDACT_DEPTH} levels; excess is replaced with a marker.
+ *   7. Bigints are rendered as strings; functions/symbols are dropped.
+ *
+ * The input is never mutated; a fresh structure is returned.
+ */
+export function redactFailedEventPayload(
+  value: unknown,
+  depth = 0,
+): unknown {
+  if (value === null || value === undefined) return value;
+
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "function" || typeof value === "symbol") {
+    return "[UNSERIALIZABLE]";
+  }
+
+  if (typeof value === "string") {
+    return redactString(value);
+  }
+
+  if (depth >= MAX_REDACT_DEPTH) return "[TRUNCATED_DEPTH]";
+
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    const limit = Math.min(value.length, MAX_REDACT_ITEMS);
+    for (let i = 0; i < limit; i++) {
+      out.push(redactFailedEventPayload(value[i], depth + 1));
+    }
+    if (value.length > limit) out.push("[TRUNCATED_ITEMS]");
+    return out;
+  }
+
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    const entries = Object.entries(value as Record<string, unknown>);
+    const limit = Math.min(entries.length, MAX_REDACT_ITEMS);
+    for (let i = 0; i < limit; i++) {
+      const [k, v] = entries[i];
+      if (isSecretKey(k)) {
+        out[k] = REDACTED_PLACEHOLDER;
+      } else {
+        out[k] = redactFailedEventPayload(v, depth + 1);
+      }
+    }
+    if (entries.length > limit) out["[TRUNCATED_ITEMS]"] = true;
+    return out;
+  }
+
+  return "[UNSERIALIZABLE]";
+}
+
+/**
+ * Scrub a single string value: shorten embedded addresses and tx hashes,
+ * then bound the length.
+ */
+function redactString(input: string): string {
+  let out = input;
+
+  // Replace embedded Stellar addresses (G-/C- strkeys).
+  out = out.replace(/[GC][A-Z2-7]{55}/g, (m) => redactAddress(m));
+
+  // Replace embedded 64-hex tx hashes.
+  out = out.replace(/\b[0-9a-fA-F]{64}\b/g, (m) => redactTxHash(m));
+
+  if (out.length > MAX_REDACT_STRING_LENGTH) {
+    out = `${out.slice(0, MAX_REDACT_STRING_LENGTH)}…[TRUNCATED]`;
+  }
+
+  return out;
+}

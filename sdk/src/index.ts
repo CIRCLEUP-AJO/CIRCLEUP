@@ -17,7 +17,9 @@
 //                  boundary for SDK-assisted signing (no browser globals)
 //   Recovery       isRetryable, CircleUpClient.lookupTransaction,
 //                  CircleUpClient.waitForTransaction, SubmissionDiagnostics,
-//                  TxLookup, RETRY_POLICY (stage-by-stage retry rules)
+//                  TxLookup, RETRY_POLICY (stage-by-stage retry rules),
+//                  recoverTransaction (observe-by-hash / refresh-read helper
+//                  that never constructs or signs a new transaction)
 //   Lifecycle      txLifecycleFromResult, txLifecycleFromLookup, TxLifecycle —
 //                  submitted / pending / confirmed / failed / unavailable
 //   Error taxonomy SdkError, classifySdkError, classifyTxFailure,
@@ -201,6 +203,17 @@ export {
   sanitizeUrlForDiagnostic,
 } from "./transportPolicy";
 export type { TransportPolicyOptions, UrlValidationResult } from "./transportPolicy";
+
+// Safe transaction recovery (issue #921 / #85).
+export { recoverTransaction } from "./recovery";
+export type {
+  RecoveryOptions,
+  RecoveryResult,
+  RecoveryOutcome,
+  WriteOperation,
+  WriteIdempotency,
+  WriteIdempotencyClass,
+} from "./recovery";
 
 // ── Deprecated — planned removal in 0.4.0 (issue #909) ───────────────────────
 export type { CircleDetailResponse } from "./types";

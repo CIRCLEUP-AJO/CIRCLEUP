@@ -80,6 +80,109 @@ export function hasDisposableFlag(argv: readonly string[] = process.argv): boole
 }
 
 /**
+ * The deployment identity that a database is bound to.
+ *
+ * `contracts` is the canonical, sorted, lower-cased set of contract addresses
+ * the indexer was configured with.  Two configurations are considered the
+ * same deployment only when both the network and the full contract set match.
+ */
+export interface DeploymentIdentity {
+  network: string;
+  contracts: string[];
+}
+
+/** Normalize a deployment identity so comparisons are order/format stable. */
+export function normalizeDeploymentIdentity(
+  identity: DeploymentIdentity,
+): DeploymentIdentity {
+  const network = identity.network.trim().toLowerCase();
+  const contracts = Array.from(
+    new Set(
+      identity.contracts
+        .map((c) => c.trim().toLowerCase())
+        .filter((c) => c.length > 0),
+    ),
+  ).sort();
+  return { network, contracts };
+}
+
+/** Stable string key for a normalized deployment identity. */
+export function deploymentIdentityKey(identity: DeploymentIdentity): string {
+  const normalized = normalizeDeploymentIdentity(identity);
+  return `${normalized.network}|${normalized.contracts.join(",")}`;
+}
+
+/** Return true when two deployment identities describe the same deployment. */
+export function isSameDeployment(
+  a: DeploymentIdentity,
+  b: DeploymentIdentity,
+): boolean {
+  return deploymentIdentityKey(a) === deploymentIdentityKey(b);
+}
+
+/**
+ * Minimal persistence surface required by the deployment guard.  Implemented
+ * by the indexer's database layer; kept as an interface so the guard can be
+ * unit-tested without a live Postgres instance.
+ */
+export interface DeploymentMetadataStore {
+  /** Read the stored deployment identity, or null if the DB is uninitialized. */
+  readDeploymentIdentity(): Promise<DeploymentIdentity | null>;
+  /** Persist the deployment identity for a freshly initialized database. */
+  writeDeploymentIdentity(identity: DeploymentIdentity): Promise<void>;
+}
+
+/**
+ * Enforce the single-deployment-per-database invariant at startup.
+ *
+ * - If the database has no recorded deployment identity, the configured
+ *   identity is persisted and startup proceeds.
+ * - If the database already records an identical identity, startup proceeds.
+ * - If the database records a different network or contract set, this throws
+ *   (fail closed) so records from distinct deployments can never be mixed.
+ *
+ * @param store      Persistence surface backed by the `indexer_deployment` table.
+ * @param configured The deployment identity derived from indexer configuration.
+ */
+export async function assertDeploymentIdentity(
+  store: DeploymentMetadataStore,
+  configured: DeploymentIdentity,
+): Promise<void> {
+  const normalized = normalizeDeploymentIdentity(configured);
+
+  if (!normalized.network) {
+    throw new Error(
+      `[db-guard] Deployment identity is missing a network. ` +
+        `Refusing to start: the indexer must be configured with an explicit network.`,
+    );
+  }
+
+  const existing = await store.readDeploymentIdentity();
+
+  if (existing === null) {
+    await store.writeDeploymentIdentity(normalized);
+    return;
+  }
+
+  const existingNormalized = normalizeDeploymentIdentity(existing);
+  if (isSameDeployment(existingNormalized, normalized)) {
+    return;
+  }
+
+  throw new Error(
+    `[db-guard] Refusing to start: database is bound to a different deployment.\n` +
+      `  Database network:   ${existingNormalized.network}\n` +
+      `  Configured network: ${normalized.network}\n` +
+      `  Database contracts:   [${existingNormalized.contracts.join(", ")}]\n` +
+      `  Configured contracts: [${normalized.contracts.join(", ")}]\n\n` +
+      `The indexer supports one deployment per database. Rows carry no network\n` +
+      `or deployment column, so starting against this database would mix records\n` +
+      `from distinct deployments. Provision a separate database for the new\n` +
+      `deployment, or reset the existing one if its records are disposable.`,
+  );
+}
+
+/**
  * Parse a postgres connection string into its host and database components.
  *
  * Accepts both URL format (postgres://user:pass@host:port/dbname) and the

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { pool, withPoolCleanup, connectWithRetry } from "./pool";
+import { config } from "../config";
 
 const migrationsDir = path.join(__dirname, "migrations");
 
@@ -389,6 +390,12 @@ export async function runMigrations(): Promise<MigrationStatus> {
     );
   }
   try {
+    // ── Deployment identity guard ───────────────────────────────────────────
+    // Fail fast if this database is already bound to a different deployment.
+    // Checked before any schema work so a misconfigured indexer cannot write
+    // a single row into another deployment's database.
+    await assertDeploymentIdentity(client);
+
     // ── Base schema ─────────────────────────────────────────────────────────
     const schemaPath = path.join(__dirname, "schema.sql");
     const schemaSql = fs.readFileSync(schemaPath, "utf-8");
@@ -474,6 +481,7 @@ if (require.main === module) {
     assertDestructiveGuard();
 
     await runMigrations();
+    await ensureDeploymentIdentity();
     return 0;
   }
 
