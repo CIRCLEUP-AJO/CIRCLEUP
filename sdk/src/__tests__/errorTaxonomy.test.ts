@@ -160,6 +160,106 @@ describe("classifySdkError — thrown provider errors", () => {
   });
 });
 
+describe("contract error code coverage", () => {
+  // Every documented contract error code — when wrapped in a simulation_failed
+  // TxFailure with a contractError — must produce code: "contract_error".
+  //
+  // Source of truth: docs/CONTRACT_ERRORS.md and contractStorageCompatibility.test.ts.
+
+  const allDocumentedCodes: Array<{ contract: "circle" | "factory" | "reputation"; method: string; code: number }> = [
+    // InitError (circle initialize) — codes 1–14
+    { contract: "circle", method: "initialize", code: 1 },
+    { contract: "circle", method: "initialize", code: 2 },
+    { contract: "circle", method: "initialize", code: 3 },
+    { contract: "circle", method: "initialize", code: 4 },
+    { contract: "circle", method: "initialize", code: 5 },
+    { contract: "circle", method: "initialize", code: 6 },
+    { contract: "circle", method: "initialize", code: 7 },
+    { contract: "circle", method: "initialize", code: 8 },
+    { contract: "circle", method: "initialize", code: 9 },
+    { contract: "circle", method: "initialize", code: 10 },
+    { contract: "circle", method: "initialize", code: 11 },
+    { contract: "circle", method: "initialize", code: 12 },
+    { contract: "circle", method: "initialize", code: 13 },
+    { contract: "circle", method: "initialize", code: 14 },
+    // FactoryError (create_circle) — codes 100–107
+    { contract: "factory", method: "create_circle", code: 100 },
+    { contract: "factory", method: "create_circle", code: 101 },
+    { contract: "factory", method: "create_circle", code: 102 },
+    { contract: "factory", method: "create_circle", code: 103 },
+    { contract: "factory", method: "create_circle", code: 104 },
+    { contract: "factory", method: "create_circle", code: 105 },
+    { contract: "factory", method: "create_circle", code: 106 },
+    { contract: "factory", method: "create_circle", code: 107 },
+    // FactoryError (factory initialize) — codes 108–109
+    { contract: "factory", method: "initialize", code: 108 },
+    { contract: "factory", method: "initialize", code: 109 },
+    // ContractError (circle mutations) — codes 1–14
+    { contract: "circle", method: "join", code: 1 },
+    { contract: "circle", method: "join", code: 2 },
+    { contract: "circle", method: "join", code: 3 },
+    { contract: "circle", method: "join", code: 4 },
+    { contract: "circle", method: "join", code: 5 },
+    { contract: "circle", method: "join", code: 6 },
+    { contract: "circle", method: "join", code: 7 },
+    { contract: "circle", method: "join", code: 8 },
+    { contract: "circle", method: "join", code: 9 },
+    { contract: "circle", method: "join", code: 10 },
+    { contract: "circle", method: "join", code: 11 },
+    { contract: "circle", method: "join", code: 12 },
+    { contract: "circle", method: "join", code: 13 },
+    { contract: "circle", method: "join", code: 14 },
+    // PauseError (circle pause/resume) — codes 1–4
+    { contract: "circle", method: "pause", code: 1 },
+    { contract: "circle", method: "pause", code: 2 },
+    { contract: "circle", method: "resume", code: 3 },
+    { contract: "circle", method: "pause", code: 4 },
+    // CloseError (circle close) — codes 1–4
+    { contract: "circle", method: "close", code: 1 },
+    { contract: "circle", method: "close", code: 2 },
+    { contract: "circle", method: "close", code: 3 },
+    { contract: "circle", method: "close", code: 4 },
+    // ReputationError — codes 1–8
+    { contract: "reputation", method: "increment", code: 1 },
+    { contract: "reputation", method: "add_authorized_caller", code: 2 },
+    { contract: "reputation", method: "remove_authorized_caller", code: 3 },
+    { contract: "reputation", method: "increment", code: 4 },
+    { contract: "reputation", method: "add_authorized_caller", code: 5 },
+    { contract: "reputation", method: "increment", code: 6 },
+    { contract: "reputation", method: "initialize", code: 7 },
+    { contract: "reputation", method: "initialize", code: 8 },
+  ];
+
+  it("every documented error code wrapped in simulation_failed produces code: contract_error", () => {
+    for (const { contract, method, code } of allDocumentedCodes) {
+      const f = failure("simulation_failed", {
+        txHash: "",
+        contractError: { contract, method, code, category: "unknown", message: `code ${code}` },
+      });
+      const info = classifyTxFailure(f);
+      expect(info.code).toBe("contract_error");
+    }
+  });
+
+  it("an unrecognized numeric code (e.g. 999) in contractError still produces code: contract_error", () => {
+    // Knowing a contractError is present means the simulation decoded a typed
+    // contract error — it is more specific than a generic simulation failure
+    // regardless of whether the SDK knows the specific variant.
+    const f = failure("simulation_failed", {
+      txHash: "",
+      contractError: { contract: "circle", method: "join", code: 999, category: "unknown", message: "Contract error code 999" },
+    });
+    expect(classifyTxFailure(f).code).toBe("contract_error");
+  });
+
+  it("simulation_failed WITHOUT contractError produces code: simulation_failed (not contract_error)", () => {
+    // A generic simulation failure with no decoded contractError remains
+    // simulation_failed — there is no evidence of a typed contract error.
+    const f = failure("simulation_failed", { txHash: "" });
+    expect(classifyTxFailure(f).code).toBe("simulation_failed");
+  });
+});
+
 describe("SdkError", () => {
   it("carries the stable fields and keeps the raw cause out of JSON", () => {
     const raw = new Error(`rpc body ${SECRET}`);

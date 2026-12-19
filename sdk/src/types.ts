@@ -54,6 +54,8 @@ export {
   decodeU32, decodeBigInt, decodeI128, decodeU64, decodeU32InRange,
   decodeRecord, decodeBoolean, decodeAddress, decodeAddressList,
   mapRawConfig, mapRawRoundState, mapRawCirclePage, assertValidCircleStatus,
+  validateExactAmount, validateExactAmountNonZero, usdcStringToStroops,
+  validateDeadlineLedgers,
 } from './validators';
 export type {
   CircleStatus,
