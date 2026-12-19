@@ -12,6 +12,8 @@ import {
   checkSdkCompatibilityNotes,
   checkArtifactHashDocumentation,
   checkHttpContractDeprecation,
+  checkReleaseNoteCoverage,
+  RELEASE_NOTE_CATEGORIES,
 } from "./release-check";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -231,5 +233,92 @@ test("checkHttpContractDeprecation: failure message names app, SDK, and external
 
 test("checkHttpContractDeprecation: skipped when no [Unreleased] section", () => {
   const result = checkHttpContractDeprecation("# Changelog\n\n## [0.1.0]\n- init\n", true);
+  assert.equal(result.pass, true, "Missing [Unreleased] → check skipped (passes)");
+});
+
+// ── checkReleaseNoteCoverage ──────────────────────────────────────────────────
+
+test("checkReleaseNoteCoverage: exposes the agreed release-note categories", () => {
+  for (const category of [
+    "contract",
+    "api",
+    "env",
+    "migration",
+    "user-visible",
+  ]) {
+    assert.ok(
+      RELEASE_NOTE_CATEGORIES.includes(category),
+      `Category '${category}' must be part of the agreed release-note categories`,
+    );
+  }
+});
+
+test("checkReleaseNoteCoverage: passes when no release-relevant labels are present", () => {
+  const result = checkReleaseNoteCoverage(makeChangelog("### Added\n- some app change\n"), []);
+  assert.equal(result.pass, true, "No release-relevant labels → no note required");
+});
+
+test("checkReleaseNoteCoverage: fails when a required category label has no changelog entry", () => {
+  const content = makeChangelog("### Added\n- some app change\n");
+  const result = checkReleaseNoteCoverage(content, ["contract"]);
+  assert.equal(result.pass, false, "Contract label without changelog entry → must fail");
+  assert.ok(
+    result.message.includes("contract"),
+    "Message must name the missing release-note category",
+  );
+});
+
+test("checkReleaseNoteCoverage: passes when a required category label has a changelog entry", () => {
+  const content = makeChangelog("### Changed\n- Updated circle contract validation rules\n");
+  const result = checkReleaseNoteCoverage(content, ["contract"]);
+  assert.equal(result.pass, true, "Contract label with changelog entry → passes");
+});
+
+test("checkReleaseNoteCoverage: requires notes for API, env, migration, and user-visible labels", () => {
+  const content = makeChangelog("### Added\n- unrelated internal refactor\n");
+  for (const label of ["api", "env", "migration", "user-visible"]) {
+    const result = checkReleaseNoteCoverage(content, [label]);
+    assert.equal(result.pass, false, `Label '${label}' without changelog entry → must fail`);
+  }
+});
+
+test("checkReleaseNoteCoverage: routine test-only changes remain unblocked", () => {
+  const content = makeChangelog("### Added\n- some app change\n");
+  const result = checkReleaseNoteCoverage(content, ["test-only"]);
+  assert.equal(result.pass, true, "Test-only label → no release note required");
+});
+
+test("checkReleaseNoteCoverage: optional labels do not require a changelog entry", () => {
+  const content = makeChangelog("### Added\n- some app change\n");
+  const result = checkReleaseNoteCoverage(content, ["docs", "internal"]);
+  assert.equal(result.pass, true, "Optional labels → no release note required");
+});
+
+test("checkReleaseNoteCoverage: explicitly not-applicable marker satisfies the requirement", () => {
+  const content = makeChangelog(
+    "### Changed\n- Internal refactor. Release note: not applicable (no user-visible effect).\n",
+  );
+  const result = checkReleaseNoteCoverage(content, ["user-visible"]);
+  assert.equal(result.pass, true, "Explicit not-applicable marker → passes");
+});
+
+test("checkReleaseNoteCoverage: does not enforce exact prose", () => {
+  const content = makeChangelog(
+    "### Changed\n- Environment variable `FOO_TIMEOUT` now defaults to 30s instead of 10s.\n",
+  );
+  const result = checkReleaseNoteCoverage(content, ["env"]);
+  assert.equal(result.pass, true, "Any prose describing the change satisfies the check");
+});
+
+test("checkReleaseNoteCoverage: security-sensitive fixes can be recorded without details", () => {
+  const content = makeChangelog(
+    "### Security\n- Security fix for a contract validation issue. Details withheld until coordinated disclosure completes.\n",
+  );
+  const result = checkReleaseNoteCoverage(content, ["contract", "security"]);
+  assert.equal(result.pass, true, "Security-sensitive note without premature disclosure → passes");
+});
+
+test("checkReleaseNoteCoverage: skipped when no [Unreleased] section", () => {
+  const result = checkReleaseNoteCoverage("# Changelog\n\n## [0.1.0]\n- init\n", ["contract"]);
   assert.equal(result.pass, true, "Missing [Unreleased] → check skipped (passes)");
 });

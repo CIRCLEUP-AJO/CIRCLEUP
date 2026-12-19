@@ -13,7 +13,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,16 +44,22 @@ export interface CheckOutcome {
   exitCode?: number;
   durationMs: number;
   skipReason?: string;
+  /** Command line that was executed (or would have been), for summaries. */
+  command?: string;
 }
 
 export interface RunOptions {
   exec?: (command: string, args: string[], options: { cwd?: string; env?: Record<string, string> }) => number;
   log?: (message: string) => void;
+  /** Optional path to write a concise, redacted job summary (e.g. $GITHUB_STEP_SUMMARY). */
+  summaryPath?: string;
 }
 
 export interface RunResult {
   outcomes: CheckOutcome[];
   exitCode: number;
+  /** Concise, redacted summary of executed checks and outcomes. */
+  summary: string;
 }
 
 const repoRoot = join(__dirname, '..', '..');
@@ -159,6 +165,99 @@ export function parseTier(argv: string[]): Tier {
   throw new Error(`Unknown verification tier "${value}". Expected "fast" or "full".`);
 }
 
+const REDACTED = '[REDACTED]';
+
+/**
+ * Environment variable names whose values must never appear in summaries.
+ * Matches common credential/secret naming conventions.
+ */
+const SENSITIVE_ENV_PATTERN = /(secret|token|password|passwd|credential|api[_-]?key|private[_-]?key|auth|database_url|dsn|session|cookie)/i;
+
+function collectSensitiveValues(): string[] {
+  const values: string[] = [];
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!value || value.length < 4) {
+      continue;
+    }
+    if (SENSITIVE_ENV_PATTERN.test(key)) {
+      values.push(value);
+    }
+  }
+  // Longest first so partial overlaps are redacted deterministically.
+  return values.sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Redacts sensitive environment values and credential-looking substrings from text.
+ * Never dumps the environment; only scrubs known secret values and common token shapes.
+ */
+export function redactSummary(text: string, sensitiveValues: string[] = collectSensitiveValues()): string {
+  let result = text;
+  for (const value of sensitiveValues) {
+    if (value && result.includes(value)) {
+      result = result.split(value).join(REDACTED);
+    }
+  }
+  // Scrub common credential shapes even if they were not present in the environment.
+  result = result.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`);
+  result = result.replace(/\b(gh[pousr]_[A-Za-z0-9]{10,}|npm_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9]{10,})\b/g, REDACTED);
+  result = result.replace(/([a-z][a-z0-9+.-]*:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, `$1$2:${REDACTED}@`);
+  return result;
+}
+
+function formatDuration(durationMs: number): string {
+  if (durationMs < 1000) {
+    return `${durationMs}ms`;
+  }
+  return `${(durationMs / 1000).toFixed(1)}s`;
+}
+
+/**
+ * Builds a concise, redacted summary of executed checks and outcomes.
+ * Reports commands and outcomes only; never includes environment values or credentials.
+ */
+export function buildSummary(tier: Tier, outcomes: CheckOutcome[]): string {
+  const passed = outcomes.filter((o) => o.status === 'pass');
+  const failedChecks = outcomes.filter((o) => o.status === 'fail');
+  const skipped = outcomes.filter((o) => o.status === 'skip');
+  const notRun = outcomes.filter((o) => o.status === 'not-run');
+  const totalDurationMs = outcomes.reduce((sum, o) => sum + o.durationMs, 0);
+
+  const lines: string[] = [];
+  lines.push(`## CircleUp verification (tier: ${tier})`);
+  lines.push('');
+  lines.push(
+    `Result: ${failedChecks.length > 0 ? 'FAILED' : 'PASSED'} — ` +
+      `${passed.length} passed, ${failedChecks.length} failed, ${skipped.length} skipped, ` +
+      `${notRun.length} not run (total ${formatDuration(totalDurationMs)})`,
+  );
+  lines.push('');
+  lines.push('| Status | Check | Command | Duration |');
+  lines.push('| --- | --- | --- | --- |');
+  for (const outcome of outcomes) {
+    const statusLabel =
+      outcome.status === 'pass'
+        ? 'PASS'
+        : outcome.status === 'fail'
+          ? `FAIL (exit ${outcome.exitCode})`
+          : outcome.status === 'skip'
+            ? 'SKIP'
+            : 'NOT RUN';
+    const command = outcome.command ? `\`${outcome.command}\`` : '—';
+    const duration = outcome.status === 'pass' || outcome.status === 'fail' ? formatDuration(outcome.durationMs) : '—';
+    lines.push(`| ${statusLabel} | ${outcome.label} | ${command} | ${duration} |`);
+  }
+  if (skipped.length > 0) {
+    lines.push('');
+    lines.push('Skipped prerequisites:');
+    for (const outcome of skipped) {
+      lines.push(`- ${outcome.label}: ${outcome.skipReason ?? 'prerequisite not met'}`);
+    }
+  }
+  lines.push('');
+  return redactSummary(lines.join('\n'));
+}
+
 function defaultExec(
   command: string,
   args: string[],
@@ -188,29 +287,30 @@ export function runVerification(tier: Tier, options: RunOptions = {}): RunResult
   log(`Running ${checks.length} check(s) in deterministic order.`);
 
   for (const check of checks) {
+    const commandLine = `${check.command} ${check.args.join(' ')}`;
     if (failed) {
-      outcomes.push({ id: check.id, label: check.label, status: 'not-run', durationMs: 0 });
+      outcomes.push({ id: check.id, label: check.label, status: 'not-run', durationMs: 0, command: commandLine });
       continue;
     }
 
     if (check.prerequisite && !check.prerequisite.isAvailable()) {
       const skipReason = `prerequisite not met: ${check.prerequisite.description}`;
       log(`[SKIP] ${check.label} — ${skipReason}`);
-      outcomes.push({ id: check.id, label: check.label, status: 'skip', durationMs: 0, skipReason });
+      outcomes.push({ id: check.id, label: check.label, status: 'skip', durationMs: 0, skipReason, command: commandLine });
       continue;
     }
 
-    log(`[RUN ] ${check.label} (${check.command} ${check.args.join(' ')})`);
+    log(`[RUN ] ${check.label} (${commandLine})`);
     const startedAt = Date.now();
     const exitCode = exec(check.command, check.args, { cwd: check.cwd, env: check.env });
     const durationMs = Date.now() - startedAt;
 
     if (exitCode === 0) {
       log(`[PASS] ${check.label} (${durationMs}ms)`);
-      outcomes.push({ id: check.id, label: check.label, status: 'pass', exitCode, durationMs });
+      outcomes.push({ id: check.id, label: check.label, status: 'pass', exitCode, durationMs, command: commandLine });
     } else {
       log(`[FAIL] ${check.label} (exit ${exitCode}, ${durationMs}ms)`);
-      outcomes.push({ id: check.id, label: check.label, status: 'fail', exitCode, durationMs });
+      outcomes.push({ id: check.id, label: check.label, status: 'fail', exitCode, durationMs, command: commandLine });
       failed = true;
     }
   }
@@ -241,7 +341,16 @@ export function runVerification(tier: Tier, options: RunOptions = {}): RunResult
     }
   }
 
-  return { outcomes, exitCode: failedChecks.length > 0 ? 1 : 0 };
+  const summary = buildSummary(tier, outcomes);
+  if (options.summaryPath) {
+    try {
+      appendFileSync(options.summaryPath, `${summary}\n`, 'utf8');
+    } catch (error) {
+      log(`[WARN] Unable to write job summary to ${options.summaryPath}: ${(error as Error).message}`);
+    }
+  }
+
+  return { outcomes, exitCode: failedChecks.length > 0 ? 1 : 0, summary };
 }
 
 function main(): void {
@@ -253,7 +362,12 @@ function main(): void {
     process.exit(1);
   }
 
-  const { exitCode } = runVerification(tier);
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY || undefined;
+  const { exitCode, summary } = runVerification(tier, { summaryPath });
+  if (!summaryPath) {
+    console.log('');
+    console.log(summary);
+  }
   process.exit(exitCode);
 }
 

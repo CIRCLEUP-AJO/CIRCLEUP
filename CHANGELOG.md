@@ -6,6 +6,85 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## Release Note Convention
+
+Every pull request records whether it needs a release note. This is a
+convention, not a prose check: CI only verifies that the marker is present and
+consistent with the declared change category, never the wording of the note.
+
+### Required categories
+
+A release note is required when a change affects any of the following:
+
+| Category | Marker value | Examples |
+| --- | --- | --- |
+| Contract behavior | `contract` | entry-point semantics, error codes, events, storage layout, authorization rules |
+| API changes | `api` | REST routes, response fields, SDK exports, wire formats, pagination |
+| Environment variables | `env` | new or renamed `NEXT_PUBLIC_*`, `DATABASE_URL`, RPC/timeout settings |
+| Migrations | `migration` | indexer SQL migrations, schema changes, replay requirements, deploy ordering |
+| User-visible flows | `ui` | app routes, form validation, wallet prompts, displayed amounts or states |
+
+### Pull request marker
+
+Add one line to the PR description (the PR template includes it):
+
+```
+release-note: required | not-applicable
+release-note-category: contract | api | env | migration | ui
+```
+
+- `release-note: required` — the PR adds an entry under `## [Unreleased]` in this
+  file, in the matching subsection (`Added`, `Changed`, `Fixed`, `Removed`).
+- `release-note: not-applicable` — no user-facing effect. Routine test-only
+  changes, refactors, comment and formatting edits, and internal tooling are
+  explicitly not-applicable and stay unblocked.
+- `release-note-category` is required when the marker is `required`, and may be
+  omitted (or repeated) when it is `not-applicable`.
+
+The marker is authoritative. File paths are not used to infer release
+relevance, so a test-only change under `contracts/` or `sdk/` is not forced to
+carry a note, and a one-line change to a public response field is not missed
+because it lives in an unexpected directory.
+
+### Examples of adequate notes
+
+Adequate notes state the observable effect and, where relevant, the action a
+consumer must take. They do not need to match a template.
+
+- Contract behavior:
+  `- **Factory registry paging**: new get_circles_paginated(cursor, limit) returns a CirclePage. New errors: InvalidPageLimit (110), CursorOutOfRange (111). get_circles is unchanged.`
+- API change:
+  `- **Cursor pagination for history scans** (#898): GET /circles/:address/activity accepts an opaque ?cursor= token. ?page= is unchanged.`
+- Environment variable:
+  `- **Ledger timing**: seconds-per-ledger can now be set with NEXT_PUBLIC_SECONDS_PER_LEDGER; the default is unchanged.`
+- Migration:
+  `- **Indexer numeric wire format** (#897): GET /members/:member/circles now returns circle.deadline_ledger as a JSON integer. Run indexer migrations before deploying.`
+- User-visible flow:
+  `- **Address validation**: member rows on the create form now report a per-row error for mistyped or truncated addresses before the wallet prompt appears.`
+
+Insufficient notes are those that only restate the diff ("refactor client",
+"update tests", "fix bug") or that omit a required consumer action such as a
+migration step or a breaking response change.
+
+### Security-sensitive fixes
+
+Security fixes still need a release note, but the note must not disclose
+exploit details before a fix is deployed and users have had a chance to update.
+
+- Describe the affected surface and the observable impact, not the mechanism:
+  `- **Authorization check on settlement**: fixed a case where a non-member could trigger settlement. No action required for correctly configured deployments.`
+- Reference the private advisory or issue number instead of the reproduction
+  steps, and keep proof-of-concept details out of the changelog, PR body, and
+  commit messages.
+- If disclosure must wait until a coordinated release date, add the entry with
+  `release-note: required` and a placeholder body marked
+  `(details withheld until advisory publication)`, then fill it in when the
+  advisory is published. The marker still satisfies the check.
+- Follow the private reporting process in `SECURITY.md`; never open a public
+  issue or PR that includes the vulnerability details.
+
+---
+
 ## [Unreleased]
 
 ### Deployment Order Guidance

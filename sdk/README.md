@@ -101,3 +101,9 @@ For versioning guarantees, deprecation timelines, release checklists, and migrat
 
 Zero telemetry without opt-in `TxLogger`. Multi-client instances run completely isolated in the same process.
 
+## Test fixtures
+
+The SDK's contract XDR and transaction fixtures are canonical for the repository: other packages consume them rather than keeping their own copies. They are deterministic (regenerated output must be byte-identical) and synthetic — addresses are generated test keys, never real wallets, and no fixture may contain secrets, credential material, or unredacted production identifiers.
+
+For fixture ownership, how to regenerate or intentionally update a fixture when a schema changes, reviewer checks, and the redaction rules that apply across packages, see the [test-data and fixture ownership guide](../docs/FIXTURE_OWNERSHIP.md).
+
