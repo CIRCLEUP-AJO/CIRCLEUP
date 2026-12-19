@@ -197,4 +197,146 @@ describe("fetchAllEventsWithPagination", () => {
     assert.strictEqual(calls, 2);
 
   });
+
+  it("pages a full range when every page is exactly at the configured limit and ends with an empty page", async () => {
+    const page1 = [
+      makeMockEvent(100, "001-01", "c1"),
+      makeMockEvent(100, "001-02", "c1"),
+    ];
+    const page2 = [
+      makeMockEvent(101, "002-01", "c2"),
+      makeMockEvent(101, "002-02", "c2"),
+    ];
+
+    const calls: SorobanRpc.Server.GetEventsRequest[] = [];
+    const mockRpc = {
+      getEvents: async (req: SorobanRpc.Server.GetEventsRequest) => {
+        calls.push(req);
+        if (calls.length === 1) return { latestLedger: 105, events: page1 };
+        if (calls.length === 2) return { latestLedger: 105, events: page2 };
+        return { latestLedger: 105, events: [] };
+      },
+    };
+
+    const results = await fetchAllEventsWithPagination(mockRpc, {
+      fromLedger: 100,
+      toLedger: 101,
+      filters: [],
+      limit: 2,
+    });
+
+    assert.strictEqual(results.length, 4);
+    assert.deepStrictEqual(
+      results.map((e) => e.id),
+      ["001-01", "001-02", "002-01", "002-02"],
+    );
+    // Full pages at the limit must not be treated as terminal; an empty page confirms completion.
+    assert.strictEqual(calls.length, 3);
+    assert.strictEqual(calls[2].cursor, "c2");
+    assert.strictEqual(calls[2].startLedger, undefined);
+  });
+
+  it("does not advance the durable checkpoint until the whole range is paged, and resumes after a restart", async () => {
+    const page1 = [
+      makeMockEvent(100, "001-01", "c1"),
+      makeMockEvent(100, "001-02", "c1"),
+    ];
+    const page2 = [
+      makeMockEvent(101, "002-01", "c2"),
+      makeMockEvent(101, "002-02", "c2"),
+    ];
+    const page3 = [
+      makeMockEvent(102, "003-01", "c3"),
+    ];
+
+    // Simulate a durable checkpoint that is only updated after a complete range.
+    let durableCheckpoint: number | null = null;
+
+    const runCycle = async (rpc: { getEvents: (req: SorobanRpc.Server.GetEventsRequest) => Promise<unknown> }) => {
+      const events = await fetchAllEventsWithPagination(rpc as never, {
+        fromLedger: 100,
+        toLedger: 102,
+        filters: [],
+        limit: 2,
+      });
+      durableCheckpoint = 102;
+      return events;
+    };
+
+    // First process: fails on page 2, so checkpoint must remain unset.
+    let firstCalls = 0;
+    const failingRpc = {
+      getEvents: async () => {
+        firstCalls++;
+        if (firstCalls === 1) return { latestLedger: 105, events: page1 };
+        throw new Error("process crashed mid-range");
+      },
+    };
+
+    await assert.rejects(runCycle(failingRpc), /process crashed mid-range/);
+    assert.strictEqual(durableCheckpoint, null);
+
+    // Restarted process re-polls the same range from the beginning and completes it.
+    const seen: string[] = [];
+    let secondCalls = 0;
+    const restartedRpc = {
+      getEvents: async (req: SorobanRpc.Server.GetEventsRequest) => {
+        secondCalls++;
+        if (secondCalls === 1) {
+          assert.strictEqual(req.startLedger, 100);
+          assert.strictEqual(req.cursor, undefined);
+          return { latestLedger: 105, events: page1 };
+        }
+        if (secondCalls === 2) {
+          assert.strictEqual(req.cursor, "c1");
+          return { latestLedger: 105, events: page2 };
+        }
+        assert.strictEqual(req.cursor, "c2");
+        return { latestLedger: 105, events: page3 };
+      },
+    };
+
+    const events = await runCycle(restartedRpc);
+    for (const e of events) seen.push(e.id);
+
+    assert.deepStrictEqual(seen, ["001-01", "001-02", "002-01", "002-02", "003-01"]);
+    assert.strictEqual(durableCheckpoint, 102);
+  });
+
+  it("deduplicates events re-delivered across pages without losing any", async () => {
+    // Provider re-delivers the last event of page 1 at the start of page 2.
+    const page1 = [
+      makeMockEvent(100, "001-01", "c1"),
+      makeMockEvent(100, "001-02", "c1"),
+    ];
+    const page2 = [
+      makeMockEvent(100, "001-02", "c2"), // duplicate
+      makeMockEvent(101, "002-01", "c2"),
+    ];
+    const page3 = [
+      makeMockEvent(101, "002-01", "c3"), // duplicate
+      makeMockEvent(102, "003-01", "c3"),
+    ];
+
+    const calls: SorobanRpc.Server.GetEventsRequest[] = [];
+    const mockRpc = {
+      getEvents: async (req: SorobanRpc.Server.GetEventsRequest) => {
+        calls.push(req);
+        if (calls.length === 1) return { latestLedger: 105, events: page1 };
+        if (calls.length === 2) return { latestLedger: 105, events: page2 };
+        return { latestLedger: 105, events: page3 };
+      },
+    };
+
+    const results = await fetchAllEventsWithPagination(mockRpc, {
+      fromLedger: 100,
+      toLedger: 102,
+      filters: [],
+      limit: 2,
+    });
+
+    const ids = results.map((e) => e.id);
+    assert.deepStrictEqual(ids, ["001-01", "001-02", "002-01", "003-01"]);
+    assert.strictEqual(new Set(ids).size, ids.length);
+  });
 });

@@ -434,3 +434,78 @@ describe("#460 stroopsToUsdc — return type is always string", () => {
     }
   });
 });
+
+// ─── Issue #919: exact conversion vs. lossy display formatting ───────────────
+//
+// The SDK distinguishes exact stroop conversion from two-decimal display
+// formatting.  These tests pin that contract in both copies:
+//
+//   1. A value whose seventh decimal place is lost by a two-decimal
+//      presentation must still round-trip exactly through stroops.
+//   2. The lossy display formatter output must never be fed back into a write
+//      path (usdcToStroops) — doing so would silently change the amount.
+
+describe("#919 exact decimal strings round-trip through stroops (7th decimal preserved)", () => {
+  // 1.2345678 USDC — the 7th decimal place (8) is dropped by formatUsdc's
+  // two-decimal presentation, but must survive an exact round-trip.
+  const EXACT = "1.2345678";
+  const EXACT_STROOPS = 12_345_678n;
+
+  it("both copies convert the exact string to the exact stroop value", () => {
+    expect(appUsdcToStroops(EXACT)).toBe(EXACT_STROOPS);
+    expect(sdkUsdcToStroops(EXACT)).toBe(EXACT_STROOPS);
+  });
+
+  it("both copies round-trip the exact string back through stroopsToUsdc", () => {
+    expect(appStroopsToUsdc(EXACT_STROOPS)).toBe(EXACT);
+    expect(sdkStroopsToUsdc(EXACT_STROOPS)).toBe(EXACT);
+    expect(appUsdcToStroops(appStroopsToUsdc(EXACT_STROOPS))).toBe(EXACT_STROOPS);
+    expect(sdkUsdcToStroops(sdkStroopsToUsdc(EXACT_STROOPS))).toBe(EXACT_STROOPS);
+  });
+
+  it("the two-decimal display formatter loses the 7th decimal place in both copies", () => {
+    // Display-only: 1.2345678 → "1.23" (truncated, never rounded to "1.24")
+    expect(appFormatUsdc(EXACT_STROOPS)).toBe("1.23");
+    expect(sdkFormatUsdc(EXACT_STROOPS)).toBe("1.23");
+  });
+
+  it("feeding the display string back into a write path changes the amount (proves lossiness)", () => {
+    const appDisplay = appFormatUsdc(EXACT_STROOPS);
+    const sdkDisplay = sdkFormatUsdc(EXACT_STROOPS);
+
+    // The display string is NOT the transferable amount: it converts to a
+    // different stroop value, so it must never be reused in a write path.
+    expect(appUsdcToStroops(appDisplay)).not.toBe(EXACT_STROOPS);
+    expect(sdkUsdcToStroops(sdkDisplay)).not.toBe(EXACT_STROOPS);
+    expect(appUsdcToStroops(appDisplay)).toBe(12_300_000n);
+    expect(sdkUsdcToStroops(sdkDisplay)).toBe(12_300_000n);
+  });
+
+  it("sub-cent exact values are preserved exactly while displaying as '0.00'", () => {
+    // 0.0000001 USDC = 1 stroop: display is "0.00" but the exact value is 1n.
+    expect(appUsdcToStroops("0.0000001")).toBe(1n);
+    expect(sdkUsdcToStroops("0.0000001")).toBe(1n);
+    expect(appFormatUsdc(1n)).toBe("0.00");
+    expect(sdkFormatUsdc(1n)).toBe("0.00");
+    // Reusing the display string would zero out the amount entirely.
+    expect(appUsdcToStroops(appFormatUsdc(1n))).toBe(0n);
+    expect(sdkUsdcToStroops(sdkFormatUsdc(1n))).toBe(0n);
+  });
+
+  it("exact decimal strings round-trip identically across both copies for 7-dp values", () => {
+    const exactStrings = [
+      "0.0000001",
+      "0.1234567",
+      "1.2345678",
+      "12.3456789",
+      "999.9999999",
+    ];
+    for (const exact of exactStrings) {
+      const appStroops = appUsdcToStroops(exact);
+      const sdkStroops = sdkUsdcToStroops(exact);
+      expect(appStroops).toBe(sdkStroops);
+      expect(appStroopsToUsdc(appStroops)).toBe(exact);
+      expect(sdkStroopsToUsdc(sdkStroops)).toBe(exact);
+    }
+  });
+});

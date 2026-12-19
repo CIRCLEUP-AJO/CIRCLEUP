@@ -31,6 +31,7 @@ For the SDK API reference and contract invariants see [README.md](../README.md).
   - [Post-Deployment Configuration](#post-deployment-configuration)
   - [Updating the App and Indexer](#updating-the-app-and-indexer)
 - [Database Operations](#database-operations)
+  - [Destructive Operation Classification](#destructive-operation-classification)
   - [Running Migrations](#running-migrations)
   - [Checking Schema Health](#checking-schema-health)
   - [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger)
@@ -466,15 +467,27 @@ Only do this when you intend to throw away the local database and start from a
 fresh schema. This deletes the named volume and everything in it — there is no
 undo, and it cannot be recovered from the container.
 
+Before resetting, confirm the target is disposable and take a backup (see
+[Database Backup and Restore](#database-backup-and-restore)):
+
 ```bash
-# 1. Stop the indexer and the database
+# 0. Confirm the target is the local disposable database, not a remote one
+echo "$DATABASE_URL"   # must point at localhost/127.0.0.1 and database circleup
+
+# 1. Back up first — a reset cannot be undone
+mkdir -p backups
+docker compose exec -T postgres \
+  pg_dump -U postgres --format=custom circleup \
+  > backups/circleup_pre_reset_$(date +%Y%m%d_%H%M%S).dump
+
+# 2. Stop the indexer and the database
 npm run stop:indexer   # or kill the indexer process
 docker compose stop postgres
 
-# 2. Remove ONLY the named local database volume
+# 3. Remove ONLY the named local database volume
 docker volume rm circleup_pgdata
 
-# 3. Start fresh, wait for readiness, then migrate
+# 4. Start fresh, wait for readiness, then migrate
 docker compose up -d postgres
 docker compose exec -T postgres pg_isready -U postgres -d circleup
 npm run migrate
@@ -484,6 +497,11 @@ Do not use `docker compose down -v`, `docker volume prune`, or
 `docker system prune --volumes` for this: those commands delete every volume
 on the host, including volumes belonging to other projects and any user data
 you did not intend to touch. Target the single named volume explicitly.
+
+The destructive reset scripts (`npm run db:reset:local`, `npm run replay`,
+`npm run replay:reset`) refuse to run unless the target is a local disposable
+database and the operator passes the explicit confirmation flag. See
+[Destructive Operation Classification](#destructive-operation-classification).
 
 After a reset, the indexer has no cursor and will re-ingest from
 `START_LEDGER`; set it to your deployment ledger to avoid scanning testnet
@@ -788,6 +806,62 @@ npm run migrate:check    # verify schema is clean before restarting
 
 ## Database Operations
 
+### Destructive Operation Classification
+
+Every database command in this repository is classified by what it can do to
+existing data. Destructive commands refuse to run against an ambiguous or
+non-local target unless the operator explicitly confirms the target is
+disposable.
+
+| Command | Class | Target requirement | Confirmation |
+|---|---|---|---|
+| `npm run migrate:check --workspace=indexer` | Read-only | Any reachable database | None |
+| `npm run migrate` / `npm run migrate --workspace=indexer` | Additive | Any reachable database; applies pending migrations only | None |
+| `npm run replay:dry-run --workspace=indexer` | Read-only | Any reachable database | None |
+| `npm run replay --workspace=indexer -- --from=<ledger>` | Destructive (deletes derived rows from `<ledger>` onward) | Local disposable database only | `--confirm-local-reset` |
+| `npm run replay --workspace=indexer -- --from=<ledger> --partial` | Destructive (deletes derived rows from `<ledger>` onward) | Local disposable database only | `--confirm-local-reset` |
+| `npm run db:reset:local` | Destructive (drops and recreates all tables) | Local disposable database only | `--confirm-local-reset` |
+| `docker volume rm circleup_pgdata` | Destructive (deletes the whole local cluster) | Local Docker volume only | Manual, see [Resetting local disposable data](#resetting-local-disposable-data-irreversible) |
+
+**What "local disposable" means.** A target is accepted as local disposable
+only when all of the following hold:
+
+- `DATABASE_URL` (or the resolved connection host) points at `localhost`,
+  `127.0.0.1`, or `::1` — never a remote host, managed database, or tunnel.
+- The database name is the local development database (`circleup`), not a
+  production-like name.
+- `NODE_ENV` is not `production`.
+- The operator passes `--confirm-local-reset` on the command line.
+
+**Refusal behavior.** When any check fails, the script exits non-zero *before
+opening a database connection*. It prints the resolved host and database name
+(never the password) and the reason for refusal, and performs no queries,
+deletes, or migrations. This guarantees a refused command cannot mutate a
+configured remote database. The refusal path is covered by tests in
+`indexer/src/db/resetGuard.test.ts`; run them with:
+
+```bash
+npm test --workspace=indexer -- resetGuard
+```
+
+**Dry-run and backup before any reset.** Always run the read-only dry-run and
+take a backup before a destructive command:
+
+```bash
+# 1. Dry-run: shows what would be deleted, connects read-only
+npm run replay:dry-run --workspace=indexer -- --from=<ledger>
+
+# 2. Back up the current database
+mkdir -p backups
+docker compose exec -T postgres \
+  pg_dump -U postgres --format=custom circleup \
+  > backups/circleup_pre_reset_$(date +%Y%m%d_%H%M%S).dump
+
+# 3. Confirm the target is local and disposable, then run the destructive command
+echo "$DATABASE_URL"
+npm run replay --workspace=indexer -- --from=<ledger> --confirm-local-reset
+```
+
 ### Running Migrations
 
 Migrations require a ready database. Verify readiness first (see
@@ -834,19 +908,33 @@ The indexer logs a `SCHEMA WARNING` on boot for `drifted` or `partial` states. T
 Use the replay CLI when you need to rebuild the indexer database from a specific ledger ΓÇö for example after a schema migration that adds new derived columns, or after discovering a bug in the event processing logic.
 
 ```bash
-# Dry-run first to see what would happen
+# Dry-run first to see what would happen (read-only, no confirmation needed)
 npm run replay:dry-run --workspace=indexer -- --from=12345678
 
+# Back up before any destructive replay
+mkdir -p backups
+docker compose exec -T postgres \
+  pg_dump -U postgres --format=custom circleup \
+  > backups/circleup_pre_replay_$(date +%Y%m%d_%H%M%S).dump
+
 # Full replay from ledger 12345678 (wipes rows from that ledger onward)
-npm run replay --workspace=indexer -- --from=12345678
+# Requires a local disposable DATABASE_URL and the explicit confirmation flag
+npm run replay --workspace=indexer -- --from=12345678 --confirm-local-reset
 
 # Partial replay (keep rows from before the given ledger)
-npm run replay --workspace=indexer -- --from=12345678 --partial
+npm run replay --workspace=indexer -- --from=12345678 --partial --confirm-local-reset
 ```
 
 Replay is atomic: it wraps the wipe and cursor reset in a single transaction. If the process is interrupted, the database returns to its pre-replay state and the replay can be retried safely.
 
 **Warning:** a full replay (without `--partial`) deletes all derived table rows from the given ledger onward and resets the indexer cursor. The indexer will then re-ingest all events from that point. During replay the API continues to serve the (now stale) data until the cursor catches up.
+
+**Safeguard:** replay is destructive and refuses to run unless `DATABASE_URL`
+points at a local disposable database (`localhost`, `127.0.0.1`, or `::1`),
+`NODE_ENV` is not `production`, and `--confirm-local-reset` is passed. On
+refusal the script exits non-zero without connecting to the database, so a
+remote or production-like URL cannot be wiped by accident. See
+[Destructive Operation Classification](#destructive-operation-classification).
 
 ---
 
@@ -1066,10 +1154,10 @@ When replaying, use the cursor value from the last healthy backup as the `--from
 
 ```bash
 # Use the last_ledger from the most recent healthy backup as the replay start
-npm run replay --workspace=indexer -- --from=<last_ledger_from_backup>
+npm run replay --workspace=indexer -- --from=<last_ledger_from_backup> --confirm-local-reset
 ```
 
-See [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger) for dry-run and partial replay options.
+See [Re-indexing from a Given Ledger](#re-indexing-from-a-given-ledger) for dry-run and partial replay options. Replay is destructive and requires a local disposable `DATABASE_URL` plus `--confirm-local-reset`; see [Destructive Operation Classification](#destructive-operation-classification).
 
 ---
 
@@ -1116,7 +1204,7 @@ If a migration or deploy causes data corruption:
 2. If the rename in [Promoting the restore target to production](#promoting-the-restore-target-to-production) was not yet done, production data is still intact — the restore drill ran on `circleup_restore` only.
 3. If the rename was done, reverse it: `ALTER DATABASE circleup RENAME TO circleup_bad; ALTER DATABASE circleup_old RENAME TO circleup;`
 4. Run `npm run migrate:check` to confirm the schema state before restarting.
-5. If no safe backup exists, replay from the last known-good ledger: `npm run replay -- --from=<ledger>`.
+5. If no safe backup exists, replay from the last known-good ledger: `npm run replay -- --from=<ledger> --confirm-local-reset` (local disposable databases only; see [Destructive Operation Classification](#destructive-operation-classification)).
 6. Do **not** re-run a failed migration without first reverting the migration file — the runner will attempt to re-apply it and may produce duplicate or conflicting schema changes.
 
 ---
@@ -1697,7 +1785,7 @@ The `test:incidents` script targets only `src/fixtures/incident.test.ts` so it p
 3. Query `GET /indexer/state` ΓÇö `lastLedger` is behind by `lagLedgers`.
 4. Compare against `seedOnChainState()` to verify the delta matches `expectedBehaviour.lagLedgers`.
 
-**Resolution:** set `START_LEDGER` to `LEDGER.STALE` and replay: `npm run replay -- --from=1220000`
+**Resolution:** set `START_LEDGER` to `LEDGER.STALE` and replay: `npm run replay -- --from=1220000 --confirm-local-reset` (local disposable databases only; see [Destructive Operation Classification](#destructive-operation-classification))
 
 ### DuplicateEvents fixture
 
@@ -1713,7 +1801,7 @@ The `test:incidents` script targets only `src/fixtures/incident.test.ts` so it p
 3. Confirm `ingested_events` contains exactly one row for this event (`expectedBehaviour.ingestedEventsRows = 1`).
 4. Confirm the `contributions` and `payouts` tables each contain exactly one row per UNIQUE constraint.
 
-**What to check if duplicate rows appear:** the dedup `INSERT ΓÇª ON CONFLICT DO NOTHING` in `indexer.ts` was bypassed (e.g. a direct SQL insert during a failed replay).  Re-run `npm run replay -- --from=<ledger>` to reconcile.
+**What to check if duplicate rows appear:** the dedup `INSERT ΓÇª ON CONFLICT DO NOTHING` in `indexer.ts` was bypassed (e.g. a direct SQL insert during a failed replay).  Re-run `npm run replay -- --from=<ledger> --confirm-local-reset` to reconcile (local disposable databases only; see [Destructive Operation Classification](#destructive-operation-classification)).
 
 ### WalletRejection fixture
 
@@ -1900,6 +1988,7 @@ Any future change to a guard listed in either test file requires updating the co
 - App gating mutation tests: `node --require ts-node/register --test app/src/lib/gating.mutation.test.ts`
 - Incident reproduction (offline): `npm run test:incidents --workspace=indexer`
 - Integration tests gated on `DATABASE_URL` are skipped automatically in CI environments without Postgres ΓÇö run them locally before landing schema changes.
+- Destructive database scripts (`db:reset:local`, `replay`) must be tested for refusal against a non-local URL and for success against a disposable fixture database; run `npm test --workspace=indexer -- resetGuard` before changing them.
 - When modifying a financial guard in `contracts/circle/src/lib.rs` or `app/src/lib/gating.ts`, update the corresponding mutation guard test in `mutation_guards.rs` or `gating.mutation.test.ts`. If the guard is intentionally excluded from mutation testing, add a rationale to the [CI Budget and Excluded Mutations](#ci-budget-and-excluded-mutations) table.
 
 **Documentation checks**

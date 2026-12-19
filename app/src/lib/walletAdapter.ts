@@ -34,6 +34,32 @@ import {
 import { detectWalletCapabilities, getProviderNetwork } from "./walletCapabilities";
 import { observeWalletChanges } from "./walletIdentity";
 
+// ─── Runtime guard ───────────────────────────────────────────────────────────
+//
+// Wallet-provider discovery is browser-only: it probes `window` for an injected
+// Freighter provider. That probing lives here in the application adapter (never
+// in the SDK root entry) and is only performed when a method is invoked, never
+// at module initialization, so importing this module during SSR or in a Node
+// process is safe and opens no connection.
+
+/** True when a browser-like global object with a `window` is available. */
+export function isBrowserRuntime(): boolean {
+  return typeof window !== "undefined" && typeof document !== "undefined";
+}
+
+const BROWSER_ONLY_MESSAGE =
+  "Wallet providers are only available in a browser environment. " +
+  "Call this method from client-side code, not during server rendering or in Node.";
+
+function browserOnlyFailure(capability: WalletCapability): WalletFailure {
+  return {
+    ok: false,
+    reason: "unsupported_capability",
+    capability,
+    message: BROWSER_ONLY_MESSAGE,
+  };
+}
+
 // ─── Interface (mirrors @circleup/sdk WalletAdapter) ─────────────────────────
 
 export type WalletCapability = "getAddress" | "getNetwork" | "signTransaction" | "watchChanges";
@@ -103,6 +129,17 @@ export const freighterAdapter: WalletAdapter = {
   id: "freighter",
 
   capabilities(): WalletCapabilityReport {
+    if (!isBrowserRuntime()) {
+      return {
+        available: false,
+        supports: {
+          getAddress: false,
+          getNetwork: false,
+          signTransaction: false,
+          watchChanges: false,
+        },
+      };
+    }
     const caps = detectWalletCapabilities();
     return {
       available: caps.installed,
@@ -116,6 +153,7 @@ export const freighterAdapter: WalletAdapter = {
   },
 
   async getAddress(): Promise<WalletResult<string>> {
+    if (!isBrowserRuntime()) return browserOnlyFailure("getAddress");
     try {
       if (!(await isConnected())) {
         return { ok: false, reason: "not_connected", message: "Connect your wallet to continue." };
@@ -130,6 +168,7 @@ export const freighterAdapter: WalletAdapter = {
   },
 
   async getNetwork(): Promise<WalletResult<string>> {
+    if (!isBrowserRuntime()) return browserOnlyFailure("getNetwork");
     const passphrase = await getProviderNetwork();
     return passphrase
       ? { ok: true, value: passphrase }
@@ -142,6 +181,7 @@ export const freighterAdapter: WalletAdapter = {
   },
 
   async signTransaction(xdr, options): Promise<WalletResult<string>> {
+    if (!isBrowserRuntime()) return browserOnlyFailure("signTransaction");
     let signed: string;
     try {
       signed = await freighterSignTransaction(xdr, {
@@ -159,6 +199,7 @@ export const freighterAdapter: WalletAdapter = {
   },
 
   watchChanges(onChange: () => void): () => void {
+    if (!isBrowserRuntime()) return () => {};
     return observeWalletChanges(onChange);
   },
 };

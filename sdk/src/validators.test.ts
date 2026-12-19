@@ -22,6 +22,10 @@ import {
   assertValidCircleStatus,
   isReadSuccess,
   isReadFailure,
+  daysToLedgers,
+  validateDeadlineLedgers,
+  LEDGER_SECONDS,
+  MAX_DEADLINE_LEDGERS,
 } from "./validators";
 
 // ── isValidContractAddress ────────────────────────────────────────────────────
@@ -263,5 +267,92 @@ describe("isReadSuccess / isReadFailure", () => {
   });
   it("isReadFailure returns false for {ok:true}", () => {
     expect(isReadFailure({ ok: true, value: 42 })).toBe(false);
+  });
+});
+
+// ── daysToLedgers / validateDeadlineLedgers ───────────────────────────────────
+
+describe("daysToLedgers", () => {
+  it("converts whole days deterministically", () => {
+    // 1 day = 86400s / 5s per ledger = 17280 ledgers
+    expect(daysToLedgers(1)).toBe(17280);
+    expect(daysToLedgers(7)).toBe(120960);
+    expect(daysToLedgers(30)).toBe(518400);
+  });
+
+  it("produces the same ledger count for the same input on repeated calls", () => {
+    const first = daysToLedgers(14);
+    const second = daysToLedgers(14);
+    expect(first).toBe(second);
+    expect(Number.isInteger(first)).toBe(true);
+  });
+
+  it("rounds fractional ledgers up so the deadline is never shortened", () => {
+    // 0.5 days = 8640 ledgers exactly; 1/3 day is fractional and must round up
+    expect(daysToLedgers(0.5)).toBe(8640);
+    const fractional = daysToLedgers(1 / 3);
+    expect(Number.isInteger(fractional)).toBe(true);
+    expect(fractional).toBe(Math.ceil((1 / 3) * 86400 / LEDGER_SECONDS));
+  });
+
+  it("rejects non-finite inputs", () => {
+    expect(() => daysToLedgers(NaN)).toThrow(/finite/i);
+    expect(() => daysToLedgers(Infinity)).toThrow(/finite/i);
+    expect(() => daysToLedgers(-Infinity)).toThrow(/finite/i);
+  });
+
+  it("rejects negative and zero durations", () => {
+    expect(() => daysToLedgers(0)).toThrow(/positive/i);
+    expect(() => daysToLedgers(-1)).toThrow(/positive/i);
+  });
+
+  it("rejects sub-ledger durations", () => {
+    // Anything smaller than one ledger (5s) cannot be represented
+    expect(() => daysToLedgers(LEDGER_SECONDS / 86400 / 2)).toThrow(/at least one ledger/i);
+  });
+
+  it("rejects excessively large durations instead of wrapping into a u32", () => {
+    expect(() => daysToLedgers(1e12)).toThrow(/too large/i);
+    expect(() => daysToLedgers(Number.MAX_VALUE)).toThrow(/too large/i);
+  });
+
+  it("accepts the maximum supported duration and rejects one ledger beyond it", () => {
+    const maxDays = MAX_DEADLINE_LEDGERS * LEDGER_SECONDS / 86400;
+    expect(daysToLedgers(maxDays)).toBe(MAX_DEADLINE_LEDGERS);
+    expect(() => daysToLedgers(maxDays + 1)).toThrow(/too large/i);
+  });
+});
+
+describe("validateDeadlineLedgers", () => {
+  it("accepts a valid ledger count and returns it unchanged", () => {
+    expect(validateDeadlineLedgers(17280)).toBe(17280);
+  });
+
+  it("rejects zero and negative ledger counts", () => {
+    expect(() => validateDeadlineLedgers(0)).toThrow(/positive/i);
+    expect(() => validateDeadlineLedgers(-5)).toThrow(/positive/i);
+  });
+
+  it("rejects non-integer ledger counts", () => {
+    expect(() => validateDeadlineLedgers(1.5)).toThrow(/integer/i);
+  });
+
+  it("rejects non-finite ledger counts", () => {
+    expect(() => validateDeadlineLedgers(NaN)).toThrow(/finite/i);
+    expect(() => validateDeadlineLedgers(Infinity)).toThrow(/finite/i);
+  });
+
+  it("rejects values above the contract maximum", () => {
+    expect(() => validateDeadlineLedgers(MAX_DEADLINE_LEDGERS + 1)).toThrow(/too large/i);
+  });
+
+  it("rejects values that would overflow u32", () => {
+    expect(() => validateDeadlineLedgers(2 ** 32)).toThrow(/too large/i);
+  });
+
+  it("agrees with daysToLedgers for the same requested duration", () => {
+    const days = 21;
+    const ledgers = daysToLedgers(days);
+    expect(validateDeadlineLedgers(ledgers)).toBe(ledgers);
   });
 });

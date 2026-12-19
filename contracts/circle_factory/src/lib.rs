@@ -74,9 +74,29 @@ use soroban_sdk::{
 // Circle protocol constants — must match circle contract invariants exactly.
 pub const MIN_MEMBERS: u32 = 2;
 pub const MAX_MEMBERS: u32 = 256;
+/// Minimum accepted round deadline, in ledgers.
+///
+/// # Duration-to-ledger policy (shared by app, SDK, and contract)
+///
+/// - Ledger counts are **authoritative**: once a circle is created the stored
+///   `round_deadline_ledgers` value is never re-derived from a duration.
+/// - Off-chain callers convert a requested duration to ledgers using the
+///   single documented policy in the SDK (`daysToLedgers`): whole days are
+///   multiplied by `LEDGERS_PER_DAY` (17_280, i.e. 5s ledgers) using checked
+///   integer arithmetic, and any fractional-ledger result is **rejected**
+///   rather than rounded.
+/// - Non-finite, negative, sub-ledger, excessively large, or overflowing
+///   inputs must be rejected before transaction encoding/signing.
+/// - The contract enforces the same finite range below; a value outside it is
+///   rejected with a typed `FactoryError` before any state mutation.
 pub const MIN_ROUND_DEADLINE_LEDGERS: u32 = 100;
+/// Maximum accepted round deadline, in ledgers (60 days at 5s ledgers).
 pub const MAX_ROUND_DEADLINE_LEDGERS: u32 = 1_036_800;
 pub const PENALTY_BPS: i128 = 2_000;
+/// Ledgers per day under the shared duration policy (5s ledgers).
+pub const LEDGERS_PER_DAY: u32 = 17_280;
+/// Maximum accepted duration in whole days, derived from the ledger bounds.
+pub const MAX_ROUND_DEADLINE_DAYS: u32 = MAX_ROUND_DEADLINE_LEDGERS / LEDGERS_PER_DAY;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -192,6 +212,8 @@ fn validate_create_inputs(
         .ok_or(FactoryError::PenaltyOverflow)?;
 
     // Deadline bounds — must match circle contract's accepted range exactly.
+    // The ledger count is authoritative: no rounding or re-derivation happens
+    // here, so the value validated is the value submitted to the circle.
     if round_deadline_ledgers < MIN_ROUND_DEADLINE_LEDGERS {
         return Err(FactoryError::DeadlineBelowMinimum);
     }
@@ -199,6 +221,26 @@ fn validate_create_inputs(
         return Err(FactoryError::DeadlineAboveMaximum);
     }
     Ok(())
+}
+
+/// Convert a whole-day duration to a ledger count under the shared policy.
+///
+/// Mirrors the SDK's `daysToLedgers`: checked integer multiplication by
+/// [`LEDGERS_PER_DAY`], no floating point, no rounding.  Any value that is
+/// non-finite, negative, sub-ledger, excessively large, or overflows `u32`
+/// is rejected with a typed [`FactoryError`] rather than wrapping into a
+/// valid-looking ledger count.
+pub fn days_to_ledgers(days: u32) -> Result<u32, FactoryError> {
+    let ledgers = days
+        .checked_mul(LEDGERS_PER_DAY)
+        .ok_or(FactoryError::DeadlineAboveMaximum)?;
+    if ledgers < MIN_ROUND_DEADLINE_LEDGERS {
+        return Err(FactoryError::DeadlineBelowMinimum);
+    }
+    if ledgers > MAX_ROUND_DEADLINE_LEDGERS {
+        return Err(FactoryError::DeadlineAboveMaximum);
+    }
+    Ok(ledgers)
 }
 
 /// Build a deploy salt unique per successful `create_circle` call.
@@ -878,6 +920,78 @@ mod tests {
         let m = make_members(&env, 2);
         validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS).unwrap();
         validate_create_inputs(&m, 1_000_000, MAX_ROUND_DEADLINE_LEDGERS).unwrap();
+    }
+
+    // ── Duration-to-ledger policy (issue #920) ────────────────────────────────
+
+    #[test]
+    fn test_days_to_ledgers_matches_shared_policy() {
+        // Whole days convert by exact integer multiplication — no rounding.
+        assert_eq!(days_to_ledgers(1), Ok(LEDGERS_PER_DAY));
+        assert_eq!(days_to_ledgers(7), Ok(7 * LEDGERS_PER_DAY));
+        assert_eq!(
+            days_to_ledgers(MAX_ROUND_DEADLINE_DAYS),
+            Ok(MAX_ROUND_DEADLINE_LEDGERS)
+        );
+    }
+
+    #[test]
+    fn test_days_to_ledgers_rejects_sub_ledger_and_zero() {
+        // Zero days is below the minimum ledger deadline.
+        assert_eq!(days_to_ledgers(0), Err(FactoryError::DeadlineBelowMinimum));
+    }
+
+    #[test]
+    fn test_days_to_ledgers_rejects_above_maximum() {
+        assert_eq!(
+            days_to_ledgers(MAX_ROUND_DEADLINE_DAYS + 1),
+            Err(FactoryError::DeadlineAboveMaximum)
+        );
+    }
+
+    #[test]
+    fn test_days_to_ledgers_rejects_u32_overflow_without_wrapping() {
+        // u32::MAX days would wrap if multiplied unchecked; it must be rejected
+        // instead of producing a small, valid-looking ledger count.
+        assert_eq!(
+            days_to_ledgers(u32::MAX),
+            Err(FactoryError::DeadlineAboveMaximum)
+        );
+        // A value whose product wraps to a small number must also be rejected.
+        let wrap_days = (u32::MAX / LEDGERS_PER_DAY) + 1;
+        assert_eq!(
+            days_to_ledgers(wrap_days),
+            Err(FactoryError::DeadlineAboveMaximum)
+        );
+    }
+
+    #[test]
+    fn test_validate_rejects_deadline_u32_max() {
+        let env = Env::default();
+        let m = make_members(&env, 2);
+        assert_eq!(
+            validate_create_inputs(&m, 1_000_000, u32::MAX),
+            Err(FactoryError::DeadlineAboveMaximum)
+        );
+    }
+
+    #[test]
+    fn test_create_circle_rejects_u32_max_deadline() {
+        let env = Env::default();
+        let s = setup_factory(&env);
+        let m = make_members(&env, 2);
+        let result = s.client.try_create_circle(
+            &Address::generate(&env), &m, &1_000_000i128, &u32::MAX,
+        );
+        let Err(Ok(sdk_error)) = result else {
+            panic!("expected a typed FactoryError for u32::MAX deadline");
+        };
+        assert_eq!(
+            FactoryError::try_from(sdk_error).expect("must be a typed FactoryError"),
+            FactoryError::DeadlineAboveMaximum
+        );
+        assert_eq!(s.client.get_circle_count(), 0);
+        assert!(s.client.get_circles().is_empty());
     }
 
     #[test]

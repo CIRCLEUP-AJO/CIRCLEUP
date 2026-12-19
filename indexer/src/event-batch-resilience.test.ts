@@ -625,6 +625,305 @@ describe("Batch Boundaries: Correctness at restart points", () => {
   });
 });
 
+// ─── Paginated Range Completeness Tests ──────────────────────────────────────
+
+/**
+ * Simulates the RPC getEvents pagination contract: a response carries a cursor
+ * (pagingToken of the last returned event) and a `latestLedger`. A page that
+ * reaches the configured limit does NOT prove the requested ledger range is
+ * complete — the poller must keep following the cursor until the range is
+ * exhausted (empty page or cursor past the range end).
+ */
+interface GetEventsPage {
+  events: SorobanEvent[];
+  cursor: string;
+  latestLedger: number;
+}
+
+interface PaginatedRangeResult {
+  events: SorobanEvent[];
+  pagesFetched: number;
+  complete: boolean;
+  finalCursor: string;
+}
+
+/**
+ * Fetch every page for [startLedger, endLedger] using the provider cursor.
+ * `fetchPage` returns a page for the given cursor; an empty page signals the
+ * end of the range.
+ */
+function fetchCompleteRange(
+  startLedger: number,
+  endLedger: number,
+  limit: number,
+  fetchPage: (cursor: string | undefined) => GetEventsPage,
+): PaginatedRangeResult {
+  const collected: SorobanEvent[] = [];
+  let cursor: string | undefined;
+  let pagesFetched = 0;
+  let complete = false;
+
+  // Bound the loop so a misbehaving provider cannot spin forever.
+  const maxPages = 1000;
+  while (pagesFetched < maxPages) {
+    const page = fetchPage(cursor);
+    pagesFetched += 1;
+
+    const inRange = page.events.filter(
+      (e) => e.ledger >= startLedger && e.ledger <= endLedger,
+    );
+    collected.push(...inRange);
+
+    if (page.events.length === 0) {
+      complete = true;
+      break;
+    }
+
+    cursor = page.cursor;
+
+    // A short page proves the provider had nothing more to give for this range.
+    if (page.events.length < limit) {
+      complete = true;
+      break;
+    }
+
+    // A full page at the limit is NOT proof of completeness; keep paging.
+  }
+
+  return {
+    events: collected,
+    pagesFetched,
+    complete,
+    finalCursor: cursor ?? "",
+  };
+}
+
+describe("Paginated Range Completeness: RPC limits must not truncate a range", () => {
+  it("follows the provider cursor across multiple pages until the range is complete", () => {
+    // Scenario: Range 100-102 has 5 events; provider limit is 2.
+    // Expected: 3 pages fetched (2, 2, 1); all 5 events ingested; complete=true.
+    const allEvents = [
+      buildEvent(100, 0, 0, "circle/joined"),
+      buildEvent(100, 0, 1, "circle/contributed"),
+      buildEvent(101, 0, 0, "circle/payout"),
+      buildEvent(101, 1, 0, "circle/round_started"),
+      buildEvent(102, 0, 0, "circle/active"),
+    ];
+    const limit = 2;
+
+    const fetchPage = (cursor: string | undefined): GetEventsPage => {
+      const startIdx = cursor
+        ? allEvents.findIndex((e) => e.pagingToken === cursor) + 1
+        : 0;
+      const slice = allEvents.slice(startIdx, startIdx + limit);
+      return {
+        events: slice,
+        cursor: slice.length > 0 ? slice[slice.length - 1].pagingToken : cursor ?? "",
+        latestLedger: 102,
+      };
+    };
+
+    const result = fetchCompleteRange(100, 102, limit, fetchPage);
+
+    expect(result.complete).toBe(true);
+    expect(result.pagesFetched).toBe(3);
+    expect(result.events.map((e) => e.id)).toEqual(allEvents.map((e) => e.id));
+  });
+
+  it("does not treat a page exactly at the configured limit as complete", () => {
+    // Scenario: Range 100-101 has exactly 4 events; limit is 2.
+    // Expected: First page is full (2 events) and must NOT be treated as complete;
+    //           poller fetches a second page and an empty final page.
+    const allEvents = [
+      buildEvent(100, 0, 0, "circle/joined"),
+      buildEvent(100, 0, 1, "circle/contributed"),
+      buildEvent(101, 0, 0, "circle/payout"),
+      buildEvent(101, 0, 1, "circle/round_started"),
+    ];
+    const limit = 2;
+
+    const fetchPage = (cursor: string | undefined): GetEventsPage => {
+      const startIdx = cursor
+        ? allEvents.findIndex((e) => e.pagingToken === cursor) + 1
+        : 0;
+      const slice = allEvents.slice(startIdx, startIdx + limit);
+      return {
+        events: slice,
+        cursor: slice.length > 0 ? slice[slice.length - 1].pagingToken : cursor ?? "",
+        latestLedger: 101,
+      };
+    };
+
+    const result = fetchCompleteRange(100, 101, limit, fetchPage);
+
+    expect(result.complete).toBe(true);
+    // 2 full pages + 1 empty page to prove exhaustion
+    expect(result.pagesFetched).toBe(3);
+    expect(result.events.length).toBe(4);
+  });
+
+  it("handles an empty final page after a full page", () => {
+    // Scenario: Range 100-100 has exactly 2 events; limit is 2.
+    // Expected: First page is full; second page is empty; complete=true.
+    const allEvents = [
+      buildEvent(100, 0, 0, "circle/joined"),
+      buildEvent(100, 0, 1, "circle/contributed"),
+    ];
+    const limit = 2;
+
+    const fetchPage = (cursor: string | undefined): GetEventsPage => {
+      const startIdx = cursor
+        ? allEvents.findIndex((e) => e.pagingToken === cursor) + 1
+        : 0;
+      const slice = allEvents.slice(startIdx, startIdx + limit);
+      return {
+        events: slice,
+        cursor: slice.length > 0 ? slice[slice.length - 1].pagingToken : cursor ?? "",
+        latestLedger: 100,
+      };
+    };
+
+    const result = fetchCompleteRange(100, 100, limit, fetchPage);
+
+    expect(result.complete).toBe(true);
+    expect(result.pagesFetched).toBe(2);
+    expect(result.events.length).toBe(2);
+  });
+
+  it("resumes from a persisted mid-range cursor after a restart between pages", () => {
+    // Scenario: Range 100-102 has 5 events; limit 2. Process ingests page 1,
+    //           persists the provider cursor, then restarts. On restart it must
+    //           resume from that cursor and ingest the remaining events exactly once.
+    const allEvents = [
+      buildEvent(100, 0, 0, "circle/joined"),
+      buildEvent(100, 0, 1, "circle/contributed"),
+      buildEvent(101, 0, 0, "circle/payout"),
+      buildEvent(101, 1, 0, "circle/round_started"),
+      buildEvent(102, 0, 0, "circle/active"),
+    ];
+    const limit = 2;
+
+    const fetchPage = (cursor: string | undefined): GetEventsPage => {
+      const startIdx = cursor
+        ? allEvents.findIndex((e) => e.pagingToken === cursor) + 1
+        : 0;
+      const slice = allEvents.slice(startIdx, startIdx + limit);
+      return {
+        events: slice,
+        cursor: slice.length > 0 ? slice[slice.length - 1].pagingToken : cursor ?? "",
+        latestLedger: 102,
+      };
+    };
+
+    // First run: fetch only the first page, then "crash".
+    const firstPage = fetchPage(undefined);
+    expect(firstPage.events.length).toBe(limit);
+    const persistedCursor = firstPage.cursor;
+
+    // Restart: resume from the persisted cursor.
+    const resumed = fetchCompleteRange(100, 102, limit, (cursor) =>
+      fetchPage(cursor ?? persistedCursor),
+    );
+
+    const ingestedIds = [
+      ...firstPage.events.map((e) => e.id),
+      ...resumed.events.map((e) => e.id),
+    ];
+
+    // No event skipped, no event duplicated.
+    expect(ingestedIds).toEqual(allEvents.map((e) => e.id));
+    expect(new Set(ingestedIds).size).toBe(allEvents.length);
+  });
+
+  it("does not double-apply events when a page is redelivered after restart", () => {
+    // Scenario: Process ingests page 1, persists cursor, restarts, and the
+    //           provider redelivers page 1 (duplicate delivery) before page 2.
+    // Expected: Deduplication by pagingToken ensures each event is applied once.
+    const allEvents = [
+      buildEvent(100, 0, 0, "circle/joined"),
+      buildEvent(100, 0, 1, "circle/contributed"),
+      buildEvent(101, 0, 0, "circle/payout"),
+      buildEvent(101, 0, 1, "circle/round_started"),
+    ];
+    const limit = 2;
+
+    const page1: GetEventsPage = {
+      events: allEvents.slice(0, 2),
+      cursor: allEvents[1].pagingToken,
+      latestLedger: 101,
+    };
+    const page2: GetEventsPage = {
+      events: allEvents.slice(2, 4),
+      cursor: allEvents[3].pagingToken,
+      latestLedger: 101,
+    };
+    const emptyPage: GetEventsPage = {
+      events: [],
+      cursor: allEvents[3].pagingToken,
+      latestLedger: 101,
+    };
+
+    const applied = new Set<string>();
+    const apply = (events: SorobanEvent[]) => {
+      for (const e of events) {
+        if (!applied.has(e.pagingToken)) {
+          applied.add(e.pagingToken);
+        }
+      }
+    };
+
+    // First run applies page 1.
+    apply(page1.events);
+    // Restart: provider redelivers page 1, then page 2, then empty page.
+    apply(page1.events);
+    apply(page2.events);
+    apply(emptyPage.events);
+
+    expect(applied.size).toBe(allEvents.length);
+    expect([...applied]).toEqual(allEvents.map((e) => e.pagingToken));
+  });
+
+  it("does not advance the durable checkpoint when a range is incomplete", () => {
+    // Scenario: Provider returns a full page and then fails (throws) before the
+    //           range is exhausted. The checkpoint must stay at the last proven
+    //           cursor so the range is retried rather than skipped.
+    const allEvents = [
+      buildEvent(100, 0, 0, "circle/joined"),
+      buildEvent(100, 0, 1, "circle/contributed"),
+      buildEvent(101, 0, 0, "circle/payout"),
+    ];
+    const limit = 2;
+
+    let durableCheckpoint: string | null = null;
+    let calls = 0;
+    const fetchPage = (cursor: string | undefined): GetEventsPage => {
+      calls += 1;
+      if (calls === 2) {
+        throw new Error("RPC timeout mid-range");
+      }
+      const startIdx = cursor
+        ? allEvents.findIndex((e) => e.pagingToken === cursor) + 1
+        : 0;
+      const slice = allEvents.slice(startIdx, startIdx + limit);
+      return {
+        events: slice,
+        cursor: slice.length > 0 ? slice[slice.length - 1].pagingToken : cursor ?? "",
+        latestLedger: 101,
+      };
+    };
+
+    expect(() => {
+      const result = fetchCompleteRange(100, 101, limit, fetchPage);
+      if (result.complete) {
+        durableCheckpoint = result.finalCursor;
+      }
+    }).toThrow("RPC timeout mid-range");
+
+    // Checkpoint was never advanced past the incomplete range.
+    expect(durableCheckpoint).toBeNull();
+  });
+});
+
 // ─── Complex Scenario Tests ──────────────────────────────────────────────────
 
 describe("Complex Scenarios: Real-world batch patterns", () => {
