@@ -55,6 +55,200 @@ import { runDeployPreflight } from "./deploy-preflight";
 import { redactSecrets } from "./redact";
 import * as readline from "readline";
 
+// ── Deployment output schema validation (#1087) ───────────────────────────────
+//
+// Deployment outputs are copied into app and indexer configuration. A mismatch
+// between contract addresses and the network passphrase produces confusing
+// read or mutation failures, so every output is validated against one explicit
+// network identity (name + passphrase fingerprint) before any config file is
+// touched.
+
+/** Stellar contract id: 56-char StrKey starting with "C". */
+const CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
+
+/** Stellar public key (account): 56-char StrKey starting with "G". */
+const ACCOUNT_ID_RE = /^G[A-Z2-7]{55}$/;
+
+/** SHA-256 fingerprint of a network passphrase, hex encoded. */
+function passphraseFingerprint(passphrase: string): string {
+  return crypto.createHash("sha256").update(passphrase, "utf8").digest("hex");
+}
+
+interface DeploymentOutput {
+  network: string;
+  networkPassphraseFingerprint: string;
+  reputation: string;
+  circleFactory: string;
+  usdc: string;
+  deployerPublicKey: string;
+}
+
+interface OutputValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+/**
+ * Validate a deployment output against the expected network identity and
+ * contract address format. Pure function — performs no I/O.
+ */
+function validateDeploymentOutput(
+  output: DeploymentOutput,
+  expected: { network: string; networkPassphrase: string },
+): OutputValidationResult {
+  const errors: string[] = [];
+
+  if (output.network !== expected.network) {
+    errors.push(
+      `Network mismatch: deployment output is for "${output.network}" but ` +
+      `configuration expects "${expected.network}".`,
+    );
+  }
+
+  const expectedFp = passphraseFingerprint(expected.networkPassphrase);
+  if (output.networkPassphraseFingerprint !== expectedFp) {
+    errors.push(
+      `Network passphrase fingerprint mismatch for "${expected.network}": ` +
+      `output has ${output.networkPassphraseFingerprint.slice(0, 12)}…, ` +
+      `expected ${expectedFp.slice(0, 12)}….`,
+    );
+  }
+
+  const addressFields: Array<[string, string]> = [
+    ["REPUTATION_ADDRESS", output.reputation],
+    ["CIRCLE_FACTORY_ADDRESS", output.circleFactory],
+    ["USDC_ADDRESS", output.usdc],
+  ];
+  for (const [name, value] of addressFields) {
+    if (!value || !CONTRACT_ID_RE.test(value)) {
+      errors.push(
+        `${name} "${value ?? ""}" is not a valid Stellar contract id ` +
+        "(expected 56-char StrKey starting with 'C').",
+      );
+    }
+  }
+
+  if (!output.deployerPublicKey || !ACCOUNT_ID_RE.test(output.deployerPublicKey)) {
+    errors.push(
+      `Deployer public key "${output.deployerPublicKey ?? ""}" is not a valid ` +
+      "Stellar account id (expected 56-char StrKey starting with 'G').",
+    );
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+/** Keys this script is allowed to manage in generated env files. */
+const MANAGED_ENV_KEYS = [
+  "NETWORK",
+  "NETWORK_PASSPHRASE_FINGERPRINT",
+  "CIRCLE_FACTORY_ADDRESS",
+  "REPUTATION_ADDRESS",
+  "USDC_ADDRESS",
+] as const;
+
+/**
+ * Merge managed keys into existing env content, preserving all user-managed
+ * lines (including comments and unrelated keys). Never introduces secrets.
+ */
+function mergeEnvContent(
+  existing: string | undefined,
+  values: Record<string, string>,
+): string {
+  const managed = new Set<string>(Object.keys(values));
+  const outLines: string[] = [];
+  const seen = new Set<string>();
+
+  if (existing !== undefined) {
+    for (const line of existing.split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+      if (m && managed.has(m[1])) {
+        if (!seen.has(m[1])) {
+          outLines.push(`${m[1]}=${values[m[1]]}`);
+          seen.add(m[1]);
+        }
+        // Drop duplicate managed keys to keep one validated identity.
+        continue;
+      }
+      outLines.push(line);
+    }
+    // Trim trailing blank lines before appending new managed keys.
+    while (outLines.length > 0 && outLines[outLines.length - 1].trim() === "") {
+      outLines.pop();
+    }
+  }
+
+  for (const key of Object.keys(values)) {
+    if (!seen.has(key)) {
+      outLines.push(`${key}=${values[key]}`);
+    }
+  }
+
+  return outLines.join("\n") + "\n";
+}
+
+/**
+ * Write generated configuration atomically. Returns false (and leaves the
+ * target untouched) if the file already exists and `overwrite` is false.
+ */
+function writeConfigAtomically(
+  targetPath: string,
+  content: string,
+  overwrite: boolean,
+): boolean {
+  if (fs.existsSync(targetPath) && !overwrite) {
+    return false;
+  }
+  const tmp = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
+  fs.renameSync(tmp, targetPath);
+  return true;
+}
+
+/**
+ * Generate app/indexer configuration from a validated deployment output.
+ * Existing user files are preserved unless `overwrite` is explicitly set;
+ * otherwise manual update instructions are emitted.
+ */
+function generateServiceConfigs(
+  output: DeploymentOutput,
+  targets: string[],
+  overwrite: boolean,
+): void {
+  const values: Record<string, string> = {
+    NETWORK: output.network,
+    NETWORK_PASSPHRASE_FINGERPRINT: output.networkPassphraseFingerprint,
+    CIRCLE_FACTORY_ADDRESS: output.circleFactory,
+    REPUTATION_ADDRESS: output.reputation,
+    USDC_ADDRESS: output.usdc,
+  };
+
+  for (const target of targets) {
+    const existing = fs.existsSync(target)
+      ? fs.readFileSync(target, "utf8")
+      : undefined;
+    const merged = mergeEnvContent(existing, values);
+
+    if (existing !== undefined && !overwrite) {
+      console.log(
+        `\n[config] ℹ  ${target} already exists — not overwritten. ` +
+        "Update these keys manually:",
+      );
+      for (const key of MANAGED_ENV_KEYS) {
+        console.log(`  ${key}=${values[key]}`);
+      }
+      continue;
+    }
+
+    const written = writeConfigAtomically(target, merged, overwrite);
+    if (written) {
+      console.log(`[config] ✅ Wrote ${target} (atomic)`);
+    } else {
+      console.log(`[config] ℹ  ${target} exists — skipped (no overwrite)`);
+    }
+  }
+}
+
 // Load scripts/.env
 dotenv.config({ path: path.join(__dirname, "../.env") });
 
@@ -734,19 +928,65 @@ async function main() {
     console.log("[manifest] ✅ Manifest integrity check passed.");
   }
 
-  // ── 8. Legacy deployed.json (backward compat) ─────────────────────────────
+  // ── 8. Validate deployment output before any config file is changed ───────
+
+  const deploymentOutput: DeploymentOutput = {
+    network: NETWORK,
+    networkPassphraseFingerprint: passphraseFingerprint(NETWORK_PASSPHRASE),
+    reputation: repContractId,
+    circleFactory: factoryContractId,
+    usdc: usdcContractId,
+    deployerPublicKey: deployerAddress,
+  };
+
+  const outputValidation = validateDeploymentOutput(deploymentOutput, {
+    network: NETWORK,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  });
+
+  if (!outputValidation.ok) {
+    console.error(
+      "\n[deploy] ❌ Deployment output failed network identity validation — " +
+      "no configuration files were written.\n",
+    );
+    for (const e of outputValidation.errors) {
+      console.error(`  • ${e}`);
+    }
+    console.error(
+      "\n  Contracts may have been deployed. Investigate the mismatch before " +
+      "generating app/indexer configuration.\n",
+    );
+    process.exit(1);
+  }
+
+  console.log("[deploy] ✅ Deployment output validated (network identity + addresses).");
+
+  // ── 9. Legacy deployed.json (backward compat) ─────────────────────────────
 
   const legacyOut = {
     reputation:    repContractId,
     circleFactory: factoryContractId,
     usdc:          usdcContractId,
     network:       NETWORK,
+    networkPassphraseFingerprint: deploymentOutput.networkPassphraseFingerprint,
     deployedAt:    manifest.deployedAt,
   };
   const legacyPath = path.join(__dirname, "../deployed.json");
-  fs.writeFileSync(legacyPath, JSON.stringify(legacyOut, null, 2) + "\n");
+  writeConfigAtomically(
+    legacyPath,
+    JSON.stringify(legacyOut, null, 2) + "\n",
+    true,
+  );
 
-  // ── 9. Summary ────────────────────────────────────────────────────────────
+  // ── 10. Generate app/indexer configuration (atomic, no secrets) ───────────
+
+  const configTargets = [
+    path.join(ROOT, "app/.env.local"),
+    path.join(ROOT, "indexer/.env"),
+  ];
+  generateServiceConfigs(deploymentOutput, configTargets, false);
+
+  // ── 11. Summary ───────────────────────────────────────────────────────────
 
   console.log("\n✅ All contracts deployed!");
   console.log(`\nManifest  : ${MANIFEST_OUT}`);
@@ -755,6 +995,8 @@ async function main() {
   console.log(`CIRCLE_FACTORY_ADDRESS=${factoryContractId}`);
   console.log(`REPUTATION_ADDRESS=${repContractId}`);
   console.log(`USDC_ADDRESS=${usdcContractId}`);
+  console.log(`NETWORK=${NETWORK}`);
+  console.log(`NETWORK_PASSPHRASE_FINGERPRINT=${deploymentOutput.networkPassphraseFingerprint}`);
 }
 
 main().catch((err: Error) => {

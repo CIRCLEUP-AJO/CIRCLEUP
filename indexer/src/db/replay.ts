@@ -60,6 +60,15 @@ import { getDeploymentIdentity, describeIdentityMismatch } from "./deploymentIde
 import { FINALITY_CONFIRMATION_LEDGERS } from "../finality";
 import type { PoolClient } from "pg";
 
+/**
+ * Guard for destructive replay operations: the target must be an explicitly
+ * local database.  Checked before any connection is opened so a refused
+ * command never touches a remote database.
+ */
+export function assertReplayTarget(databaseUrl: string | undefined): void {
+  assertLocalDatabase(databaseUrl, "replay");
+}
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export type ReplayMode = "full" | "partial" | "retry-failed";
@@ -382,7 +391,9 @@ export async function prepareReplay(opts: ReplayOptions): Promise<ReplayResult> 
 
   assertValidFromLedger(fromLedger);
   const mode = resolveReplayMode(fromLedger, fullWipe);
-  // Explicit intent is checked before a connection is even opened.
+  // Local-target and explicit-intent checks happen before a connection is
+  // even opened, so a refused replay never touches a remote database.
+  assertReplayTarget(process.env.DATABASE_URL);
   assertReplayConfirmed(mode, fromLedger, opts.confirm);
 
   log(`[replay] Preparing ${mode} replay from ledger ${fromLedger}...`);
@@ -467,6 +478,306 @@ export interface FailedEventRetryOptions {
   resetIdentity?: boolean;
 }
 
+// ─── Quarantined failed events (stable identity replay) ───────────────────────
+
+/**
+ * Replay status of a quarantined failed event.
+ *
+ *   pending      Quarantined and not yet re-attempted.
+ *   retrying     A retry has been requested (cursor rewound) and is in flight.
+ *   resolved     Re-processed successfully after a decoder fix.
+ *   expired      Payload retention elapsed; the record is kept for audit but
+ *                can no longer be replayed deterministically.
+ */
+export type FailedEventReplayStatus = "pending" | "retrying" | "resolved" | "expired";
+
+/** A bounded, redacted diagnostic record for one malformed event payload. */
+export interface QuarantinedFailedEvent {
+  /** Canonical event identity (e.g. `contract:ledger:txIndex:eventIndex`). */
+  eventId: string;
+  ledger: number;
+  /** Decoder category, e.g. "decode_error" | "schema_mismatch" | "unknown_event". */
+  category: string;
+  /** Bounded, redacted payload excerpt kept for deterministic reprocessing. */
+  payloadExcerpt: string | null;
+  payloadBytes: number;
+  replayStatus: FailedEventReplayStatus;
+  attempts: number;
+  firstSeenAt: string | null;
+  lastAttemptAt: string | null;
+  resolvedAt: string | null;
+}
+
+export interface QuarantinedEventQuery {
+  /** Only return records at or after this ledger. */
+  fromLedger?: number;
+  /** Only return records with this replay status. */
+  status?: FailedEventReplayStatus;
+  /** Maximum number of records to return (bounded). */
+  limit?: number;
+}
+
+export interface ReplayQuarantinedEventOptions {
+  /** Stable event identity to replay. */
+  eventId: string;
+  /** Must equal `replayConfirmationToken("retry-failed", ledger)`. */
+  confirm?: string;
+  log?: (msg: string) => void;
+  transaction?: typeof withTransaction;
+}
+
+export interface ReplayQuarantinedEventResult {
+  eventId: string;
+  ledger: number;
+  /** Replay status after the operation. */
+  replayStatus: FailedEventReplayStatus;
+  /** True when the event projection was already applied (dedup row present). */
+  alreadyApplied: boolean;
+  /** Cursor value written so the poller re-fetches this ledger. */
+  newCursor: number;
+}
+
+export interface CleanupFailedEventsOptions {
+  /** Records older than this many days are eligible for cleanup. */
+  retentionDays?: number;
+  /** Clock seam for tests. */
+  now?: () => Date;
+  log?: (msg: string) => void;
+  transaction?: typeof withTransaction;
+}
+
+export interface CleanupFailedEventsResult {
+  /** Records whose payload excerpt was expired (kept for audit). */
+  expired: number;
+  /** Records deleted outright (resolved and past retention). */
+  deleted: number;
+}
+
+/** Default payload retention for quarantined failure records. */
+export const FAILED_EVENT_RETENTION_DAYS = 30;
+
+/** Maximum payload excerpt stored for a quarantined failure (bytes). */
+export const FAILED_EVENT_MAX_PAYLOAD_BYTES = 2048;
+
+const SECRET_KEY_PATTERN = /(secret|private|seed|mnemonic|password|token|authorization|api[_-]?key)/i;
+
+/**
+ * Redact secret-looking fields from a payload and bound its size.  Only the
+ * minimum excerpt needed for deterministic reprocessing is kept; anything
+ * beyond `maxBytes` is truncated with a marker.
+ */
+export function redactAndBoundPayload(
+  payload: unknown,
+  maxBytes: number = FAILED_EVENT_MAX_PAYLOAD_BYTES,
+): { excerpt: string | null; bytes: number } {
+  if (payload === null || payload === undefined) return { excerpt: null, bytes: 0 };
+
+  const scrub = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(scrub);
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = SECRET_KEY_PATTERN.test(k) ? "[REDACTED]" : scrub(v);
+      }
+      return out;
+    }
+    return value;
+  };
+
+  let serialized: string;
+  try {
+    serialized = typeof payload === "string" ? payload : JSON.stringify(scrub(payload));
+  } catch {
+    serialized = String(payload);
+  }
+  const bytes = Buffer.byteLength(serialized, "utf8");
+  if (bytes <= maxBytes) return { excerpt: serialized, bytes };
+  const truncated = Buffer.from(serialized, "utf8").subarray(0, maxBytes).toString("utf8");
+  return { excerpt: `${truncated}…[truncated]`, bytes };
+}
+
+/**
+ * Locate quarantined failed events by stable identity without scanning
+ * unrestricted logs.  Returns bounded, redacted diagnostic records.
+ */
+export async function queryQuarantinedFailedEvents(
+  query: QuarantinedEventQuery = {},
+  db?: QueryFn,
+): Promise<QuarantinedFailedEvent[]> {
+  const run: QueryFn = db ?? (async (text, params) => {
+    const client = await pool.connect();
+    try {
+      return await client.query(text, params as unknown[]);
+    } finally {
+      client.release();
+    }
+  });
+
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (query.fromLedger !== undefined) {
+    assertValidFromLedger(query.fromLedger);
+    params.push(query.fromLedger);
+    clauses.push(`ledger >= $${params.length}`);
+  }
+  if (query.status) {
+    params.push(query.status);
+    clauses.push(`replay_status = $${params.length}`);
+  }
+  const limit = Math.min(Math.max(query.limit ?? 100, 1), 500);
+  params.push(limit);
+
+  const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+  const { rows } = await run(
+    `SELECT event_id, ledger, category, payload_excerpt, payload_bytes,
+            replay_status, attempts, first_seen_at, last_attempt_at, resolved_at
+       FROM event_failures${where}
+      ORDER BY ledger ASC, event_id ASC
+      LIMIT $${params.length}`,
+    params,
+  );
+
+  return rows.map((r) => ({
+    eventId: String(r.event_id),
+    ledger: Number(r.ledger),
+    category: String(r.category ?? "unknown"),
+    payloadExcerpt: r.payload_excerpt ?? null,
+    payloadBytes: Number(r.payload_bytes ?? 0),
+    replayStatus: (r.replay_status ?? "pending") as FailedEventReplayStatus,
+    attempts: Number(r.attempts ?? 0),
+    firstSeenAt: r.first_seen_at ? new Date(r.first_seen_at).toISOString() : null,
+    lastAttemptAt: r.last_attempt_at ? new Date(r.last_attempt_at).toISOString() : null,
+    resolvedAt: r.resolved_at ? new Date(r.resolved_at).toISOString() : null,
+  }));
+}
+
+/**
+ * Replay a single quarantined failed event by stable identity.
+ *
+ * Rewinds the cursor to just before the event's ledger and marks the record
+ * `retrying`.  The event projection cannot be applied twice: if the event's
+ * ingested_events dedup row is present it is reported as `alreadyApplied`
+ * and the record is resolved without re-projecting.
+ */
+export async function replayQuarantinedEvent(
+  opts: ReplayQuarantinedEventOptions,
+): Promise<ReplayQuarantinedEventResult> {
+  const { eventId, log = console.log, transaction = withTransaction } = opts;
+
+  return transaction(async (client) => {
+    const [record] = (
+      await client.query<{
+        ledger: string;
+        replay_status: string;
+        resolved_at: string | null;
+      }>(
+        `SELECT ledger, replay_status, resolved_at FROM event_failures
+          WHERE event_id = $1 FOR UPDATE`,
+        [eventId],
+      )
+    ).rows;
+
+    if (!record) {
+      throw new Error(`[replay] No quarantined failure found for event ${eventId}`);
+    }
+    const ledger = Number(record.ledger);
+    assertReplayConfirmed("retry-failed", ledger, opts.confirm);
+
+    if (record.replay_status === "expired") {
+      throw new Error(
+        `[replay] Failure record for ${eventId} has expired — payload retention elapsed, cannot replay.`,
+      );
+    }
+
+    // Dedup guard: a committed event must never be projected twice.
+    const [dedup] = (
+      await client.query<{ count: string }>(
+        `SELECT COUNT(*) AS count FROM ingested_events WHERE event_id = $1`,
+        [eventId],
+      )
+    ).rows;
+    const alreadyApplied = Number(dedup?.count ?? 0) > 0;
+
+    if (alreadyApplied) {
+      await client.query(
+        `UPDATE event_failures
+            SET replay_status = 'resolved', resolved_at = COALESCE(resolved_at, NOW()),
+                last_attempt_at = NOW()
+          WHERE event_id = $1`,
+        [eventId],
+      );
+      log(`[replay] Event ${eventId} already applied — marked resolved, no re-projection.`);
+      return {
+        eventId,
+        ledger,
+        replayStatus: "resolved" as FailedEventReplayStatus,
+        alreadyApplied: true,
+        newCursor: cursorAfterReplay(ledger),
+      };
+    }
+
+    const newCursor = cursorAfterReplay(ledger);
+    await client.query(
+      "UPDATE indexer_state SET last_ledger = $1, updated_at = NOW() WHERE id = 1",
+      [newCursor],
+    );
+    await client.query(
+      `UPDATE event_failures
+          SET replay_status = 'retrying', attempts = attempts + 1, last_attempt_at = NOW()
+        WHERE event_id = $1`,
+      [eventId],
+    );
+    log(`[replay] Queued replay for event ${eventId} at ledger ${ledger}; cursor → ${newCursor}.`);
+    return {
+      eventId,
+      ledger,
+      replayStatus: "retrying" as FailedEventReplayStatus,
+      alreadyApplied: false,
+      newCursor,
+    };
+  });
+}
+
+/**
+ * Apply retention and cleanup to quarantined failure records.
+ *
+ * Records past `retentionDays` have their payload excerpt expired (kept for
+ * audit, no longer replayable).  Resolved records past retention are deleted.
+ */
+export async function cleanupFailedEvents(
+  opts: CleanupFailedEventsOptions = {},
+): Promise<CleanupFailedEventsResult> {
+  const {
+    retentionDays = FAILED_EVENT_RETENTION_DAYS,
+    now = () => new Date(),
+    log = console.log,
+    transaction = withTransaction,
+  } = opts;
+
+  const cutoff = new Date(now().getTime() - retentionDays * 24 * 60 * 60 * 1000);
+
+  return transaction(async (client) => {
+    const expiredRes = await client.query(
+      `UPDATE event_failures
+          SET replay_status = 'expired', payload_excerpt = NULL, payload_bytes = 0
+        WHERE replay_status <> 'expired'
+          AND first_seen_at < $1`,
+      [cutoff],
+    );
+    const expired = expiredRes.rowCount ?? 0;
+
+    const deletedRes = await client.query(
+      `DELETE FROM event_failures
+        WHERE replay_status = 'resolved' AND resolved_at IS NOT NULL AND resolved_at < $1`,
+      [cutoff],
+    );
+    const deleted = deletedRes.rowCount ?? 0;
+
+    log(`[replay] Cleanup: expired ${expired} failure record(s), deleted ${deleted} resolved record(s).`);
+    return { expired, deleted };
+  });
+}
+
 export interface FailedEventRetryResult {
   /** Ledger the poller will resume from; null when there was nothing to retry. */
   fromLedger: number | null;
@@ -497,7 +808,9 @@ export interface FailedEventRetryResult {
 export async function prepareFailedEventRetry(
   opts: FailedEventRetryOptions,
 ): Promise<FailedEventRetryResult> {
-  const { log = console.log, transaction = withTransaction, resetIdentity = false } = opts;
+  const { log = console.log, transaction = withTransaction } = opts;
+  // Refuse non-local targets before any connection is opened.
+  assertReplayTarget(process.env.DATABASE_URL);
   if (opts.fromLedger !== undefined) {
     assertValidFromLedger(opts.fromLedger);
     // Check intent up front when the target is already known.
@@ -1058,12 +1371,14 @@ if (require.main === module) {
     const retryFailed = args.includes("--retry-failed");
     const dryRun = args.includes("--dry-run");
     const json = args.includes("--json");
-    const resetIdentity = args.includes("--reset-identity");
+    const eventArg = [...args].reverse().find((a) => a.startsWith("--event="));
+    const listFailed = args.includes("--list-failed");
+    const cleanupFailed = args.includes("--cleanup-failed");
 
     const usage =
       "[replay] Usage: ts-node src/db/replay.ts --from=<ledger> [--partial | --retry-failed] " +
-      "[--dry-run] [--confirm=<token>] [--reset-identity] [--json]";
-    if (!fromArg && !retryFailed) {
+      "[--dry-run] [--confirm=<token>] [--json] | --event=<id> | --list-failed | --cleanup-failed";
+    if (!fromArg && !retryFailed && !eventArg && !listFailed && !cleanupFailed) {
       console.error(usage);
       return finish(1);
     }
@@ -1080,10 +1395,66 @@ if (require.main === module) {
 
     // Refuse to run against staging or production — this operation wipes tables.
     try {
-      assertLocalDatabase(process.env.DATABASE_URL, "replay");
+      assertReplayTarget(process.env.DATABASE_URL);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       return finish(1);
+    }
+
+    if (listFailed) {
+      const records = await queryQuarantinedFailedEvents({ fromLedger: fromArg ? fromLedger : undefined });
+      if (json) console.log(JSON.stringify(records, null, 2));
+      else {
+        for (const r of records) {
+          console.log(
+            `[replay] ${r.eventId} ledger=${r.ledger} category=${r.category} status=${r.replayStatus} attempts=${r.attempts}`,
+          );
+        }
+        if (records.length === 0) console.log("[replay] No quarantined failed events found.");
+      }
+      return finish(0);
+    }
+
+    if (cleanupFailed) {
+      const result = await cleanupFailedEvents();
+      console.log(`[replay] Cleanup done. Expired: ${result.expired}, deleted: ${result.deleted}`);
+      return finish(0);
+    }
+
+    if (eventArg) {
+      const eventId = eventArg.replace("--event=", "");
+      const records = await queryQuarantinedFailedEvents({ limit: 500 });
+      const record = records.find((r) => r.eventId === eventId);
+      if (!record) {
+        console.error(`[replay] No quarantined failure found for event ${eventId}`);
+        return finish(1);
+      }
+      const token = replayConfirmationToken("retry-failed", record.ledger);
+      let confirm = confirmArg?.replace("--confirm=", "");
+      if (confirm === undefined) {
+        if (!process.stdin.isTTY) {
+          console.error(`[replay] Refusing to run non-interactively without --confirm=${token}. No changes made.`);
+          return finish(2);
+        }
+        const readline = await import("readline");
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        confirm = await new Promise<string>((resolve) =>
+          rl.question(`[replay] Type "${token}" to replay event ${eventId}: `, (answer) => {
+            rl.close();
+            resolve(answer.trim());
+          }),
+        );
+      }
+      if (confirm !== token) {
+        console.error("[replay] Confirmation did not match — cancelled. No changes made.");
+        return finish(2);
+      }
+      const result = await replayQuarantinedEvent({ eventId, confirm });
+      console.log(
+        `[replay] Event ${result.eventId} replay status: ${result.replayStatus}` +
+          (result.alreadyApplied ? " (already applied — not re-projected)" : ""),
+      );
+      return finish(0);
     }
 
     if (dryRun) {

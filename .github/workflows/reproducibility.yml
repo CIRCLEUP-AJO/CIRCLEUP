@@ -233,6 +233,155 @@ jobs:
           rustup show
           rustup target list --installed || true
 
+  # Upgrade compatibility gate (Issue #1086).
+  #
+  # Single release gate that combines the existing cross-layer evidence:
+  #   - artifact hash verification against contracts/expected-hashes.json
+  #   - contract fixture tests
+  #   - migration health checks (requires a database service)
+  #   - SDK / API compatibility tests
+  #
+  # Mandatory evidence (blockers — the gate fails if any is missing or skipped):
+  #   - artifact-hashes: manifest must match the built WASM artifacts
+  #   - contract-fixtures: fixture tests must pass
+  #   - migrations: migration health checks must pass (needs Postgres service)
+  #   - sdk-api-compat: SDK/API compatibility tests must pass
+  #
+  # Optional evidence (warnings only, never fail the release):
+  #   - indexer-decoders: decoder compatibility smoke check
+  #   - app-config: app configuration schema check
+  #
+  # Checks that require a database service: `migrations` (and the optional
+  # `indexer-decoders` check). Both are run against the Postgres service
+  # container declared below.
+  upgrade-compatibility-gate:
+    name: Upgrade compatibility gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [reproducibility]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: upgrade_gate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/upgrade_gate
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pinned Rust toolchain
+        working-directory: contracts
+        run: |
+          rustup show
+          rustup show active-toolchain
+          cargo --version
+          rustc --version
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            contracts/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('contracts/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build contracts for gate
+        working-directory: contracts
+        run: cargo build --release --target wasm32-unknown-unknown
+
+      # Orchestrate the existing checks rather than duplicating their logic.
+      # Each check records its outcome into .gate/evidence.json; the report
+      # step below fails the release when any mandatory evidence is missing.
+      - name: Run upgrade compatibility gate
+        run: |
+          set -uo pipefail
+          mkdir -p .gate
+          : > .gate/evidence.jsonl
+
+          record() {
+            # record <id> <mandatory|optional> <status> <detail>
+            printf '{"id":"%s","mandatory":%s,"status":"%s","detail":"%s"}\n' \
+              "$1" "$2" "$3" "$4" >> .gate/evidence.jsonl
+          }
+
+          run_check() {
+            # run_check <id> <mandatory|optional> <cmd...>
+            local id="$1" kind="$2"; shift 2
+            echo "::group::gate check: ${id}"
+            if "$@"; then
+              record "${id}" "$([ "${kind}" = mandatory ] && echo true || echo false)" "pass" "ok"
+            else
+              local rc=$?
+              record "${id}" "$([ "${kind}" = mandatory ] && echo true || echo false)" "fail" "exit ${rc}"
+            fi
+            echo "::endgroup::"
+          }
+
+          # Mandatory: artifact manifest must match built artifacts.
+          run_check artifact-hashes mandatory \
+            npx ts-node scripts/src/check-artifact-hashes.ts
+
+          # Mandatory: contract fixture tests.
+          run_check contract-fixtures mandatory \
+            npm test --workspace=contracts
+
+          # Mandatory: migration health checks (requires Postgres service).
+          run_check migrations mandatory \
+            npm run migrate:check --workspace=indexer
+
+          # Mandatory: SDK / API compatibility tests.
+          run_check sdk-api-compat mandatory \
+            npm test --workspace=sdk
+
+          # Optional: indexer decoder compatibility (warns only).
+          run_check indexer-decoders optional \
+            npm test --workspace=indexer
+
+          # Optional: app configuration schema check (warns only).
+          run_check app-config optional \
+            npm run config:check --workspace=app
+
+      - name: Emit upgrade compatibility report
+        run: |
+          set -euo pipefail
+          npx ts-node scripts/src/upgrade-compatibility-gate.ts \
+            --evidence .gate/evidence.jsonl \
+            --report .gate/upgrade-compatibility-report.md \
+            --json .gate/upgrade-compatibility-report.json
+
+      - name: Upload upgrade compatibility report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upgrade-compatibility-report
+          path: |
+            .gate/upgrade-compatibility-report.md
+            .gate/upgrade-compatibility-report.json
+            .gate/evidence.jsonl
+          if-no-files-found: warn
+
   # Compact Node matrix for the SDK, indexer, and app packages. Contract
   # artifact reproducibility stays on the single pinned Rust toolchain above;
   # this matrix only exercises the declared Node support range.

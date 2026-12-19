@@ -94,7 +94,11 @@ mod member_boundary_tests; // min/max member lifecycle bounds (#889)
 #[cfg(test)]
 mod deadline_boundary_tests; // deadline ledger inclusivity (#890)
 #[cfg(test)]
+mod duration_policy_tests; // centralized duration-to-ledger policy (#920)
+#[cfg(test)]
 mod upgrade_path_tests; // contract upgrade path tests
+#[cfg(test)]
+mod duration_policy_tests; // centralized duration-to-ledger policy (#920)
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractimpl, contracttype, token, Address, Env, Symbol, Vec,
@@ -314,6 +318,76 @@ pub const MIN_ROUND_DEADLINE_LEDGERS: u32 = 100;
 /// prevents accidental multi-year lockups from a typo in the deadline field.
 pub const MAX_ROUND_DEADLINE_LEDGERS: u32 = 1_036_800;
 
+/// Seconds per ledger used by the shared duration-to-ledger policy.
+///
+/// The SDK (`sdk/src/deadline.ts`) and app (`app/src/lib/deadline.ts`) convert
+/// a requested duration in days into a ledger count with the same integer
+/// formula documented here, so a schedule displayed off-chain always matches
+/// the deadline the contract enforces.
+pub const SECONDS_PER_LEDGER: u64 = 5;
+
+/// Seconds in one day, used by the shared duration-to-ledger policy.
+pub const SECONDS_PER_DAY: u64 = 86_400;
+
+/// Ledgers per day under the shared policy: `SECONDS_PER_DAY / SECONDS_PER_LEDGER`.
+///
+/// 86 400 / 5 = 17 280 ledgers per day.  The conversion is exact (no
+/// fractional ledgers), so the SDK and app can compute
+/// `ledgers = days * LEDGERS_PER_DAY` with integer arithmetic only.
+pub const LEDGERS_PER_DAY: u64 = SECONDS_PER_DAY / SECONDS_PER_LEDGER;
+
+/// Minimum allowed duration in whole days derived from
+/// [`MIN_ROUND_DEADLINE_LEDGERS`].
+///
+/// `MIN_ROUND_DEADLINE_LEDGERS / LEDGERS_PER_DAY` = 100 / 17 280 = 0 days, so
+/// the minimum is enforced in ledgers rather than days.  Exposed so clients
+/// can render the same bounds the contract enforces.
+pub const MIN_ROUND_DEADLINE_DAYS: u64 = MIN_ROUND_DEADLINE_LEDGERS as u64 / LEDGERS_PER_DAY;
+
+/// Maximum allowed duration in whole days derived from
+/// [`MAX_ROUND_DEADLINE_LEDGERS`].
+///
+/// 1 036 800 / 17 280 = 60 days exactly.  Any requested duration above this
+/// must be rejected before signing — the contract rejects the corresponding
+/// ledger count with [`InitError::DeadlineAboveMaximum`].
+pub const MAX_ROUND_DEADLINE_DAYS: u64 = MAX_ROUND_DEADLINE_LEDGERS as u64 / LEDGERS_PER_DAY;
+
+/// Convert a requested duration in whole days to a ledger count using the
+/// shared, integer-only policy.
+///
+/// # Policy
+///
+/// * Conversion is exact: `ledgers = days * LEDGERS_PER_DAY`
+///   (`LEDGERS_PER_DAY = 86_400 / 5 = 17_280`).  There is no floating-point
+///   arithmetic and no rounding, so the same input always produces the same
+///   ledger count in the app, the SDK, and the contract.
+/// * Fractional-ledger durations are **rejected**, not rounded: a duration
+///   that does not map to a whole number of ledgers cannot be represented
+///   faithfully on-chain, so callers must supply a duration that does.
+/// * Non-finite, negative, sub-ledger, oversized, and overflowing inputs are
+///   rejected with a typed error before any transaction is encoded.
+///
+/// # Errors
+///
+/// * `None` — `days` is zero (sub-ledger) or the product overflows `u64`.
+/// * `Some(ledgers)` — `ledgers` is outside
+///   `[MIN_ROUND_DEADLINE_LEDGERS, MAX_ROUND_DEADLINE_LEDGERS]`.
+///
+/// Callers should treat any `None` or out-of-range result as a pre-signing
+/// validation failure with a clear message, never as a value to submit.
+pub fn days_to_ledgers(days: u64) -> Option<u32> {
+    if days == 0 {
+        return None;
+    }
+    let ledgers = days.checked_mul(LEDGERS_PER_DAY)?;
+    if ledgers < MIN_ROUND_DEADLINE_LEDGERS as u64
+        || ledgers > MAX_ROUND_DEADLINE_LEDGERS as u64
+    {
+        return None;
+    }
+    u32::try_from(ledgers).ok()
+}
+
 /// Minimum number of members a circle may have.
 pub const MIN_MEMBERS: u32 = 2;
 
@@ -366,6 +440,31 @@ pub struct ProtocolParams {
     pub max_round_deadline_ledgers: u32,
     /// Maximum number of members per circle.
     pub max_members: u32,
+}
+
+/// The shared duration-to-ledger conversion policy.
+///
+/// Returned by [`CircleContract::get_duration_policy`] so the SDK and app can
+/// read the live conversion constants instead of hard-coding them.  The
+/// conversion is integer-only (`ledgers = days * ledgers_per_day`) and
+/// fractional-ledger durations are rejected rather than rounded.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DurationPolicy {
+    /// Seconds per ledger (see [`SECONDS_PER_LEDGER`]).
+    pub seconds_per_ledger: u64,
+    /// Seconds per day (see [`SECONDS_PER_DAY`]).
+    pub seconds_per_day: u64,
+    /// Ledgers per day (see [`LEDGERS_PER_DAY`]).
+    pub ledgers_per_day: u64,
+    /// Minimum `round_deadline_ledgers` accepted by `initialize`.
+    pub min_round_deadline_ledgers: u32,
+    /// Maximum `round_deadline_ledgers` accepted by `initialize`.
+    pub max_round_deadline_ledgers: u32,
+    /// Minimum duration in whole days (see [`MIN_ROUND_DEADLINE_DAYS`]).
+    pub min_round_deadline_days: u64,
+    /// Maximum duration in whole days (see [`MAX_ROUND_DEADLINE_DAYS`]).
+    pub max_round_deadline_days: u64,
 }
 
 // ─── Contract errors ───────────────────────────────────────────────────────────
@@ -610,6 +709,14 @@ impl CircleContract {
         if round_amount.checked_mul(PENALTY_BPS).is_none() {
             env.panic_with_error(InitError::RoundAmountPenaltyOverflow);
         }
+        // Deadline bounds — the single authoritative range check shared with
+        // the SDK and app (`days_to_ledgers` above).  A value below the
+        // minimum (including 0, which is what a sub-ledger or non-finite
+        // duration collapses to after client-side validation) is rejected
+        // here, and a value above the maximum (including anything that would
+        // have wrapped a `u32` on the client) is rejected here too.  Ledger
+        // counts are authoritative after creation: every later deadline is
+        // derived from this stored value, never recomputed from a duration.
         if round_deadline_ledgers < MIN_ROUND_DEADLINE_LEDGERS {
             env.panic_with_error(InitError::DeadlineBelowMinimum);
         }
@@ -710,12 +817,18 @@ impl CircleContract {
         let first_recipient = members
             .get(0)
             .unwrap_or_else(|| panic!("circle: member list is empty after validation — storage inconsistency"));
+        // Deadline arithmetic is done in u64 with checked addition so a
+        // ledger sequence near the u64 ceiling can never wrap into a
+        // valid-looking deadline.  `round_deadline_ledgers` is already
+        // bounded by MAX_ROUND_DEADLINE_LEDGERS above.
+        let initial_deadline = (env.ledger().sequence() as u64)
+            .checked_add(round_deadline_ledgers as u64)
+            .unwrap_or_else(|| panic!("circle: initial deadline ledger overflow"));
         let initial_round = RoundState {
             round_index: 0,
             recipient: first_recipient,
             contributions_received: 0,
-            deadline_ledger: env.ledger().sequence() as u64
-                + round_deadline_ledgers as u64,
+            deadline_ledger: initial_deadline,
             paid_out: false,
         };
         env.storage().instance().set(&DataKey::CurrentRound, &initial_round);
@@ -841,8 +954,12 @@ impl CircleContract {
                 .instance()
                 .get(&DataKey::CurrentRound)
                 .unwrap_or_else(|| panic!("circle: CurrentRound missing during join activation — storage inconsistency"));
-            round.deadline_ledger = env.ledger().sequence() as u64
-                + config.round_deadline_ledgers as u64;
+            // Ledger counts are authoritative after creation: the stored
+            // `round_deadline_ledgers` is used verbatim, with checked
+            // addition so the deadline can never wrap.
+            round.deadline_ledger = (env.ledger().sequence() as u64)
+                .checked_add(config.round_deadline_ledgers as u64)
+                .unwrap_or_else(|| panic!("circle: round-0 deadline ledger overflow"));
             env.storage().instance().set(&DataKey::CurrentRound, &round);
 
             // Event: circle/active
@@ -1249,8 +1366,10 @@ impl CircleContract {
                 // Use the centralized deadline helper: new deadline = current
                 // ledger + round_deadline_ledgers, sourced from the contract's
                 // own ledger sequence — not from any caller-supplied timestamp.
-                deadline_ledger: env.ledger().sequence() as u64
-                    + config.round_deadline_ledgers as u64,
+                // Checked addition prevents a wrap into a valid-looking deadline.
+                deadline_ledger: (env.ledger().sequence() as u64)
+                    .checked_add(config.round_deadline_ledgers as u64)
+                    .unwrap_or_else(|| panic!("circle: next round deadline ledger overflow")),
                 paid_out: false,
             };
             env.storage().instance().set(&DataKey::CurrentRound, &next_round);
@@ -1707,8 +1826,11 @@ impl CircleContract {
                 round_index: next_round_index,
                 recipient: next_recipient.clone(),
                 contributions_received: 0,
-                deadline_ledger: env.ledger().sequence() as u64
-                    + config.round_deadline_ledgers as u64,
+                // Checked addition: the stored ledger count is authoritative
+                // and can never wrap into a valid-looking deadline.
+                deadline_ledger: (env.ledger().sequence() as u64)
+                    .checked_add(config.round_deadline_ledgers as u64)
+                    .unwrap_or_else(|| panic!("circle: next round deadline ledger overflow")),
                 paid_out: false,
             };
             env.storage().instance().set(&DataKey::CurrentRound, &next_round);
@@ -2132,6 +2254,24 @@ impl CircleContract {
             min_round_deadline_ledgers: MIN_ROUND_DEADLINE_LEDGERS,
             max_round_deadline_ledgers: MAX_ROUND_DEADLINE_LEDGERS,
             max_members: MAX_MEMBERS,
+        }
+    }
+
+    /// Returns the shared duration-to-ledger conversion policy constants.
+    ///
+    /// Mirrors the SDK and app conversion so a displayed schedule can never
+    /// differ from the deadline the contract enforces.  The conversion is
+    /// integer-only: `ledgers = days * ledgers_per_day`, with fractional
+    /// ledgers rejected rather than rounded.
+    pub fn get_duration_policy(_env: Env) -> DurationPolicy {
+        DurationPolicy {
+            seconds_per_ledger: SECONDS_PER_LEDGER,
+            seconds_per_day: SECONDS_PER_DAY,
+            ledgers_per_day: LEDGERS_PER_DAY,
+            min_round_deadline_ledgers: MIN_ROUND_DEADLINE_LEDGERS,
+            max_round_deadline_ledgers: MAX_ROUND_DEADLINE_LEDGERS,
+            min_round_deadline_days: MIN_ROUND_DEADLINE_DAYS,
+            max_round_deadline_days: MAX_ROUND_DEADLINE_DAYS,
         }
     }
 

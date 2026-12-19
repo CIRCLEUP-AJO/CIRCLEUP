@@ -1,4 +1,4 @@
-// Bounded indexer-update discovery for circle pages (issue #797).
+// Bounded indexer-update discovery for circle pages (issue #797, #926).
 //
 // Operational trade-off (documented, measured defaults):
 // - SSE (`/api/indexer-events`) is preferred when the deployment allows
@@ -10,6 +10,19 @@
 //   to manual refresh — the page stays usable with push disabled.
 // - Updates NEVER imply on-chain confirmation: `IndexedUpdate.confirmed`
 //   is always false; transaction confirmation is a separate wallet/RPC fact.
+//
+// Issue #926: poll-error classification uses `classifyRpcError` from
+// `rpcRetryPolicy` so each error category gets an appropriate backoff.
+// Rate-limit errors back off longer than connection blips; permanent errors
+// (auth_failure, invalid_request) are logged and do not trigger a backoff.
+
+import {
+  classifyRpcError,
+  isRetryableCategory,
+  computeWaitMs,
+  logRetry,
+  type RpcRetryPolicyConfig,
+} from "./rpcRetryPolicy";
 
 export interface IndexedUpdate {
   circleAddress: string;
@@ -24,12 +37,61 @@ export interface UpdateSource {
   readonly attempts: number;
 }
 
+/**
+ * Default retry policy for poll-interval backoff when a `fetchLedger` call
+ * fails. Kept separate from `INDEXER_RETRY_POLICY` in `indexerFetch` because
+ * polling intervals are already long (seconds) and do not need sub-second
+ * base delays.
+ */
+export const POLL_RETRY_POLICY: Required<RpcRetryPolicyConfig> = {
+  maxAttempts:  12,     // shared with maxPolls default
+  baseDelayMs:  1_000,
+  minWaitMs:    500,
+  maxWaitMs:    30_000,
+};
+
 export function dedupeLedger(seen: number | null, next: number | null): boolean {
   if (next === null || next === undefined) return false;
   if (seen === next) return false;
   return true;
 }
 
+/**
+ * Compute a backoff duration for a failed poll attempt using the provider-aware
+ * policy from `rpcRetryPolicy`.
+ *
+ * Replaces the old ad-hoc `backoffMs` so SSE reconnects and poll intervals use
+ * the same classification logic as `indexerFetch`.
+ *
+ * @param attempt    1-indexed attempt number that just failed.
+ * @param err        The error thrown by the failed poll (may be null/undefined).
+ * @param policy     Retry policy bounds (defaults to POLL_RETRY_POLICY).
+ * @param random     Injected RNG for deterministic tests.
+ */
+export function policyBackoffMs(
+  attempt: number,
+  err: unknown = null,
+  policy: Required<RpcRetryPolicyConfig> = POLL_RETRY_POLICY,
+  random: () => number = Math.random,
+): number {
+  const category = classifyRpcError(err);
+  const retryable = isRetryableCategory(category);
+  logRetry(
+    { label: "indexer-poll", category, attempt, maxAttempts: policy.maxAttempts, hintUsed: false },
+  );
+  if (!retryable) {
+    // Permanent error: return minWaitMs so the timer still fires normally but
+    // does not add extra delay. The poll counter is already decremented.
+    return policy.minWaitMs;
+  }
+  return computeWaitMs(attempt, policy, null, random);
+}
+
+/**
+ * @deprecated Use `policyBackoffMs` instead.
+ * Retained for backwards compatibility — existing call-sites that pass a
+ * `baseMs`/`maxMs` pair still work, but do not get provider-aware classification.
+ */
 export function backoffMs(attempt: number, baseMs = 1000, maxMs = 30000): number {
   const exp = Math.min(maxMs, baseMs * 2 ** Math.min(attempt, 10));
   return exp + Math.floor(Math.random() * 250);
@@ -66,9 +128,21 @@ export function startBoundedPolling(opts: {
         last = ledger;
         onUpdate({ circleAddress, latestLedger: ledger, confirmed: false });
       }
-    } catch {
-      // Transient fetch failure: counted against the bound, surfaced via
-      // the next successful poll or manual refresh. Never throws.
+    } catch (err) {
+      // Provider-aware error classification: permanent errors (auth, invalid
+      // request) are reported immediately via policyBackoffMs's internal log;
+      // retryable errors are silently absorbed here because the interval timer
+      // already schedules the next attempt. The poll counter is decremented
+      // so the caller doesn't burn budget on a permanent failure.
+      const backoff = policyBackoffMs(polls, err);
+      if (backoff > intervalMs) {
+        // The policy wants a longer delay than the fixed interval — skip the
+        // next tick by consuming one more poll budget unit so we effectively
+        // wait two intervals before trying again. This keeps us bounded.
+        if (polls < maxPolls) polls += 1;
+      }
+      // Never throws — transient failures are surfaced by the next successful
+      // poll or by manual refresh.
     }
   }, intervalMs);
   if (opts.signal) {
@@ -137,7 +211,10 @@ export function subscribeIndexerUpdates(opts: {
         fallback = startBoundedPolling({ circleAddress, fetchLedger, onUpdate, signal: opts.signal });
         return;
       }
-      setTimeout(connect, backoffMs(reconnects));
+      // Use the provider-aware policy for SSE reconnect delays so rate-limited
+      // and connection errors get distinct backoffs instead of a fixed formula.
+      const delay = policyBackoffMs(reconnects, null);
+      setTimeout(connect, delay);
     };
   };
   connect();

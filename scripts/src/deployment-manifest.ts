@@ -14,6 +14,14 @@
  *  - The file is human-readable JSON so it can be diffed in git or reviewed
  *    in a PR without tooling.
  *  - Private keys and passphrases are NEVER included in the manifest.
+ *
+ * Issue #1087:
+ *  - The manifest carries an explicit network identity: the network name plus a
+ *    SHA-256 fingerprint of the network passphrase.  Configuration generation
+ *    (app / indexer env files) must validate this identity before writing.
+ *  - validateDeploymentOutput() is the single gate used by config generation:
+ *    it rejects conflicting network identity, malformed contract addresses and
+ *    incomplete manifests before any file is touched.
  */
 
 import fs from "fs";
@@ -52,7 +60,6 @@ const STRKEY_VERSION_BYTES = {
   /** Account public key (G...) */
   account: 0x30,
 } as const;
-=======
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -74,6 +81,12 @@ export interface DeploymentManifest {
   network: string;
   /** Stellar network passphrase (for consumer validation — not a secret) */
   networkPassphrase: string;
+  /**
+   * SHA-256 fingerprint of the network passphrase (Issue #1087).
+   * Lets consumers compare network identity without handling the raw
+   * passphrase string, and makes a passphrase/name mismatch obvious.
+   */
+  networkPassphraseFingerprint: string;
   /** Build metadata */
   build: {
     /** Rust toolchain channel, e.g. "1.81.0" */
@@ -159,6 +172,32 @@ export interface DeploymentStateRecord {
   updatedAt: string;
 }
 
+/**
+ * Validated network identity extracted from a deployment manifest.
+ * Configuration generation consumes this instead of raw manifest fields so
+ * that every service (app, indexer) is written with the same identity.
+ */
+export interface NetworkIdentity {
+  network: string;
+  networkPassphrase: string;
+  networkPassphraseFingerprint: string;
+}
+
+/**
+ * Result of validating deployment output for configuration generation.
+ * `addresses` is only populated when `ok` is true.
+ */
+export interface DeploymentOutputValidation {
+  ok: boolean;
+  errors: string[];
+  identity?: NetworkIdentity;
+  addresses?: {
+    reputation: string;
+    circleFactory: string;
+    usdc: string;
+  };
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function canonicalJson(value: unknown): string {
@@ -172,6 +211,14 @@ function canonicalJson(value: unknown): string {
     return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`;
   }
   return JSON.stringify(value);
+}
+
+/**
+ * SHA-256 fingerprint of a network passphrase.  Used to compare network
+ * identity without embedding the raw passphrase in generated configuration.
+ */
+export function fingerprintPassphrase(passphrase: string): string {
+  return crypto.createHash("sha256").update(passphrase, "utf-8").digest("hex");
 }
 
 /** Schema 1 keeps its historical checksum; schema 2 covers every manifest field. */
@@ -299,6 +346,7 @@ const SCHEMA_V2: VersionSchema = {
     { path: "manifestVersion", kind: "nonEmptyString" },
     { path: "network", kind: "nonEmptyString" },
     { path: "networkPassphrase", kind: "nonEmptyString" },
+    { path: "networkPassphraseFingerprint", kind: "sha256" },
     { path: "build", kind: "object" },
     { path: "build.rustToolchain", kind: "nonEmptyString" },
     { path: "build.sorobanSdkVersion", kind: "nonEmptyString" },
@@ -313,8 +361,8 @@ const SCHEMA_V2: VersionSchema = {
     { path: "integrityHash", kind: "sha256" },
   ],
   allowedTopLevel: [
-    "manifestVersion", "network", "networkPassphrase", "build", "deployerPublicKey",
-    "contracts", "deployedAt", "integrityHash",
+    "manifestVersion", "network", "networkPassphrase", "networkPassphraseFingerprint",
+    "build", "deployerPublicKey", "contracts", "deployedAt", "integrityHash",
   ],
   allowedNested: {
     build: ["rustToolchain", "sorobanSdkVersion", "gitCommit"],
@@ -327,7 +375,8 @@ const SCHEMA_V2: VersionSchema = {
 /**
  * Schema 1 is the historical shape.  It is read-only: it is validated with the
  * same structural rules where the fields exist, but its checksum uses the
- * legacy payload (see computeIntegrityHash).
+ * legacy payload (see computeIntegrityHash).  It predates the passphrase
+ * fingerprint, so the fingerprint is optional here and derived when absent.
  */
 const SCHEMA_V1: VersionSchema = {
   version: "1",
@@ -335,6 +384,7 @@ const SCHEMA_V1: VersionSchema = {
     { path: "manifestVersion", kind: "nonEmptyString" },
     { path: "network", kind: "nonEmptyString" },
     { path: "networkPassphrase", kind: "nonEmptyString" },
+    { path: "networkPassphraseFingerprint", kind: "sha256", optional: true },
     { path: "build", kind: "object" },
     { path: "build.rustToolchain", kind: "nonEmptyString" },
     { path: "build.sorobanSdkVersion", kind: "nonEmptyString" },
@@ -349,8 +399,8 @@ const SCHEMA_V1: VersionSchema = {
     { path: "integrityHash", kind: "sha256" },
   ],
   allowedTopLevel: [
-    "manifestVersion", "network", "networkPassphrase", "build", "deployerPublicKey",
-    "contracts", "deployedAt", "integrityHash",
+    "manifestVersion", "network", "networkPassphrase", "networkPassphraseFingerprint",
+    "build", "deployerPublicKey", "contracts", "deployedAt", "integrityHash",
   ],
   allowedNested: {
     build: ["rustToolchain", "sorobanSdkVersion", "gitCommit"],
@@ -537,12 +587,15 @@ export function writeManifest(input: ManifestInput, outputPath: string): Deploym
     throw new Error(`[manifest] Network passphrase does not match the declared network "${input.network}".`);
   }
 
+  const networkPassphraseFingerprint = fingerprintPassphrase(networkPassphrase);
+
   const deployedAt = new Date().toISOString();
 
   const partial: Omit<DeploymentManifest, "integrityHash"> = {
     manifestVersion:  MANIFEST_VERSION,
     network:          input.network,
     networkPassphrase,
+    networkPassphraseFingerprint,
     build: {
       rustToolchain:     input.rustToolchain,
       sorobanSdkVersion: input.sorobanSdkVersion,
@@ -594,7 +647,8 @@ export interface ManifestValidationResult {
  *  2. All required fields are present and non-empty.
  *  3. Integrity hash matches the stored fields.
  *  4. Network passphrase matches the declared network name (when known).
- *  5. If expectedNetwork is provided, the manifest's network matches.
+ *  5. Passphrase fingerprint matches the declared passphrase (when present).
+ *  6. If expectedNetwork is provided, the manifest's network matches.
  */
 export function validateManifest(
   manifestPath: string,
@@ -683,7 +737,21 @@ export function validateManifest(
     );
   }
 
-  // 7. Expected network guard
+  // 7. Passphrase fingerprint consistency (Issue #1087)
+  const derivedFingerprint = fingerprintPassphrase(manifest.networkPassphrase);
+  if (manifest.networkPassphraseFingerprint) {
+    if (manifest.networkPassphraseFingerprint !== derivedFingerprint) {
+      errors.push(
+        `Network passphrase fingerprint mismatch — the stored fingerprint does not match the stored passphrase.\n` +
+        `  stored  : ${manifest.networkPassphraseFingerprint}\n` +
+        `  expected: ${derivedFingerprint}`,
+      );
+    }
+  } else if (manifest.manifestVersion !== "1") {
+    errors.push("Missing required field: networkPassphraseFingerprint");
+  }
+
+  // 8. Expected network guard
   if (expectedNetwork && manifest.network !== expectedNetwork) {
     errors.push(
       `Network mismatch: manifest is for "${manifest.network}" but caller expected "${expectedNetwork}".\n` +
@@ -724,102 +792,78 @@ export function validateManifestForNewDeployment(
   return result;
 }
 
-// ── Deployment state (Issue #146) ─────────────────────────────────────────────
+// ── Deployment output validation for config generation (Issue #1087) ──────────
 
 /**
- * Persist an in-progress deployment state record.  This is intentionally a
- * separate file from the manifest: a partial state can never be serialized as
- * a complete manifest, and only a "complete" state may be promoted.
+ * Validate deployment output before it is consumed to generate application or
+ * indexer configuration.
+ *
+ * This is the single gate that configuration generation must call before
+ * writing or updating any environment file.  It guarantees:
+ *  - the manifest is structurally valid and its integrity hash checks out;
+ *  - the declared network name and passphrase (and fingerprint) agree;
+ *  - every contract address that will be copied into configuration is a
+ *    well-formed Stellar contract address (StrKey checksum verified);
+ *  - the network identity matches the caller's expectation, when supplied.
+ *
+ * Nothing is written by this function; callers must only proceed when `ok` is
+ * true.
  */
-export function writeDeploymentState(state: DeploymentStateRecord, outputPath: string): void {
-  if (state.kind !== "deployment-state") {
-    throw new Error(`[deployment-state] Refusing to write record with kind "${state.kind}".`);
+export function validateDeploymentOutput(
+  manifestPath: string,
+  expectedNetwork?: string,
+): DeploymentOutputValidation {
+  const result = validateManifest(manifestPath, expectedNetwork);
+  if (!result.ok || !result.manifest) {
+    return { ok: false, errors: result.errors };
   }
-  if (state.status === "complete") {
-    const incomplete = state.operations.filter((op) => op.state !== "complete");
-    if (incomplete.length > 0) {
-      throw new Error(
-        `[deployment-state] Refusing to mark state complete: operations not complete: ` +
-        incomplete.map((op) => `${op.step}(${op.state})`).join(", "),
-      );
+
+  const manifest = result.manifest;
+  const errors: string[] = [];
+
+  // Re-assert the contract addresses that will be copied into configuration.
+  const contractAddresses: Array<[string, string]> = [
+    ["contracts.reputation.contractId", manifest.contracts.reputation.contractId],
+    ["contracts.circleFactory.contractId", manifest.contracts.circleFactory.contractId],
+    ["contracts.usdc", manifest.contracts.usdc],
+  ];
+  for (const [field, value] of contractAddresses) {
+    if (!isContractAddress(value)) {
+      errors.push(`Invalid contract address for ${field}: ${JSON.stringify(value)}`);
     }
   }
-  const dir = path.dirname(outputPath);
-  const tmpOut = path.join(dir, `.deployment-state-${Date.now()}.tmp.json`);
-  fs.mkdirSync(dir, { recursive: true });
-  try {
-    fs.writeFileSync(tmpOut, JSON.stringify(state, null, 2) + "\n", { encoding: "utf-8" });
-    fs.renameSync(tmpOut, outputPath);
-  } finally {
-    fs.rmSync(tmpOut, { force: true });
-  }
-}
 
-/** Read a persisted deployment state record, or null if none exists. */
-export function readDeploymentState(statePath: string): DeploymentStateRecord | null {
-  if (!fs.existsSync(statePath)) return null;
-  const parsed = JSON.parse(fs.readFileSync(statePath, "utf-8")) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`[deployment-state] State file is not a JSON object: ${statePath}`);
-  }
-  const record = parsed as DeploymentStateRecord;
-  if (record.kind !== "deployment-state") {
-    throw new Error(
-      `[deployment-state] File ${statePath} is not a deployment-state record (kind="${String((record as { kind?: unknown }).kind)}").`,
+  // Network identity must be internally consistent.
+  const knownPassphrase = KNOWN_NETWORKS[manifest.network];
+  if (!knownPassphrase) {
+    errors.push(`Unsupported network "${manifest.network}" for configuration generation.`);
+  } else if (manifest.networkPassphrase !== knownPassphrase) {
+    errors.push(
+      `Network identity conflict: network "${manifest.network}" requires passphrase ` +
+      `"${knownPassphrase}" but manifest declares "${manifest.networkPassphrase}".`,
     );
   }
-  return record;
-}
 
-// ── CLI: print manifest summary ───────────────────────────────────────────────
-
-export function printManifestSummary(manifest: DeploymentManifest): void {
-  console.log("\n[manifest] Deployment manifest");
-  console.log("─".repeat(50));
-  console.log(`  Network          : ${manifest.network}`);
-  console.log(`  Deployed at      : ${manifest.deployedAt}`);
-  console.log(`  Rust toolchain   : ${manifest.build.rustToolchain}`);
-  console.log(`  Soroban SDK      : ${manifest.build.sorobanSdkVersion}`);
-  if (manifest.build.gitCommit) {
-    console.log(`  Git commit       : ${manifest.build.gitCommit}`);
+  const fingerprint = fingerprintPassphrase(manifest.networkPassphrase);
+  if (manifest.networkPassphraseFingerprint && manifest.networkPassphraseFingerprint !== fingerprint) {
+    errors.push(
+      `Network identity conflict: passphrase fingerprint ${manifest.networkPassphraseFingerprint} ` +
+      `does not match the declared passphrase (expected ${fingerprint}).`,
+    );
   }
-  console.log(`  Deployer         : ${manifest.deployerPublicKey}`);
-  console.log("");
-  console.log(`  reputation       : ${manifest.contracts.reputation.contractId}`);
-  console.log(`    wasm hash      : ${manifest.contracts.reputation.wasmHash}`);
-  console.log(`    tx             : ${manifest.contracts.reputation.deployTxHash}`);
-  console.log(`  circleFactory    : ${manifest.contracts.circleFactory.contractId}`);
-  console.log(`    wasm hash      : ${manifest.contracts.circleFactory.wasmHash}`);
-  console.log(`    tx             : ${manifest.contracts.circleFactory.deployTxHash}`);
-  console.log(`  circle wasm hash : ${manifest.contracts.circlWasmHash}`);
-  console.log(`  usdc             : ${manifest.contracts.usdc}`);
-  console.log(`  integrity hash   : ${manifest.integrityHash}`);
-  console.log("─".repeat(50));
-}
 
-// ── Standalone validation CLI ──────────────────────────────────────────────
-
-if (require.main === module) {
-  const manifestPath = process.argv[2] ?? path.join(__dirname, "../deployed-manifest.json");
-  const expectedNetwork = process.argv[3];
-  // `--for-new-deployment` refuses read-only historical versions.
-  const forNewDeployment = process.argv.includes("--for-new-deployment");
-
-  const result = forNewDeployment
-    ? validateManifestForNewDeployment(manifestPath, expectedNetwork)
-    : validateManifest(manifestPath, expectedNetwork);
-  if (result.ok && result.manifest) {
-    console.log("✅ Manifest is valid.");
-    if ((READ_ONLY_MANIFEST_VERSIONS as readonly string[]).includes(result.manifest.manifestVersion)) {
-      console.log(`ℹ️  Manifest version "${result.manifest.manifestVersion}" is read-only (inspection only).`);
-    }
-    printManifestSummary(result.manifest);
-    process.exit(0);
-  } else {
-    console.error("❌ Manifest validation failed:");
-    for (const e of result.errors) {
-      console.error(`   • ${e}`);
-    }
-    process.exit(1);
+  if (errors.length > 0) {
+    return { ok: false, errors };
   }
-}
+
+  return {
+    ok: true,
+    errors: [],
+    identity: {
+      network: manifest.network,
+      networkPassphrase: manifest.networkPassphrase,
+      networkPassphraseFingerprint: manifest.networkPassphraseFingerprint ?? fingerprint,
+    },
+    addresses: {
+      reputation: manifest.contracts.reputation.contractId,
+      circleFactory: manifest.contracts.circleFactory.contractId

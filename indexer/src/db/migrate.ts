@@ -2,8 +2,126 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { pool, withPoolCleanup, connectWithRetry } from "./pool";
+import { config } from "../config";
 
 const migrationsDir = path.join(__dirname, "migrations");
+
+// ─── Destructive-operation safeguards ───────────────────────────────────────
+//
+// Migration/reset entry points can alter or clear database contents.  Before
+// any connection is opened we classify the configured target and refuse to
+// proceed against ambiguous or non-local databases unless the operator has
+// explicitly signalled a disposable environment.
+//
+// Classification of the actions in this module:
+//   read-only   — `--status`, `--check` (no writes; no guard required)
+//   additive    — `runMigrations()` (CREATE TABLE IF NOT EXISTS + new files)
+//   destructive — any reset/rewind/recreate entry point (guarded below)
+
+const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0", "db", "postgres"]);
+
+export interface DestructiveGuardResult {
+  allowed: boolean;
+  reason: string;
+  target: string;
+}
+
+function describeTarget(connectionString: string | undefined): string {
+  if (!connectionString) return "(DATABASE_URL not set)";
+  try {
+    const url = new URL(connectionString);
+    const dbName = url.pathname.replace(/^\//, "") || "(default)";
+    return `${url.hostname || "(no host)"}:${url.port || "5432"}/${dbName}`;
+  } catch {
+    return "(unparseable DATABASE_URL)";
+  }
+}
+
+/**
+ * Decides whether a destructive local database operation may proceed.
+ *
+ * Refuses by default when:
+ *   - DATABASE_URL is missing or unparseable (ambiguous target), or
+ *   - the target host is not a recognised local/disposable host, or
+ *   - the explicit disposable-environment confirmation flag is absent.
+ *
+ * The confirmation flag is `--confirm-disposable` on the CLI, or the
+ * `ALLOW_DISPOSABLE_DB_RESET=1` environment variable.  Both must be paired
+ * with a local target; the flag alone never authorises a remote database.
+ */
+export function checkDestructiveGuard(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): DestructiveGuardResult {
+  const target = describeTarget(connectionString);
+
+  if (!connectionString) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        "DATABASE_URL is not set — refusing to run a destructive operation against an ambiguous target.",
+    };
+  }
+
+  let hostname: string;
+  try {
+    hostname = new URL(connectionString).hostname.toLowerCase();
+  } catch {
+    return {
+      allowed: false,
+      target,
+      reason: "DATABASE_URL could not be parsed — refusing to run a destructive operation.",
+    };
+  }
+
+  if (!LOCAL_DB_HOSTS.has(hostname)) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        `Target host "${hostname}" is not a recognised local/disposable database host. ` +
+        `Destructive operations are only permitted against local databases.`,
+    };
+  }
+
+  const confirmed =
+    argv.includes("--confirm-disposable") || env.ALLOW_DISPOSABLE_DB_RESET === "1";
+  if (!confirmed) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        "Missing explicit confirmation. Re-run with --confirm-disposable " +
+        "(or ALLOW_DISPOSABLE_DB_RESET=1) after verifying the target is disposable.",
+    };
+  }
+
+  return {
+    allowed: true,
+    target,
+    reason: "Target is local and disposable-environment confirmation was supplied.",
+  };
+}
+
+/**
+ * Throws when the destructive guard refuses the configured target.  Call this
+ * before opening any connection so refused commands never touch the database.
+ */
+export function assertDestructiveGuard(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const result = checkDestructiveGuard(connectionString, argv, env);
+  if (!result.allowed) {
+    throw new Error(
+      `[migrate] Refusing destructive database operation against ${result.target}: ${result.reason}`,
+    );
+  }
+  console.log(`[migrate] Destructive guard passed for target ${result.target}`);
+}
 
 function sha256File(filePath: string): string {
   const content = fs.readFileSync(filePath, "utf-8");
@@ -72,6 +190,69 @@ export interface MigrationHealth {
   // true when the indexer can start safely without running migrations first.
   // Only true for the "clean" state.
   canStartSafely: boolean;
+}
+
+/**
+ * Machine-readable evidence entry produced for the release compatibility gate.
+ * The gate treats any entry with `ok === false` as a mandatory failure when
+ * database checks are required for the release type.
+ */
+export interface MigrationEvidence {
+  // Stable identifier for the check, e.g. "migration-health".
+  check: string;
+  // true only when the schema is clean (no pending, missing, or modified files).
+  ok: boolean;
+  // The classified schema health state, or "error" when the check could not run.
+  state: SchemaHealthState | "error";
+  // Human-readable, actionable description of the outcome.
+  summary: string;
+  // Individual offending migration filenames, grouped by problem kind.
+  details: {
+    pending: string[];
+    missingOnDisk: string[];
+    modified: string[];
+  };
+}
+
+/**
+ * Runs the migration health check and returns a structured evidence record
+ * suitable for inclusion in the release compatibility gate report.
+ *
+ * Unlike `checkMigrationHealth()`, this never throws: connection or query
+ * failures are captured as a failed evidence entry so the gate can report an
+ * actionable failure instead of crashing mid-run.  A missing database service
+ * must never be reported as success.
+ */
+export async function collectMigrationEvidence(
+  existingClient?: import("pg").PoolClient,
+): Promise<MigrationEvidence> {
+  try {
+    const health = await checkMigrationHealth(existingClient);
+    const ok = health.state === "clean";
+    return {
+      check: "migration-health",
+      ok,
+      state: health.state,
+      summary: ok
+        ? health.summary
+        : `${health.summary} (blocking: release candidates requiring database checks must have a clean schema)`,
+      details: {
+        pending: health.status.pending,
+        missingOnDisk: health.status.missingOnDisk,
+        modified: health.status.modified,
+      },
+    };
+  } catch (err) {
+    return {
+      check: "migration-health",
+      ok: false,
+      state: "error",
+      summary:
+        `Migration health check could not run: ${err instanceof Error ? err.message : String(err)}. ` +
+        `Ensure the database service is reachable before running the release gate.`,
+      details: { pending: [], missingOnDisk: [], modified: [] },
+    };
+  }
 }
 
 /**
@@ -463,6 +644,12 @@ export async function runMigrations(): Promise<MigrationStatus> {
     );
   }
   try {
+    // ── Deployment identity guard ───────────────────────────────────────────
+    // Fail fast if this database is already bound to a different deployment.
+    // Checked before any schema work so a misconfigured indexer cannot write
+    // a single row into another deployment's database.
+    await assertDeploymentIdentity(client);
+
     // ── Base schema ─────────────────────────────────────────────────────────
     const schemaPath = path.join(__dirname, "schema.sql");
     const schemaSql = fs.readFileSync(schemaPath, "utf-8");
@@ -527,16 +714,20 @@ export async function runMigrations(): Promise<MigrationStatus> {
   return status;
 }
 
-// Run directly: npx ts-node src/db/migrate.ts [--status] [--check] [--reset-identity]
+// Run directly: npx ts-node src/db/migrate.ts [--status] [--check] [--confirm-disposable]
 if (require.main === module) {
   const statusOnly = process.argv.includes("--status");
   const checkOnly = process.argv.includes("--check");
-  const resetIdentity = process.argv.includes("--reset-identity");
+  const evidenceOnly = process.argv.includes("--evidence");
 
   async function run(): Promise<number> {
-    if (resetIdentity) {
-      await resetDeploymentIdentity();
-      return 0;
+    if (evidenceOnly) {
+      // Emit a single JSON evidence record on stdout for the release gate to
+      // consume.  Exit non-zero on any non-clean state so the gate cannot
+      // mistake a skipped or failed check for success.
+      const evidence = await collectMigrationEvidence();
+      console.log(JSON.stringify(evidence));
+      return evidence.ok ? 0 : 1;
     }
 
     if (checkOnly) {
@@ -554,7 +745,12 @@ if (require.main === module) {
       return 0;
     }
 
+    // Guard before connecting: a refused run must never open a connection to
+    // the configured (possibly remote) database.
+    assertDestructiveGuard();
+
     await runMigrations();
+    await ensureDeploymentIdentity();
     return 0;
   }
 

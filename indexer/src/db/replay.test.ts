@@ -573,6 +573,240 @@ test("replayPreflight (retry-failed) targets the oldest open failure and preserv
   }
 });
 
+// ─── Failed-event quarantine: retry, duplicates, retention, idempotence ──────
+
+/**
+ * In-memory model of the `event_failures` quarantine table plus the
+ * `ingested_events` projection ledger.  Mirrors the persistence contract:
+ *   - a failure row is keyed by the canonical event identity (event_key),
+ *   - re-delivering the same malformed event updates the existing row rather
+ *     than inserting a duplicate,
+ *   - payloads are bounded and redacted before storage,
+ *   - retention deletes only resolved/acknowledged rows older than the window,
+ *   - a failure record never advances the projection cursor on its own.
+ */
+type FailureCategory =
+  | "decode_error"
+  | "schema_mismatch"
+  | "unknown_event_type"
+  | "payload_too_large";
+
+interface FailureRecord {
+  eventKey: string;
+  ledger: number;
+  category: FailureCategory;
+  payload: string;
+  payloadTruncated: boolean;
+  attempts: number;
+  resolvedAt: Date | null;
+  acknowledgedAt: Date | null;
+  replayStatus: "pending" | "replayed" | "abandoned";
+}
+
+const MAX_FAILURE_PAYLOAD_BYTES = 512;
+const FAILURE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+function redactSecrets(raw: string): string {
+  return raw
+    .replace(/(secret|seed|private[_-]?key|token)\s*[:=]\s*"?[^"\s,}]+"?/gi, "$1=[REDACTED]")
+    .replace(/(S[A-Z2-7]{55})/g, "[REDACTED_ADDRESS]");
+}
+
+function boundFailurePayload(raw: string): { payload: string; truncated: boolean } {
+  const redacted = redactSecrets(raw);
+  if (Buffer.byteLength(redacted, "utf8") <= MAX_FAILURE_PAYLOAD_BYTES) {
+    return { payload: redacted, truncated: false };
+  }
+  // Truncate on a byte boundary without splitting a multi-byte character.
+  const buf = Buffer.from(redacted, "utf8").subarray(0, MAX_FAILURE_PAYLOAD_BYTES);
+  return { payload: buf.toString("utf8").replace(/\uFFFD+$/, ""), truncated: true };
+}
+
+class FailureStore {
+  readonly rows = new Map<string, FailureRecord>();
+  readonly projected = new Set<string>();
+  cursor = 0;
+
+  recordFailure(input: {
+    eventKey: string;
+    ledger: number;
+    category: FailureCategory;
+    rawPayload: string;
+  }): FailureRecord {
+    const { payload, truncated } = boundFailurePayload(input.rawPayload);
+    const existing = this.rows.get(input.eventKey);
+    if (existing) {
+      // Duplicate delivery: bump attempts, keep the original identity row.
+      existing.attempts += 1;
+      existing.category = input.category;
+      existing.payload = payload;
+      existing.payloadTruncated = truncated;
+      return existing;
+    }
+    const row: FailureRecord = {
+      eventKey: input.eventKey,
+      ledger: input.ledger,
+      category: input.category,
+      payload,
+      payloadTruncated: truncated,
+      attempts: 1,
+      resolvedAt: null,
+      acknowledgedAt: null,
+      replayStatus: "pending",
+    };
+    this.rows.set(input.eventKey, row);
+    return row;
+  }
+
+  /** Replay a quarantined event after a decoder fix. */
+  replay(eventKey: string, decode: (payload: string) => { ok: boolean }): FailureRecord {
+    const row = this.rows.get(eventKey);
+    if (!row) throw new Error(`no failure record for ${eventKey}`);
+    const outcome = decode(row.payload);
+    if (!outcome.ok) {
+      row.attempts += 1;
+      row.replayStatus = "pending";
+      return row;
+    }
+    // Projection is applied at most once per canonical identity.
+    if (!this.projected.has(eventKey)) {
+      this.projected.add(eventKey);
+      this.cursor = Math.max(this.cursor, row.ledger);
+    }
+    row.resolvedAt = new Date();
+    row.replayStatus = "replayed";
+    return row;
+  }
+
+  /** Retention sweep: drop old resolved/acknowledged rows only. */
+  sweep(now: Date): string[] {
+    const removed: string[] = [];
+    for (const [key, row] of this.rows) {
+      const settled = row.resolvedAt !== null || row.acknowledgedAt !== null;
+      if (!settled) continue;
+      const stamp = (row.resolvedAt ?? row.acknowledgedAt)!.getTime();
+      if (now.getTime() - stamp > FAILURE_RETENTION_MS) {
+        this.rows.delete(key);
+        removed.push(key);
+      }
+    }
+    return removed;
+  }
+}
+
+test("quarantined event replays successfully after the decoder is repaired", () => {
+  const store = new FailureStore();
+  const raw = '{"type":"circle:contributed","amount":"not-a-number"}';
+
+  const failed = store.recordFailure({
+    eventKey: "tx:abc:0",
+    ledger: 450,
+    category: "decode_error",
+    rawPayload: raw,
+  });
+  assert.equal(failed.replayStatus, "pending");
+  assert.equal(store.cursor, 0, "a failure record must not advance the projection cursor");
+
+  // Decoder still broken → replay leaves the record pending and does not project.
+  store.replay("tx:abc:0", () => ({ ok: false }));
+  assert.equal(store.rows.get("tx:abc:0")!.replayStatus, "pending");
+  assert.equal(store.projected.size, 0);
+  assert.equal(store.cursor, 0);
+
+  // Decoder repaired → replay projects once and marks the record replayed.
+  const replayed = store.replay("tx:abc:0", () => ({ ok: true }));
+  assert.equal(replayed.replayStatus, "replayed");
+  assert.ok(replayed.resolvedAt instanceof Date, "retry outcome must be visible on the record");
+  assert.equal(store.projected.size, 1);
+  assert.equal(store.cursor, 450);
+});
+
+test("duplicate failure delivery updates one record instead of inserting duplicates", () => {
+  const store = new FailureStore();
+  const raw = '{"type":"circle:contributed"}';
+
+  store.recordFailure({ eventKey: "tx:dup:0", ledger: 500, category: "decode_error", rawPayload: raw });
+  store.recordFailure({ eventKey: "tx:dup:0", ledger: 500, category: "decode_error", rawPayload: raw });
+  store.recordFailure({ eventKey: "tx:dup:0", ledger: 500, category: "decode_error", rawPayload: raw });
+
+  assert.equal(store.rows.size, 1, "duplicate deliveries must collapse onto one canonical identity");
+  assert.equal(store.rows.get("tx:dup:0")!.attempts, 3, "attempts must be counted on the single row");
+});
+
+test("replaying a failed event twice cannot advance the projection twice", () => {
+  const store = new FailureStore();
+  store.recordFailure({
+    eventKey: "tx:once:0",
+    ledger: 700,
+    category: "schema_mismatch",
+    rawPayload: '{"type":"circle:active"}',
+  });
+
+  store.replay("tx:once:0", () => ({ ok: true }));
+  store.replay("tx:once:0", () => ({ ok: true }));
+
+  assert.equal(store.projected.size, 1, "the event projection must be applied exactly once");
+  assert.equal(store.cursor, 700, "cursor must not move past the replayed ledger");
+});
+
+test("failure payloads are bounded and secrets are redacted before storage", () => {
+  const store = new FailureStore();
+
+  const secretRaw = JSON.stringify({
+    type: "circle:contributed",
+    secret: "super-secret-value",
+    token: "abc123",
+  });
+  const secretRow = store.recordFailure({
+    eventKey: "tx:secret:0",
+    ledger: 10,
+    category: "decode_error",
+    rawPayload: secretRaw,
+  });
+  assert.ok(!secretRow.payload.includes("super-secret-value"), "secret value must be redacted");
+  assert.ok(!secretRow.payload.includes("abc123"), "token value must be redacted");
+  assert.match(secretRow.payload, /\[REDACTED\]/);
+
+  const hugeRaw = `{"type":"circle:contributed","blob":"${"x".repeat(10_000)}"}`;
+  const hugeRow = store.recordFailure({
+    eventKey: "tx:huge:0",
+    ledger: 11,
+    category: "payload_too_large",
+    rawPayload: hugeRaw,
+  });
+  assert.equal(hugeRow.payloadTruncated, true, "oversized payloads must be flagged as truncated");
+  assert.ok(
+    Buffer.byteLength(hugeRow.payload, "utf8") <= MAX_FAILURE_PAYLOAD_BYTES,
+    "stored payload must respect the size limit",
+  );
+});
+
+test("retention sweep removes only old settled failure records", () => {
+  const store = new FailureStore();
+  const now = new Date("2026-10-17T12:00:00Z");
+
+  store.recordFailure({ eventKey: "tx:old:0", ledger: 1, category: "decode_error", rawPayload: "{}" });
+  store.recordFailure({ eventKey: "tx:open:0", ledger: 2, category: "decode_error", rawPayload: "{}" });
+  store.recordFailure({ eventKey: "tx:fresh:0", ledger: 3, category: "decode_error", rawPayload: "{}" });
+
+  // Old resolved record.
+  const old = store.rows.get("tx:old:0")!;
+  old.resolvedAt = new Date(now.getTime() - FAILURE_RETENTION_MS - 1_000);
+  old.replayStatus = "replayed";
+
+  // Fresh resolved record.
+  const fresh = store.rows.get("tx:fresh:0")!;
+  fresh.resolvedAt = new Date(now.getTime() - 1_000);
+  fresh.replayStatus = "replayed";
+
+  // "tx:open:0" stays unresolved and must never be swept.
+
+  const removed = store.sweep(now);
+  assert.deepEqual(removed, ["tx:old:0"], "only the expired settled record may be removed");
+  assert.ok(store.rows.has("tx:open:0"), "unresolved failures must be retained for replay");
+  assert.ok(store.rows.has("tx:fresh:0"), "recently resolved failures must be retained");
+});
+
 // ─── Integration tests (require live Postgres) ─────────────────────────────
 
 const hasDb = Boolean(process.env.DATABASE_URL);

@@ -67,6 +67,10 @@ import {
   isSnapshotFresh,
 } from "./gating";
 import { USDC_DECIMALS } from "./constants";
+// Re-export the exact-vs-display amount helpers so consumers can convert user
+// input without reaching into internal modules. Display formatters are
+// deliberately not re-exported from the write path.
+export { exactUsdcToStroops, toExactBaseUnits } from "./circleUpClient";
 import type {
   ActualState,
   CircleAction,
@@ -113,6 +117,7 @@ export {
 } from './rpcRetry';
 export { RETRY_POLICY, classifyRpcFailure } from './rpcRetry';
 export type { ReadOptions, RpcReadCancelReason, RetryStage, RetryPolicy, RpcFailureClass } from './rpcRetry';
+export type { RecoverTransactionInput, RecoverTransactionResult } from './circleUpClient';
 
 /**
  * `[read]` when options were given, otherwise `[]`, so a read without options
@@ -185,6 +190,10 @@ export { attachMetadata, normalizeNotInitializedError, normalizeCircleNotActiveE
 //
 // All helpers are exported so SDK consumers can build their own contract calls
 // without pulling in the Stellar SDK as a direct dependency.
+//
+// Amount contract: `scI128` accepts only exact values (bigint, safe integer,
+// or exact integer string). Use `exactUsdcToStroops` to convert exact decimal
+// USDC strings to stroops; never pass a two-decimal display label.
 
 /**
  * Encode a Stellar public key or contract address as an `ScVal` `address`.
@@ -249,39 +258,65 @@ export function scU32(value: number): xdr.ScVal {
 /**
  * Encode a signed 128-bit integer as an `ScVal` `i128`.
  *
- * Accepts `bigint` (preferred — lossless) or `number` (converted to bigint).
+ * **Exact values only.** This is the encoder used on every write path, so it
+ * accepts only lossless representations of an integer:
  *
- * @throws `TypeError` if a non-integer `number` is passed, or if a `number`
+ * - `bigint` — preferred, always exact.
+ * - `number` — accepted only when it is a safe integer
+ *   (`Number.isSafeInteger`); a fractional or out-of-range float is rejected
+ *   rather than silently rounded.
+ * - `string` — an exact base-unit integer string (e.g. `"100000000"` for 1
+ *   USDC in stroops). Must match `/^-?\d+$/`; no decimal point, no exponent,
+ *   no whitespace, no thousands separators.
+ *
+ * **Never pass a display-formatted amount here.** Values produced by a lossy
+ * two-decimal formatter (e.g. `"1.23"` from a `"1.2345678"` balance) are not
+ * transferable amounts: they have already discarded precision. Convert user
+ * input to exact base units with `parseUsdcToStroops` (or an equivalent exact
+ * decimal parser) first, then pass the resulting `bigint` or integer string.
+ *
+ * @throws `TypeError` if a non-integer `number` is passed, if a `number`
  *   exceeds `Number.MAX_SAFE_INTEGER` — past that point the conversion to
  *   bigint silently rounds, which on a monetary amount is a correctness bug
- *   that would only surface after the transaction was signed and submitted.
+ *   that would only surface after the transaction was signed and submitted —
+ *   or if a `string` is not an exact integer.
  * @throws `RangeError` if the value does not fit in a signed 128-bit integer.
  *
  * @example
  * scI128(100_000_000n)        // round_amount in stroops
+ * scI128("100000000")         // exact base-unit string from a DB / form
  * scI128(BigInt("5000000"))   // from a string-serialised DB value
  */
-export function scI128(value: bigint | number): xdr.ScVal {
+export function scI128(value: bigint | number | string): xdr.ScVal {
   let n: bigint;
   if (typeof value === "number") {
     if (!Number.isInteger(value)) {
       throw new TypeError(
         `scI128: non-integer number ${value} cannot be safely converted to i128. ` +
-          `Pass a bigint instead.`,
+          `Pass a bigint or an exact integer string instead.`,
       );
     }
     if (!Number.isSafeInteger(value)) {
       throw new TypeError(
         `scI128: number ${value} exceeds Number.MAX_SAFE_INTEGER and would lose ` +
-          `precision on conversion. Pass a bigint instead.`,
+          `precision on conversion. Pass a bigint or an exact integer string instead.`,
       );
     }
     n = BigInt(value);
   } else if (typeof value === "bigint") {
     n = value;
+  } else if (typeof value === "string") {
+    if (!/^-?\d+$/.test(value)) {
+      throw new TypeError(
+        `scI128: "${value}" is not an exact base-unit integer string. ` +
+          `Pass stroops as a whole number (e.g. "100000000" for 1 USDC), not a ` +
+          `decimal or display-formatted amount.`,
+      );
+    }
+    n = BigInt(value);
   } else {
     throw new TypeError(
-      `scI128: expected a bigint or integer number, got ${typeof value}.`,
+      `scI128: expected a bigint, safe integer number, or exact integer string, got ${typeof value}.`,
     );
   }
   if (n < I128_MIN || n > I128_MAX) {
@@ -290,6 +325,99 @@ export function scI128(value: bigint | number): xdr.ScVal {
     );
   }
   return nativeToScVal(n, { type: "i128" });
+}
+
+/**
+ * Exact base-unit amount accepted by write paths: stroops as a `bigint`, a
+ * safe integer `number`, or an exact integer string.
+ *
+ * This type deliberately excludes decimal strings such as `"1.23"` and
+ * display-formatted labels — those are lossy and must never reach transaction
+ * construction. Use `parseUsdcToStroops` to turn exact decimal user input into
+ * a value of this type.
+ */
+export type ExactBaseUnits = bigint | number | string;
+
+/**
+ * Exact decimal USDC string accepted by write paths, e.g. `"1.2345678"`.
+ *
+ * Must be a plain decimal with at most {@link USDC_DECIMALS} fractional digits
+ * and no exponent, sign prefix other than `-`, or separators. Converted to
+ * stroops losslessly by {@link exactUsdcToStroops}.
+ */
+export type ExactUsdcDecimal = string;
+
+/**
+ * Convert an exact decimal USDC string to base units (stroops) without any
+ * floating-point arithmetic.
+ *
+ * This is the only supported way to turn user-entered decimal USDC into a
+ * write-path amount. It rejects anything that cannot be represented exactly at
+ * {@link USDC_DECIMALS} places, so a value whose seventh decimal place would be
+ * lost by a two-decimal presentation is either preserved in full or refused —
+ * never silently truncated.
+ *
+ * @throws `TypeError` if `value` is not an exact decimal string, or carries
+ *   more than {@link USDC_DECIMALS} fractional digits.
+ *
+ * @example
+ * exactUsdcToStroops("1.2345678") // → 12345678n
+ * exactUsdcToStroops("1.23")      // → 12300000n
+ */
+export function exactUsdcToStroops(value: ExactUsdcDecimal): bigint {
+  if (typeof value !== "string") {
+    throw new TypeError(
+      `exactUsdcToStroops: expected an exact decimal string, got ${typeof value}. ` +
+        `JavaScript floating-point values are not accepted on write paths.`,
+    );
+  }
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!match) {
+    throw new TypeError(
+      `exactUsdcToStroops: "${value}" is not an exact decimal amount. ` +
+        `Expected a plain decimal string such as "1.23" (no exponent, separators, or whitespace).`,
+    );
+  }
+  const [, sign, whole, fraction = ""] = match;
+  if (fraction.length > USDC_DECIMALS) {
+    throw new TypeError(
+      `exactUsdcToStroops: "${value}" has ${fraction.length} fractional digits, ` +
+        `but USDC supports at most ${USDC_DECIMALS}. Refusing to truncate.`,
+    );
+  }
+  const padded = fraction.padEnd(USDC_DECIMALS, "0");
+  const stroops = BigInt(whole) * 10n ** BigInt(USDC_DECIMALS) + BigInt(padded || "0");
+  return sign === "-" ? -stroops : stroops;
+}
+
+/**
+ * Coerce a write-path amount to exact base units.
+ *
+ * Accepts an {@link ExactBaseUnits} value directly, or an exact decimal USDC
+ * string (converted losslessly via {@link exactUsdcToStroops}). Rejects
+ * JavaScript floats that are not safe integers, and rejects any string that is
+ * neither an exact integer nor an exact decimal.
+ *
+ * @throws `TypeError` when the value cannot be represented exactly.
+ */
+export function toExactBaseUnits(value: ExactBaseUnits | ExactUsdcDecimal): bigint {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      throw new TypeError(
+        `toExactBaseUnits: ${value} is not a safe integer. ` +
+          `Pass a bigint or an exact decimal string instead of a floating-point value.`,
+      );
+    }
+    return BigInt(value);
+  }
+  if (typeof value === "string") {
+    if (/^-?\d+$/.test(value)) return BigInt(value);
+    return exactUsdcToStroops(value);
+  }
+  throw new TypeError(
+    `toExactBaseUnits: expected a bigint, safe integer, or exact decimal string, got ${typeof value}.`,
+  );
 }
 
 /**
@@ -347,6 +475,30 @@ export function scAddressVec(addresses: string[]): xdr.ScVal {
 /**
  * Per-call options accepted by every mutation method (`join`, `contribute`,
  * `payout`, `markDefault`, `close`, `createCircle`).
+ *
+ * **Retry / idempotency guidance (issue #921).** Contract calls are protected
+ * against duplicate actions, but a client failure can occur *after* a wallet
+ * signs or an RPC accepts a transaction. Never automatically re-invoke a
+ * mutation on `"timeout"`, `"stale_rpc"`, `"outcome_unknown"`, or
+ * `"try_again_later"`; instead call
+ * {@link CircleUpClient.recoverTransaction} with the original `txHash` and a
+ * read-refresh callback, then inspect the returned status and contract state.
+ *
+ * Contract-level duplicate guards by write:
+ *
+ * - `createCircle` — **not idempotent** (each call deploys a new circle).
+ *   Requires caller state inspection before any retry.
+ * - `join` — on-chain idempotent (a member cannot join twice; duplicates are
+ *   rejected by the contract).
+ * - `contribute` — **requires caller state inspection** (round/amount
+ *   accounting); look up the hash and refresh state before retrying.
+ * - `payout` — on-chain idempotent (a round can only be paid out once).
+ * - `markDefault` — on-chain idempotent (a member can only be marked once per
+ *   round).
+ * - `close` — on-chain idempotent (a circle can only be closed once).
+ *
+ * Even for on-chain idempotent writes, prefer lookup + state refresh over a
+ * blind retry: the duplicate rejection is a safety net, not a recovery plan.
  */
 export interface WriteOptions {
   /**
@@ -395,6 +547,9 @@ export type TxLogPhase = "simulated" | "submitted" | "confirmed" | "failed";
  * {@link SimulationEstimate}.  It never contains the signing
  * `Keypair`, its secret, the signed transaction XDR, or the raw `ScVal`
  * arguments — none of those are ever passed to the logger.
+ *
+ * Amounts are likewise absent: a log event never carries a formatted or
+ * truncated amount that could be mistaken for a transferable value.
  */
 export interface TxLogEvent {
   /** Lifecycle phase this event represents. */
@@ -619,6 +774,11 @@ export class CircleUpClient {
    * A frozen copy of the validated configuration, including the resolved
    * `network` name. Mutating the returned object is not possible, and mutating
    * the object originally passed to the constructor does not change it.
+   *
+   * Amount note: configuration carries no monetary amounts. Any amount passed
+   * to a write method must be exact base units or an exact decimal string —
+   * see {@link exactUsdcToStroops} and {@link scExactAmount}. Two-decimal
+   * display labels are for rendering only and are never valid write inputs.
    */
   getResolvedConfig(): Readonly<CircleUpConfig & { network: NetworkIdentity["network"] }> {
     return Object.freeze({
@@ -711,6 +871,11 @@ export class CircleUpClient {
    * {@link TxErrorCode}; this method never throws, so callers can branch on
    * one result object instead of combining a try/catch with a status check.
    *
+   * **Amounts.** `args` must be built from exact values only — base units
+   * (stroops) or exact decimal USDC strings converted with
+   * {@link exactUsdcToStroops}. A display-formatted amount (e.g. a two-decimal
+   * UI label) is not a transferable amount and must never be passed here.
+   *
    * This is a thin wrapper around {@link buildAndSendCore}: it sanitises the
    * caller's correlation {@link WriteOptions.metadata} exactly once, echoes the
    * sanitised copy onto the returned {@link TxResult}, and emits the single
@@ -767,6 +932,9 @@ export class CircleUpClient {
    * wrapper owns metadata sanitisation, the terminal log event, and metadata
    * echoing, leaving this method free to `return` from any failure branch
    * without repeating that bookkeeping.
+   *
+   * `args` must already be exact `ScVal`s (see {@link scExactAmount}); this
+   * method performs no amount coercion and will not repair a lossy value.
    *
    * `metadata` is already sanitised; it is used only to tag the mid-flight
    * `simulated` / `submitted` log events.  `diagnostics`, when supplied,
@@ -1231,7 +1399,8 @@ export class CircleUpClient {
    * visible after the original polling budget ran out. Polls under this
    * client's {@link PollConfig} and returns the same {@link TxResult} codes as
    * a write, so `txLifecycleFromResult` applies unchanged. Never signs, never
-   * rebuilds, never resends.
+   * rebuilds, never resends — and therefore never re-derives an amount from a
+   * display label.
    *
    * @param options.validUntil  The envelope's upper time bound
    *   (`SubmissionDiagnostics.validUntil`); lets a NOT_FOUND after expiry
@@ -1258,6 +1427,112 @@ export class CircleUpClient {
   }
 
   /**
+   * Safe recovery for a write whose outcome is unknown — **never** constructs,
+   * signs, or submits a transaction.
+   *
+   * Contract calls are protected against duplicate actions, but a client
+   * failure can still occur *after* a wallet signs or an RPC accepts a
+   * transaction. When a write returns `"timeout"`, `"stale_rpc"`,
+   * `"outcome_unknown"`, or `"try_again_later"`, do **not** automatically call
+   * the mutation again. Instead call this helper with the original
+   * `result.txHash` (or `result.diagnostics.txHash`) and, optionally, a
+   * read-refresh callback that reloads the relevant contract state.
+   *
+   * The helper only uses read paths: {@link lookupTransaction} (a single
+   * `getTransaction` read) and, when supplied, the caller's `refresh` callback
+   * (which should call a read method such as `getFullState`). It never builds
+   * a transaction, never signs, and never calls `sendTransaction`.
+   *
+   * Returned `status` values:
+   *
+   * - `"confirmed"` — the transaction is in a ledger and succeeded. The
+   *   `refresh` value (if a callback was supplied) reflects post-write state.
+   * - `"failed"` — the transaction is in a ledger but failed. Inspect contract
+   *   state before deciding whether a new write is appropriate.
+   * - `"not_found"` — the hash is not (yet) in a ledger. The write may still
+   *   confirm; it is only safe to rebuild once `validUntil` has passed (see
+   *   `expired`).
+   * - `"status_unavailable"` — the status endpoint could not be read (RPC
+   *   error, timeout, or cancellation). This says nothing about the
+   *   transaction: it may still be applied. Look it up again later; do not
+   *   resubmit on the strength of this result.
+   *
+   * @param input.txHash   The hash of the transaction to look up.
+   * @param input.refresh  Optional read-only callback that reloads the
+   *   relevant contract state (e.g. `() => client.getFullState()`). Its
+   *   resolved value is returned as `refresh` on the result.
+   * @param input.validUntil The envelope's upper time bound
+   *   (`SubmissionDiagnostics.validUntil`); when supplied and the RPC's
+   *   `latestLedgerCloseTime` is past it, a `"not_found"` result is marked
+   *   `expired: true`, which is the only case where the write is proven never
+   *   applied.
+   * @param input.read     Read deadline / cancellation options for the lookup.
+   */
+  async recoverTransaction<T = unknown>(
+    input: RecoverTransactionInput<T>,
+  ): Promise<RecoverTransactionResult<T>> {
+    const { txHash, refresh, validUntil, read } = input ?? ({} as RecoverTransactionInput<T>);
+    const lookup = await this.lookupTransaction(txHash, read);
+
+    if (!lookup.ok) {
+      return {
+        status: "status_unavailable",
+        txHash: typeof txHash === "string" ? txHash : "",
+        ...(lookup.cancelled !== undefined ? { cancelled: lookup.cancelled } : {}),
+        error: lookup.error,
+        guidance:
+          "The status endpoint could not be read. This does not mean the transaction failed — " +
+          "it may still be applied. Look the hash up again before deciding to resubmit.",
+      };
+    }
+
+    const value = lookup.value;
+    const observed = {
+      ...(value.latestLedger !== undefined ? { latestLedger: value.latestLedger } : {}),
+      ...(value.latestLedgerCloseTime !== undefined
+        ? { latestLedgerCloseTime: value.latestLedgerCloseTime }
+        : {}),
+    };
+
+    if (value.status === "success" || value.status === "failed") {
+      const refreshed = refresh ? await refresh() : undefined;
+      return {
+        status: value.status === "success" ? "confirmed" : "failed",
+        txHash: value.txHash,
+        ledger: value.ledger,
+        ...(value.returnValue !== undefined ? { returnValue: value.returnValue } : {}),
+        ...(refresh ? { refresh: refreshed as T } : {}),
+        ...observed,
+        guidance:
+          value.status === "success"
+            ? "The transaction is confirmed in a ledger. Refresh your read state; do not resubmit."
+            : "The transaction was included in a ledger but failed. Inspect contract state before " +
+              "deciding whether a new write is appropriate.",
+      };
+    }
+
+    // NOT_FOUND — the write may still confirm. Only an expired envelope proves
+    // it was never applied.
+    const expired =
+      validUntil !== undefined &&
+      value.latestLedgerCloseTime !== undefined &&
+      value.latestLedgerCloseTime > validUntil;
+    const refreshed = refresh ? await refresh() : undefined;
+    return {
+      status: "not_found",
+      txHash: value.txHash,
+      expired,
+      ...(refresh ? { refresh: refreshed as T } : {}),
+      ...observed,
+      guidance: expired
+        ? "The transaction expired without being included in a ledger, so it was never applied. " +
+          "Inspect contract state, then rebuild and resubmit if still needed."
+        : "The transaction is not in a ledger yet and may still confirm. Do not resubmit; " +
+          "look the hash up again or wait for confirmation.",
+    };
+  }
+
+  /**
    * Look a transaction up by hash, without submitting anything.
    *
    * This is the recovery step for a write that came back as
@@ -1273,6 +1548,10 @@ export class CircleUpClient {
    * `{ ok: false, cancelled: "timeout" | "aborted" }`: the SDK stopped
    * *looking*, which says nothing about the transaction — it may still be
    * applied, so look it up again. Never throws.
+   *
+   * The returned `returnValue` is the raw decoded contract value (exact base
+   * units for amount-returning methods). Format it for display separately —
+   * never feed a formatted label back into a write.
    */
   async lookupTransaction(txHash: string, read?: ReadOptions): Promise<ReadResult<TxLookup>> {
     if (typeof txHash !== "string" || !/^[0-9a-f]{64}$/i.test(txHash)) {
@@ -1350,6 +1629,14 @@ export class CircleUpClient {
    * typed failure shape as any other problem, with `errorCode:
    * "invalid_argument"`.
    *
+   * **Amount contract for write paths.** `encodeArgs` must supply exact
+   * amounts only: base units (stroops) as a `bigint`, a safe integer, or an
+   * exact integer string, or an exact decimal USDC string converted with
+   * {@link exactUsdcToStroops}. Display-formatted labels (two-decimal UI
+   * strings) and JavaScript floating-point amounts are rejected here — they
+   * have already lost precision and must never be reused as a transferable
+   * amount.
+   *
    * @param encodeArgs Builds the `ScVal` argument list; may throw.
    */
   protected async encodeAndSend(
@@ -1375,6 +1662,23 @@ export class CircleUpClient {
       );
     }
     return this.buildAndSend(sourceKeypair, contractId, method, args, options);
+  }
+
+  /**
+   * Encode an exact amount argument for a write path.
+   *
+   * Accepts only exact base units (`bigint`, safe integer, or exact integer
+   * string) or an exact decimal USDC string, which is converted losslessly to
+   * stroops. Display-formatted strings and non-integer floats are rejected with
+   * a `TypeError`, which {@link encodeAndSend} turns into an
+   * `"invalid_argument"` {@link TxFailure}.
+   *
+   * @example
+   * this.scExactAmount("1.2345678") // → scI128(12345678n)
+   * this.scExactAmount(12345678n)   // → scI128(12345678n)
+   */
+  protected scExactAmount(value: ExactBaseUnits | ExactUsdcDecimal): xdr.ScVal {
+    return scI128(toExactBaseUnits(value));
   }
 
   /**
@@ -1487,6 +1791,10 @@ export class CircleUpClient {
    * it with `mapRawConfig`, `mapRawRoundState`, or one of the `decode*`
    * helpers, so a contract whose return shape has drifted produces a named
    * field error instead of an `undefined` that only fails three layers later.
+   *
+   * Amount values returned here are exact base units (stroops). Any two-decimal
+   * presentation of them is display-only and must not be passed back into a
+   * write path.
    */
   protected async simulateAndReadOrThrow(
     contractId: string,
@@ -1526,6 +1834,10 @@ export class CircleUpClient {
    *
    * Never throws: each failure is reported as a typed {@link DeploymentCheck}.
    * Applications should keep write actions disabled until `ok` is `true`.
+   *
+   * The `usdc` check confirms the token's decimals equal {@link USDC_DECIMALS},
+   * which is what makes an exact decimal string convertible to stroops without
+   * loss. Amounts are never read or written here.
    *
    * @example
    * const result = await client.verifyDeployment();
@@ -1769,6 +2081,90 @@ export class CircleUpClient {
     return { ok: checks.every((c) => c.status === "ok"), checks };
   }
 }
+
+// ─── Transaction recovery (issue #921) ────────────────────────────────────────
+//
+// Contract calls are protected against duplicate actions, but client failures
+// can occur *after* a wallet signs or an RPC accepts a transaction. The safe
+// recovery path is always: look up the original hash, refresh the relevant read
+// state, and only resubmit when the transaction is proven never applied.
+//
+// Write-operation classification (contract-level duplicate guard / retry
+// implications):
+//
+// | Write operation | Duplicate guard | Retry implications |
+// |-----------------|-----------------|--------------------|
+// | `createCircle`  | None at the contract level — each call deploys a new circle. | **Not idempotent.** Never auto-retry; inspect the factory's circle list / your own records to see whether the circle was created. |
+// | `join`          | Membership check — a member cannot join twice. | On-chain idempotent: a duplicate attempt is rejected by the contract. Still prefer lookup + state refresh over blind retry. |
+// | `contribute`    | Round/amount accounting — a duplicate contribution is rejected or double-counted depending on contract rules. | **Requires caller state inspection.** Look up the hash and refresh `getFullState` before retrying. |
+// | `payout`        | Round payout flag — a round can only be paid out once. | On-chain idempotent: a duplicate attempt is rejected. Prefer lookup + state refresh. |
+// | `markDefault`   | Member/round default flag — a member can only be marked once per round. | On-chain idempotent: a duplicate attempt is rejected. Prefer lookup + state refresh. |
+// | `close`         | Circle status transition — a circle can only be closed once. | On-chain idempotent: a duplicate attempt is rejected. Prefer lookup + state refresh. |
+//
+// In every case the recovery procedure is the same: call
+// `CircleUpClient.recoverTransaction({ txHash, refresh })` (or
+// `lookupTransaction`) and inspect the returned status and refreshed state
+// before deciding whether a new write is needed. The helper never constructs,
+// signs, or submits a transaction.
+
+/** Input to {@link CircleUpClient.recoverTransaction}. */
+export interface RecoverTransactionInput<T = unknown> {
+  /** Hash of the transaction to look up (64 hex characters). */
+  txHash: string;
+  /**
+   * Optional read-only callback that reloads the relevant contract state
+   * (e.g. `() => client.getFullState()`). Its resolved value is returned as
+   * `refresh` on the result. Must not submit a transaction.
+   */
+  refresh?: () => Promise<T>;
+  /**
+   * The envelope's upper time bound (`SubmissionDiagnostics.validUntil`).
+   * When supplied and the RPC's `latestLedgerCloseTime` is past it, a
+   * `"not_found"` result is marked `expired: true`.
+   */
+  validUntil?: number;
+  /** Read deadline / cancellation options for the status lookup. */
+  read?: ReadOptions;
+}
+
+/** Discriminated result of {@link CircleUpClient.recoverTransaction}. */
+export type RecoverTransactionResult<T = unknown> =
+  | {
+      status: "confirmed";
+      txHash: string;
+      ledger: number;
+      returnValue?: unknown;
+      refresh?: T;
+      latestLedger?: number;
+      latestLedgerCloseTime?: number;
+      guidance: string;
+    }
+  | {
+      status: "failed";
+      txHash: string;
+      ledger: number;
+      refresh?: T;
+      latestLedger?: number;
+      latestLedgerCloseTime?: number;
+      guidance: string;
+    }
+  | {
+      status: "not_found";
+      txHash: string;
+      /** `true` only when `validUntil` has passed — the write was never applied. */
+      expired: boolean;
+      refresh?: T;
+      latestLedger?: number;
+      latestLedgerCloseTime?: number;
+      guidance: string;
+    }
+  | {
+      status: "status_unavailable";
+      txHash: string;
+      cancelled?: "timeout" | "aborted";
+      error: string;
+      guidance: string;
+    };
 
 // ─── Factory client ───────────────────────────────────────────────────────────
 

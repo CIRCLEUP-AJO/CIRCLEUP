@@ -108,6 +108,14 @@ export type ContractErrorCode =
   | "TX_FAILED_ON_CHAIN"
   | "TX_BAD_SEQ"
   | "TX_INSUFFICIENT_FEE"
+  // ── Duplicate / ambiguous submission (appended for Issue #921) ───────────
+  // The outcome of a write is unknown (client timeout, dropped RPC response,
+  // or a duplicate attempt rejected by the contract's guard).  Callers must
+  // look the transaction up by hash or refresh contract state — never
+  // automatically resubmit the mutation.
+  | "TX_STATUS_UNKNOWN"
+  | "TX_DUPLICATE_ATTEMPT"
+  | "TX_STATUS_UNAVAILABLE"
   // ── Fallback ──────────────────────────────────────────────────────────────
   | "UNKNOWN";
 
@@ -236,6 +244,9 @@ export interface ExecutionError {
     | "TX_FAILED_ON_CHAIN"
     | "TX_BAD_SEQ"
     | "TX_INSUFFICIENT_FEE"
+    | "TX_STATUS_UNKNOWN"
+    | "TX_DUPLICATE_ATTEMPT"
+    | "TX_STATUS_UNAVAILABLE"
   >;
   readonly message: string;
   readonly raw?: string;
@@ -357,6 +368,17 @@ const USER_MESSAGES: Record<ContractErrorCode, string> = {
   TX_INSUFFICIENT_FEE:
     "The network fee was too low. Please try again — the fee will be recalculated automatically.",
 
+  // Duplicate / ambiguous submission (Issue #921)
+  TX_STATUS_UNKNOWN:
+    "We could not confirm whether your transaction was accepted. Do not submit it again — " +
+    "check the transaction status by its hash or refresh the circle state first.",
+  TX_DUPLICATE_ATTEMPT:
+    "A matching transaction was already submitted or accepted. Do not submit it again — " +
+    "check the transaction status by its hash or refresh the circle state to see the result.",
+  TX_STATUS_UNAVAILABLE:
+    "The transaction status endpoint is unavailable, so the outcome is unknown. " +
+    "Do not submit the action again — wait a moment, then look up the transaction by its hash or refresh the circle state.",
+
   // Unknown
   UNKNOWN:
     "An unexpected error occurred. Please try again or contact support if the problem persists.",
@@ -462,6 +484,45 @@ export function parseContractError(
     (lower.includes("insufficient") && lower.includes("fee"))
   ) {
     return { kind: "execution", code: "TX_INSUFFICIENT_FEE", message: USER_MESSAGES.TX_INSUFFICIENT_FEE, raw: str };
+  }
+
+  // ── 2.6. Duplicate / ambiguous submission (Issue #921) ───────────────────
+  //
+  // A duplicate attempt is rejected by the contract's duplicate guard (e.g.
+  // "already contributed") or by the RPC as a duplicate submission.  The
+  // caller must inspect state or look the transaction up by hash rather than
+  // resubmitting the mutation.
+  if (
+    lower.includes("duplicate transaction") ||
+    lower.includes("duplicate submission") ||
+    lower.includes("txduplicate") ||
+    lower.includes("already submitted") ||
+    lower.includes("already in flight")
+  ) {
+    return { kind: "execution", code: "TX_DUPLICATE_ATTEMPT", message: USER_MESSAGES.TX_DUPLICATE_ATTEMPT, raw: str };
+  }
+
+  // The status endpoint could not be reached, so the outcome of a submitted
+  // write is unknown.  Never resubmit automatically — look up by hash or
+  // refresh contract state once the endpoint recovers.
+  if (
+    (lower.includes("status") && (lower.includes("unavailable") || lower.includes("failed") || lower.includes("error"))) ||
+    lower.includes("tx status unavailable") ||
+    lower.includes("transaction status unavailable") ||
+    lower.includes("could not fetch transaction")
+  ) {
+    return { kind: "execution", code: "TX_STATUS_UNAVAILABLE", message: USER_MESSAGES.TX_STATUS_UNAVAILABLE, raw: str };
+  }
+
+  // Submission outcome unknown: the client lost the response after the wallet
+  // signed or the RPC accepted the transaction.
+  if (
+    lower.includes("status unknown") ||
+    lower.includes("outcome unknown") ||
+    lower.includes("unconfirmed transaction") ||
+    lower.includes("submission outcome unknown")
+  ) {
+    return { kind: "execution", code: "TX_STATUS_UNKNOWN", message: USER_MESSAGES.TX_STATUS_UNKNOWN, raw: str };
   }
 
   // ── 3. Network / RPC errors ───────────────────────────────────────────────

@@ -22,6 +22,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { spawnSync } from 'child_process';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -594,6 +595,370 @@ export function checkSdkCompatibilityPolicy(): CheckResult {
   return pass('sdk-policy', 'SDK compatibility and semantic versioning policy is documented and linked');
 }
 
+// ── Upgrade compatibility gate (Issue #1086) ──────────────────────────────────
+
+export type ReleaseType = 'contract' | 'sdk' | 'indexer' | 'app' | 'full';
+
+export type EvidenceStatus = 'pass' | 'fail' | 'warn' | 'skipped';
+
+export interface EvidenceResult {
+  /** Stable identifier for the evidence item. */
+  id: string;
+  /** Human-readable description of what was verified. */
+  description: string;
+  /** Whether this evidence is mandatory for the selected release type. */
+  mandatory: boolean;
+  /** Outcome of the check. */
+  status: EvidenceStatus;
+  /** Actionable summary of the outcome. */
+  message: string;
+  /** Optional extra detail (command output, remediation hints). */
+  detail?: string;
+  /** Command that was executed, when applicable. */
+  command?: string;
+}
+
+export interface GateReport {
+  releaseType: ReleaseType;
+  generatedAt: string;
+  evidence: EvidenceResult[];
+  /** True only when every mandatory evidence item passed. */
+  passed: boolean;
+  /** Mandatory evidence items that did not pass (fail or skipped). */
+  blockers: string[];
+  /** Optional evidence items that did not pass. */
+  warnings: string[];
+}
+
+interface GateCommandSpec {
+  id: string;
+  description: string;
+  /** npm script name to run in the scripts workspace, or a raw command. */
+  command: string;
+  args: string[];
+  /** Release types for which this evidence is mandatory. */
+  mandatoryFor: ReleaseType[];
+  /** Release types for which this evidence is optional (warn only). */
+  optionalFor: ReleaseType[];
+  /** Whether the check requires a database service. */
+  requiresDatabase?: boolean;
+}
+
+/**
+ * Inventory of existing release commands orchestrated by the gate.
+ *
+ * The gate never re-implements validation logic; it invokes the commands that
+ * already exist in the repository and interprets their exit codes.
+ */
+const GATE_COMMANDS: GateCommandSpec[] = [
+  {
+    id: 'artifact-hashes',
+    description: 'Verify contract WASM artifact hashes against the manifest',
+    command: 'npm',
+    args: ['run', 'verify-artifacts', '--workspace=scripts'],
+    mandatoryFor: ['contract', 'full'],
+    optionalFor: ['sdk', 'indexer', 'app'],
+  },
+  {
+    id: 'contract-fixtures',
+    description: 'Run contract fixture tests',
+    command: 'npm',
+    args: ['run', 'test:fixtures', '--workspace=scripts'],
+    mandatoryFor: ['contract', 'full'],
+    optionalFor: ['sdk', 'indexer', 'app'],
+  },
+  {
+    id: 'migration-health',
+    description: 'Check indexer database migration health',
+    command: 'npm',
+    args: ['run', 'check-migrations', '--workspace=indexer'],
+    mandatoryFor: ['indexer', 'full'],
+    optionalFor: ['contract', 'sdk', 'app'],
+    requiresDatabase: true,
+  },
+  {
+    id: 'sdk-api-compat',
+    description: 'Run SDK/API compatibility tests',
+    command: 'npm',
+    args: ['run', 'test:compat', '--workspace=sdk'],
+    mandatoryFor: ['sdk', 'full'],
+    optionalFor: ['contract', 'indexer', 'app'],
+  },
+];
+
+const ALL_RELEASE_TYPES: ReleaseType[] = ['contract', 'sdk', 'indexer', 'app', 'full'];
+
+/** Parse `--release-type=<type>` from argv; defaults to `full`. */
+export function parseReleaseType(argv: string[] = process.argv): ReleaseType {
+  const flag = argv.find(a => a.startsWith('--release-type='));
+  if (!flag) return 'full';
+  const value = flag.split('=')[1] as ReleaseType;
+  if (!ALL_RELEASE_TYPES.includes(value)) {
+    throw new Error(
+      `Unknown release type "${value}". Expected one of: ${ALL_RELEASE_TYPES.join(', ')}`,
+    );
+  }
+  return value;
+}
+
+/** Parse `--report=<path>` from argv. */
+function parseReportPath(argv: string[] = process.argv): string | null {
+  const flag = argv.find(a => a.startsWith('--report='));
+  return flag ? flag.split('=')[1] : null;
+}
+
+/**
+ * Verify that the artifact manifest matches the built artifacts on disk.
+ *
+ * Reads `contracts/expected-hashes.json` (or a manifest override) and compares
+ * each declared hash against the corresponding built WASM file.  A missing
+ * manifest, missing artifact, or hash mismatch is a failure.
+ */
+export function checkManifestMatchesArtifacts(
+  manifestPath: string = path.join(ROOT, 'contracts', 'expected-hashes.json'),
+  artifactsDir: string = path.join(ROOT, 'contracts', 'target', 'wasm32-unknown-unknown', 'release'),
+): EvidenceResult {
+  const base: Omit<EvidenceResult, 'status' | 'message'> = {
+    id: 'manifest-artifacts',
+    description: 'Verify artifact manifest matches built WASM artifacts',
+    mandatory: true,
+  };
+
+  const raw = readFile(manifestPath);
+  if (!raw) {
+    return {
+      ...base,
+      status: 'fail',
+      message: 'Artifact manifest not found',
+      detail: `Expected manifest at ${manifestPath}. Build contracts and generate the manifest before releasing.`,
+    };
+  }
+
+  let manifest: Record<string, string>;
+  try {
+    manifest = JSON.parse(raw) as Record<string, string>;
+  } catch (err) {
+    return {
+      ...base,
+      status: 'fail',
+      message: 'Artifact manifest is not valid JSON',
+      detail: (err as Error).message,
+    };
+  }
+
+  const entries = Object.entries(manifest);
+  if (entries.length === 0) {
+    return {
+      ...base,
+      status: 'fail',
+      message: 'Artifact manifest is empty',
+      detail: 'No artifacts declared in the manifest; cannot verify the build.',
+    };
+  }
+
+  const problems: string[] = [];
+  for (const [name, expectedHash] of entries) {
+    const artifactPath = path.join(artifactsDir, name);
+    if (!fs.existsSync(artifactPath)) {
+      problems.push(`missing artifact: ${name}`);
+      continue;
+    }
+    const actualHash = computeSha256(artifactPath);
+    if (actualHash !== expectedHash) {
+      problems.push(
+        `hash mismatch for ${name}: manifest=${expectedHash} built=${actualHash}`,
+      );
+    }
+  }
+
+  if (problems.length > 0) {
+    return {
+      ...base,
+      status: 'fail',
+      message: `${problems.length} artifact(s) failed manifest verification`,
+      detail: problems.join('\n'),
+    };
+  }
+
+  return {
+    ...base,
+    status: 'pass',
+    message: `All ${entries.length} artifact(s) match the manifest`,
+  };
+}
+
+function computeSha256(filePath: string): string {
+  // Lazy require keeps the module usable in environments without crypto types.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const crypto = require('crypto') as typeof import('crypto');
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+/**
+ * Run a single gate command and translate its outcome into evidence.
+ *
+ * A command that cannot be executed (missing script, missing binary) is
+ * reported as `skipped`.  Mandatory skipped evidence is treated as a blocker
+ * by the report builder, never as a pass.
+ */
+export function runGateCommand(
+  spec: GateCommandSpec,
+  releaseType: ReleaseType,
+  runner: (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string; error?: Error } = defaultRunner,
+): EvidenceResult {
+  const mandatory = spec.mandatoryFor.includes(releaseType);
+  const optional = spec.optionalFor.includes(releaseType);
+
+  const base: Omit<EvidenceResult, 'status' | 'message'> = {
+    id: spec.id,
+    description: spec.description,
+    mandatory,
+    command: `${spec.command} ${spec.args.join(' ')}`,
+  };
+
+  if (!mandatory && !optional) {
+    return {
+      ...base,
+      status: 'skipped',
+      message: `Not applicable for release type "${releaseType}"`,
+    };
+  }
+
+  const result = runner(spec.command, spec.args);
+
+  if (result.error) {
+    return {
+      ...base,
+      status: 'skipped',
+      message: `Command could not be executed: ${result.error.message}`,
+      detail: mandatory
+        ? 'This evidence is mandatory for the selected release type; install dependencies and re-run the gate.'
+        : undefined,
+    };
+  }
+
+  if (result.status === 0) {
+    return {
+      ...base,
+      status: 'pass',
+      message: 'Command succeeded',
+    };
+  }
+
+  const output = `${result.stdout}\n${result.stderr}`.trim();
+  return {
+    ...base,
+    status: mandatory ? 'fail' : 'warn',
+    message: mandatory
+      ? `Command failed with exit code ${result.status}`
+      : `Optional command failed with exit code ${result.status} (warning only)`,
+    detail: output || undefined,
+  };
+}
+
+function defaultRunner(cmd: string, args: string[]): { status: number | null; stdout: string; stderr: string; error?: Error } {
+  const res = spawnSync(cmd, args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, CI: process.env.CI ?? '1' },
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout ?? '',
+    stderr: res.stderr ?? '',
+    error: res.error,
+  };
+}
+
+/**
+ * Build the full compatibility gate report for a release type.
+ *
+ * Mandatory evidence that is skipped or failed becomes a blocker; optional
+ * evidence that fails becomes a warning.  The report never reports success
+ * when mandatory evidence was skipped.
+ */
+export function buildGateReport(
+  releaseType: ReleaseType,
+  runner: (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string; error?: Error } = defaultRunner,
+  manifestCheck: () => EvidenceResult = () => checkManifestMatchesArtifacts(),
+): GateReport {
+  const evidence: EvidenceResult[] = [];
+
+  // Manifest/artifact consistency is always mandatory.
+  evidence.push(manifestCheck());
+
+  for (const spec of GATE_COMMANDS) {
+    evidence.push(runGateCommand(spec, releaseType, runner));
+  }
+
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  for (const item of evidence) {
+    if (item.mandatory) {
+      if (item.status !== 'pass') {
+        blockers.push(`${item.id}: ${item.message}`);
+      }
+    } else if (item.status === 'fail' || item.status === 'warn' || item.status === 'skipped') {
+      if (item.status !== 'skipped' || item.mandatory) {
+        warnings.push(`${item.id}: ${item.message}`);
+      }
+    }
+  }
+
+  return {
+    releaseType,
+    generatedAt: new Date().toISOString(),
+    evidence,
+    passed: blockers.length === 0,
+    blockers,
+    warnings,
+  };
+}
+
+/** Render the gate report as a human-readable string. */
+export function formatGateReport(report: GateReport): string {
+  const lines: string[] = [];
+  lines.push(`CircleUp upgrade compatibility gate — release type: ${report.releaseType}`);
+  lines.push(`Generated: ${report.generatedAt}`);
+  lines.push('');
+
+  for (const item of report.evidence) {
+    const tag = item.mandatory ? 'MANDATORY' : 'optional';
+    const status = item.status.toUpperCase();
+    lines.push(`  [${status}] (${tag}) ${item.id}: ${item.description}`);
+    lines.push(`          ${item.message}`);
+    if (item.command) {
+      lines.push(`          command: ${item.command}`);
+    }
+    if (item.detail) {
+      for (const detailLine of item.detail.split('\n')) {
+        lines.push(`          ${detailLine}`);
+      }
+    }
+  }
+
+  lines.push('');
+  if (report.passed) {
+    lines.push('GATE PASSED: all mandatory compatibility evidence is present.');
+  } else {
+    lines.push(`GATE FAILED: ${report.blockers.length} blocker(s) must be resolved:`);
+    for (const blocker of report.blockers) {
+      lines.push(`  - ${blocker}`);
+    }
+  }
+
+  if (report.warnings.length > 0) {
+    lines.push('');
+    lines.push(`Warnings (${report.warnings.length}):`);
+    for (const warning of report.warnings) {
+      lines.push(`  - ${warning}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 function runChecks(): void {
@@ -646,6 +1011,27 @@ function runChecks(): void {
   }
 }
 
+function runGate(): void {
+  const releaseType = parseReleaseType();
+  const report = buildGateReport(releaseType);
+  const formatted = formatGateReport(report);
+  console.log(formatted);
+
+  const reportPath = parseReportPath();
+  if (reportPath) {
+    const resolved = path.isAbsolute(reportPath) ? reportPath : path.join(ROOT, reportPath);
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    fs.writeFileSync(resolved, JSON.stringify(report, null, 2));
+    console.log(`\nReport written to ${resolved}`);
+  }
+
+  process.exit(report.passed ? 0 : 1);
+}
+
 if ((typeof require !== 'undefined' && require.main === module) || (typeof process !== 'undefined' && process.argv[1] && process.argv[1].includes('release-check.ts'))) {
-  runChecks();
+  if (process.argv.includes('--gate')) {
+    runGate();
+  } else {
+    runChecks();
+  }
 }

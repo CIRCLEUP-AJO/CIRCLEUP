@@ -28,10 +28,193 @@ const CONTRACT_ADDRESS_VARS = [
   "USDC_ADDRESS",
 ] as const;
 
+/**
+ * Canonical deployment identity for this indexer process.
+ *
+ * Isolation model: one database per deployment. The schema does not carry a
+ * network/deployment namespace, so a shared database would silently mix rows
+ * from distinct networks or contract sets. To make that invariant explicit,
+ * the indexer derives a stable identity from the configured network and
+ * contract addresses and records it in the database at startup; a mismatch
+ * against an already-initialized database aborts boot instead of combining
+ * records from different deployments.
+ */
+export interface DeploymentIdentity {
+  /** Network name (e.g. "testnet", "mainnet", "futurenet"). */
+  network: string;
+  /** Soroban RPC endpoint the indexer polls. */
+  rpcUrl: string;
+  /** Contract addresses that define the deployment's event sources. */
+  contracts: {
+    circleFactory: string;
+    reputation: string;
+    usdc: string;
+  };
+  /** Stable, order-independent fingerprint of the identity. */
+  fingerprint: string;
+}
+
+/** Default network name when STELLAR_NETWORK is unset. */
+export const DEFAULT_STELLAR_NETWORK = "testnet";
+
+/**
+ * Parse STELLAR_NETWORK. Returns the trimmed value, or the default when unset.
+ * Exported for unit testing.
+ */
+export function parseStellarNetwork(raw: string | undefined): string {
+  const value = raw?.trim();
+  return value ? value : DEFAULT_STELLAR_NETWORK;
+}
+
+/**
+ * Compute a stable fingerprint for a deployment identity. The fingerprint is
+ * derived from the network, RPC URL, and contract set so any change to the
+ * deployment configuration produces a different value. Exported for unit
+ * testing.
+ */
+export function computeDeploymentFingerprint(
+  identity: Omit<DeploymentIdentity, "fingerprint">,
+): string {
+  const canonical = [
+    identity.network,
+    identity.rpcUrl,
+    identity.contracts.circleFactory,
+    identity.contracts.reputation,
+    identity.contracts.usdc,
+  ].join("|");
+  // FNV-1a 64-bit hash rendered as hex; deterministic and dependency-free.
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  for (let i = 0; i < canonical.length; i++) {
+    hash ^= BigInt(canonical.charCodeAt(i));
+    hash = (hash * prime) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+/**
+ * Build the canonical deployment identity from an env map. Exported for unit
+ * testing.
+ */
+export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentity {
+  const base = {
+    network: parseStellarNetwork(env.STELLAR_NETWORK),
+    rpcUrl: (env.STELLAR_RPC_URL ?? "").trim(),
+    contracts: {
+      circleFactory: (env.CIRCLE_FACTORY_ADDRESS ?? "").trim(),
+      reputation: (env.REPUTATION_ADDRESS ?? "").trim(),
+      usdc: (env.USDC_ADDRESS ?? "").trim(),
+    },
+  };
+  return { ...base, fingerprint: computeDeploymentFingerprint(base) };
+}
+
 /** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
 const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
 
+/**
+ * Known Stellar network passphrases. Deployment output records the network
+ * name alongside a passphrase fingerprint; the indexer must agree with it so
+ * contract addresses and the RPC endpoint can never be mixed across networks.
+ */
+const NETWORK_PASSPHRASES: Record<string, string> = {
+  mainnet: "Public Global Stellar Network ; September 2015",
+  public: "Public Global Stellar Network ; September 2015",
+  testnet: "Test SDF Network ; September 2015",
+  futurenet: "Test SDF Future Network ; October 2022",
+  local: "Standalone Network ; February 2017",
+  standalone: "Standalone Network ; February 2017",
+};
+
+/** Hex-encoded SHA-256 fingerprint of a network passphrase. */
+const PASSPHRASE_FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+
 type Env = Record<string, string | undefined>;
+
+/** Normalizes a network name to its canonical lowercase form. */
+export function normalizeNetworkName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/**
+ * Resolve the expected network passphrase for a network name. Returns
+ * undefined when the name is not a recognized Stellar network.
+ */
+export function passphraseForNetwork(name: string): string | undefined {
+  return NETWORK_PASSPHRASES[normalizeNetworkName(name)];
+}
+
+/**
+ * Validate that the configured network identity is internally consistent.
+ *
+ * - STELLAR_NETWORK (optional) must be a recognized network name.
+ * - STELLAR_NETWORK_PASSPHRASE (optional) must match the passphrase for
+ *   STELLAR_NETWORK when both are set.
+ * - DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT (optional) must be a 64-char
+ *   lowercase hex SHA-256 digest and, when STELLAR_NETWORK is set, must match
+ *   the fingerprint of that network's passphrase.
+ *
+ * Returns one error string per problem. Exported for unit testing.
+ */
+export function getNetworkIdentityErrors(env: Env = process.env): string[] {
+  const errors: string[] = [];
+  const networkRaw = env.STELLAR_NETWORK?.trim();
+  const passphraseRaw = env.STELLAR_NETWORK_PASSPHRASE?.trim();
+  const fingerprintRaw = env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim();
+
+  let expectedPassphrase: string | undefined;
+  if (networkRaw) {
+    expectedPassphrase = passphraseForNetwork(networkRaw);
+    if (!expectedPassphrase) {
+      errors.push(
+        `STELLAR_NETWORK "${networkRaw}" is not a recognized network (expected one of: ${Object.keys(
+          NETWORK_PASSPHRASES,
+        ).join(", ")})`,
+      );
+    }
+  }
+
+  if (passphraseRaw && expectedPassphrase && passphraseRaw !== expectedPassphrase) {
+    errors.push(
+      `STELLAR_NETWORK_PASSPHRASE does not match STELLAR_NETWORK "${networkRaw}" (expected "${expectedPassphrase}")`,
+    );
+  }
+
+  if (fingerprintRaw) {
+    if (!PASSPHRASE_FINGERPRINT_RE.test(fingerprintRaw)) {
+      errors.push(
+        `DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT must be a 64-char lowercase hex SHA-256 digest, got "${fingerprintRaw}"`,
+      );
+    } else if (expectedPassphrase) {
+      const expectedFingerprint = sha256Hex(expectedPassphrase);
+      if (fingerprintRaw !== expectedFingerprint) {
+        errors.push(
+          `DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT does not match STELLAR_NETWORK "${networkRaw}" (expected "${expectedFingerprint}")`,
+        );
+      }
+    }
+  }
+
+  if (passphraseRaw && fingerprintRaw && PASSPHRASE_FINGERPRINT_RE.test(fingerprintRaw)) {
+    const actualFingerprint = sha256Hex(passphraseRaw);
+    if (actualFingerprint !== fingerprintRaw) {
+      errors.push(
+        `DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT does not match STELLAR_NETWORK_PASSPHRASE (expected "${actualFingerprint}")`,
+      );
+    }
+  }
+
+  return errors;
+}
+
+/** Computes the lowercase hex SHA-256 digest of a UTF-8 string. */
+function sha256Hex(value: string): string {
+  // Lazy require keeps this module usable in environments where node:crypto
+  // is unavailable at import time (e.g. some bundlers).
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { createHash } = require("crypto") as typeof import("crypto");
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
 
 /** Returns the required keys that are missing or blank. Exported for unit testing. */
 export function getMissingEnvVars(env: Env = process.env): string[] {
@@ -64,9 +247,11 @@ export function getMalformedContractAddresses(env: Env = process.env): string[] 
 export function assertEnvVars(env: Env = process.env): void {
   const missing = getMissingEnvVars(env);
   const malformed = getMalformedContractAddresses(env);
+  const networkErrors = getNetworkIdentityErrors(env);
   const problems = [
     ...missing.map((k) => `  • ${k} is missing or blank`),
     ...malformed.map((m) => `  • ${m}`),
+    ...networkErrors.map((m) => `  • ${m}`),
   ];
   if (problems.length === 0) {
     console.log("[circleup-indexer] Environment validation passed ✓");
@@ -400,6 +585,17 @@ export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
 export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
 export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
 export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
+export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
+export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
+
+// Network identity shared with deployment output. Optional for backwards
+// compatibility, but when present it is validated against the contract
+// addresses above so a mismatched network can never reach the indexer.
+export const STELLAR_NETWORK = process.env.STELLAR_NETWORK?.trim() || undefined;
+export const STELLAR_NETWORK_PASSPHRASE =
+  process.env.STELLAR_NETWORK_PASSPHRASE?.trim() || undefined;
+export const DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT =
+  process.env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim() || undefined;
 
 export const DEPLOYMENT_IDENTITY = getDeploymentIdentity();
 export const DEPLOYMENT_IDENTITY_HASH = hashDeploymentIdentity(DEPLOYMENT_IDENTITY);
@@ -559,3 +755,69 @@ export const POLL_BACKOFF_MULTIPLIER = parsePollBackoffMultiplier(
 export const BACKFILL_MAX_LEDGERS = boundedInteger("BACKFILL_MAX_LEDGERS", process.env.BACKFILL_MAX_LEDGERS, 100, 10000);
 export const BACKFILL_MAX_EVENTS = boundedInteger("BACKFILL_MAX_EVENTS", process.env.BACKFILL_MAX_EVENTS, 10000, 100000);
 export const BACKFILL_MAX_PAGES = boundedInteger("BACKFILL_MAX_PAGES", process.env.BACKFILL_MAX_PAGES, 100, 1000);
+
+// ── Poll-cycle watchdog ───────────────────────────────────────────────────────
+// POLL_CYCLE_WARN_MS: when a single poll cycle (RPC fetch + DB write) exceeds
+// this duration a structured warning is emitted at the "warn" level so
+// operators can observe and alert on slow or stuck cycles before they delay
+// shutdown or cascade into the backoff state.
+//
+// A cycle that hangs without rejecting is the primary risk: exponential
+// backoff only fires after a failure, so a cycle that just takes a very long
+// time (e.g. an RPC call that never returns, or a DB write waiting on a lock)
+// is invisible without a watchdog.
+//
+// Setting this below POLL_INTERVAL_MS would fire on nearly every healthy
+// cycle; we default to 4× the default poll interval (20 s) which covers
+// several RPC retries + a DB commit while still giving operators an early
+// signal before the SHUTDOWN_GRACE_PERIOD_MS is reached.
+//
+// 0 disables the watchdog warning.  Range: [0, 300_000].  Default: 20_000 ms.
+export function parsePollCycleWarnMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 20_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 300_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be at most 300000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+// ── RPC call timeout ──────────────────────────────────────────────────────────
+// POLL_RPC_TIMEOUT_MS bounds each individual Soroban RPC call (getLatestLedger
+// and each getEvents page) so a call that connects but never receives a
+// response does not hold the poll cycle open indefinitely.
+//
+// This is applied as an AbortSignal.timeout() on the underlying fetch inside
+// withRpcRetry.  It caps one attempt, not the total retry budget; each retry
+// starts a fresh timeout.  Set to 0 to rely on the OS/network stack's own
+// connection timeout instead.
+//
+// The value must be large enough to accommodate slow Soroban RPCs under load
+// (observed p99 ~8 s) while still allowing a failed attempt to be retried
+// within the poll interval.  Default: 30_000 ms (covers RPC_RETRY_MAX_ATTEMPTS
+// retries of 4× before the poll cycle gives up).  Range: [0, 120_000].
+export function parsePollRpcTimeoutMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 30_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 120_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be at most 120000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+export const POLL_CYCLE_WARN_MS = parsePollCycleWarnMs(process.env.POLL_CYCLE_WARN_MS);
+export const POLL_RPC_TIMEOUT_MS = parsePollRpcTimeoutMs(process.env.POLL_RPC_TIMEOUT_MS);

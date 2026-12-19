@@ -85,10 +85,13 @@ export interface ExpectedHashes {
 export interface ArtifactProvenance {
   sha256: string;
   sizeBytes: number;
+  /** Repository-relative, POSIX-normalized artifact path (never absolute). */
+  path: string;
 }
 
 export interface ProvenanceMetadata {
   schemaVersion: string;
+  /** Normalized UTC timestamp (second precision) so report diffs stay meaningful. */
   timestamp: string;
   git: {
     commit: string;
@@ -107,6 +110,36 @@ export interface ProvenanceMetadata {
     buildFlags: string[];
   };
   artifacts: Record<WasmName, ArtifactProvenance>;
+}
+
+/** Provenance fields that are stable across machines and safe for release archival. */
+export interface HashReportEntry {
+  name: WasmName;
+  sha256: string;
+  sizeBytes: number;
+  path: string;
+  sourceRevision: string;
+  sourceDirty: boolean;
+  toolchain: string;
+  rustc: string;
+  sdk: string;
+  target: string;
+  profile: string;
+  buildFlags: string[];
+}
+
+export interface HashReport {
+  schemaVersion: string;
+  timestamp: string;
+  sourceRevision: string;
+  sourceDirty: boolean;
+  toolchain: string;
+  rustc: string;
+  sdk: string;
+  target: string;
+  profile: string;
+  buildFlags: string[];
+  artifacts: HashReportEntry[];
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -184,6 +217,32 @@ export function getGitProvenance(): { commit: string; branch: string; isDirty: b
   return { commit, branch, isDirty, ...(tag ? { tag } : {}) };
 }
 
+/**
+ * Normalize a path to a repository-relative POSIX path so reports never embed
+ * machine-specific absolute paths (e.g. /home/ci/... or C:\...).
+ */
+export function normalizeArtifactPath(filePath: string, root: string = ROOT): string {
+  const rel = path.relative(root, filePath);
+  const normalized = rel.split(path.sep).join('/');
+  // Guard against paths escaping the repository root.
+  if (normalized.startsWith('..') || path.isAbsolute(normalized)) {
+    return path.basename(filePath);
+  }
+  return normalized;
+}
+
+/** Normalize a timestamp to UTC with second precision for stable report diffs. */
+export function normalizeTimestamp(date: Date = new Date()): string {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/** Strip credentials / tokens from any provenance string before it is written. */
+export function sanitizeProvenanceValue(value: string): string {
+  return value
+    .replace(/(\/\/)[^/@\s]+@/g, '$1***@')
+    .replace(/(token|password|secret|passwd|api[_-]?key)\s*[=:]\s*\S+/gi, '$1=***');
+}
+
 /** Run a shell command and return its trimmed stdout. */
 function run(cmd: string, label: string): string {
   console.log(`\n  [build] ${label}...`);
@@ -228,12 +287,13 @@ export function generateProvenance(): ProvenanceMetadata {
     artifacts[name] = {
       sha256: hashes[name],
       sizeBytes: getFileSize(p),
+      path: normalizeArtifactPath(p),
     };
   }
 
   return {
     schemaVersion: '1.0.0',
-    timestamp: new Date().toISOString(),
+    timestamp: normalizeTimestamp(),
     git: getGitProvenance(),
     toolchain: {
       pinned: readPinnedToolchain(),
@@ -245,6 +305,48 @@ export function generateProvenance(): ProvenanceMetadata {
       sdk: readSdkVersion(),
       buildFlags: [...BUILD_FLAGS],
     },
+    artifacts,
+  };
+}
+
+/**
+ * Build a stable, archival-safe hash report. Digests are computed exactly as in
+ * computeHashes(); provenance metadata is attached alongside each digest and
+ * contains no secrets or machine-specific absolute paths.
+ */
+export function generateHashReport(): HashReport {
+  const provenance = generateProvenance();
+  const sourceRevision = sanitizeProvenanceValue(provenance.git.commit);
+
+  const artifacts: HashReportEntry[] = WASM_NAMES.map((name) => {
+    const data = provenance.artifacts[name];
+    return {
+      name,
+      sha256: data.sha256,
+      sizeBytes: data.sizeBytes,
+      path: data.path,
+      sourceRevision,
+      sourceDirty: provenance.git.isDirty,
+      toolchain: sanitizeProvenanceValue(provenance.toolchain.pinned),
+      rustc: sanitizeProvenanceValue(provenance.toolchain.rustc),
+      sdk: sanitizeProvenanceValue(provenance.toolchain.sdk),
+      target: provenance.toolchain.target,
+      profile: provenance.toolchain.profile,
+      buildFlags: [...provenance.toolchain.buildFlags],
+    };
+  });
+
+  return {
+    schemaVersion: '1.0.0',
+    timestamp: provenance.timestamp,
+    sourceRevision,
+    sourceDirty: provenance.git.isDirty,
+    toolchain: sanitizeProvenanceValue(provenance.toolchain.pinned),
+    rustc: sanitizeProvenanceValue(provenance.toolchain.rustc),
+    sdk: sanitizeProvenanceValue(provenance.toolchain.sdk),
+    target: provenance.toolchain.target,
+    profile: provenance.toolchain.profile,
+    buildFlags: [...provenance.toolchain.buildFlags],
     artifacts,
   };
 }
@@ -309,8 +411,8 @@ export function writeProvenance(outputPath?: string): void {
 
   fs.writeFileSync(targetPath, JSON.stringify(provenance, null, 2) + '\n');
 
-  console.log(`  WASM directory   : ${WASM_DIR}`);
-  console.log(`  Target output    : ${targetPath}`);
+  console.log(`  WASM directory   : ${normalizeArtifactPath(WASM_DIR)}`);
+  console.log(`  Target output    : ${normalizeArtifactPath(targetPath)}`);
   console.log(`  Git commit       : ${provenance.git.commit} (${provenance.git.branch}${provenance.git.isDirty ? ' [dirty]' : ''})`);
   console.log(`  Rust toolchain   : ${provenance.toolchain.pinned} (active: ${provenance.toolchain.active})`);
   console.log(`  Compiler version : ${provenance.toolchain.rustc}`);
@@ -320,7 +422,7 @@ export function writeProvenance(outputPath?: string): void {
   console.log(`  Build flags      : ${provenance.toolchain.buildFlags.join(' ')}`);
   console.log('\n  Artifacts provenance:');
   for (const [name, data] of Object.entries(provenance.artifacts)) {
-    console.log(`    ${name.padEnd(22)}: ${data.sha256} (${data.sizeBytes} bytes)`);
+    console.log(`    ${name.padEnd(22)}: ${data.sha256} (${data.sizeBytes} bytes) ${data.path}`);
   }
   console.log(`\n  ✅ Provenance successfully written to ${targetPath}`);
 }
@@ -336,14 +438,18 @@ export function printHashes(): void {
   console.log(`  Soroban SDK      : ${readSdkVersion()}`);
   console.log(`  Target / profile : ${BUILD_TARGET} / ${BUILD_PROFILE}`);
   console.log(`  Build flags      : ${BUILD_FLAGS.join(' ')}`);
-  console.log(`  WASM directory   : ${WASM_DIR}\n`);
+  console.log(`  WASM directory   : ${normalizeArtifactPath(WASM_DIR)}\n`);
 
   try {
-    const provenance = generateProvenance();
-    console.log(`  Git Commit       : ${provenance.git.commit}`);
-    console.log(`  Git Branch       : ${provenance.git.branch} (dirty: ${provenance.git.isDirty})\n`);
-    for (const [name, data] of Object.entries(provenance.artifacts)) {
-      console.log(`  ${data.sha256}  ${name} (${data.sizeBytes} bytes)`);
+    const report = generateHashReport();
+    console.log(`  Git Commit       : ${report.sourceRevision}`);
+    console.log(`  Git Dirty        : ${report.sourceDirty}`);
+    console.log(`  Timestamp (UTC)  : ${report.timestamp}\n`);
+    for (const entry of report.artifacts) {
+      console.log(`  ${entry.sha256}  ${entry.name} (${entry.sizeBytes} bytes)`);
+      console.log(`    path=${entry.path} revision=${entry.sourceRevision} dirty=${entry.sourceDirty}`);
+      console.log(`    toolchain=${entry.toolchain} rustc=${entry.rustc} sdk=${entry.sdk}`);
+      console.log(`    target=${entry.target} profile=${entry.profile} flags=${entry.buildFlags.join(' ')}`);
     }
   } catch (err) {
     console.error(`  Error: ${(err as Error).message}`);
@@ -380,12 +486,30 @@ export function verifyHashes(): void {
   // 2b. Fail hard when the active toolchain does not match the pinned toolchain.
   if (!toolchainOk) {
     console.error(
-      `\n  ✗ Active toolchain (${active}) does not match pinned toolchain (${pinned}).\n` +
+      `\n  ✗ Toolchain mismatch: active "${active}" does not match pinned "${pinned}".\n` +
       `     Run: rustup override set ${pinned}\n` +
       '     Refusing to verify hashes with an unpinned toolchain.',
     );
     process.exit(1);
   }
+
+  // 2b-ii. Report source revision provenance (informational; never blocks verification).
+  const git = getGitProvenance();
+  if (git.commit === 'unknown') {
+    console.warn(
+      '  ⚠  Git metadata unavailable (not a git checkout or git not installed).\n' +
+      '     Source revision will be recorded as "unknown" in the report.',
+    );
+  } else {
+    console.log(`  Source revision  : ${git.commit} (${git.branch})`);
+    if (git.isDirty) {
+      console.warn(
+        '  ⚠  Working tree is dirty — hashes may not correspond to the recorded revision.\n' +
+        '     Commit or stash changes before archiving a release report.',
+      );
+    }
+  }
+  console.log('');
 
   // 2c. Verify recorded compiler / SDK / target / flags match the current environment.
   const currentRustc = rustcVersion();
@@ -459,13 +583,17 @@ export function verifyHashes(): void {
     const size = getFileSize(p);
     const match  = actual === expectedHash;
 
+    const relPath = normalizeArtifactPath(p);
+
     if (match) {
       console.log(`  ✅ ${name} (${size} bytes)`);
       console.log(`     ${actual}`);
+      console.log(`     path=${relPath} revision=${git.commit} toolchain=${pinned} profile=${BUILD_PROFILE}`);
     } else {
       console.log(`  ✗  ${name}: HASH MISMATCH`);
       console.log(`     expected : ${expectedHash}`);
       console.log(`     actual   : ${actual} (${size} bytes)`);
+      console.log(`     path=${relPath} revision=${git.commit} toolchain=${pinned} profile=${BUILD_PROFILE}`);
       allMatch = false;
     }
   }
@@ -480,6 +608,8 @@ export function verifyHashes(): void {
       '    • Soroban SDK version changed in contracts/Cargo.toml\n' +
       '    • Contract source was modified without updating expected-hashes.json\n' +
       '    • Build environment differs (OS, linker, optimization flags)\n\n' +
+      `  Provenance at verification time: revision=${git.commit} dirty=${git.isDirty} ` +
+      `toolchain=${pinned} profile=${BUILD_PROFILE}\n\n` +
       '  To update expected hashes after an intentional change:\n' +
       '    npx ts-node src/check-artifact-hashes.ts --update\n' +
       '  and commit the updated hashes, provenance, and toolchain together.',
@@ -501,6 +631,17 @@ if (args.includes('--update')) {
   const outIdx = args.indexOf('--output');
   const outFile = outIdx !== -1 && args[outIdx + 1] ? args[outIdx + 1] : undefined;
   writeProvenance(outFile);
+} else if (args.includes('--report')) {
+  const outIdx = args.indexOf('--output');
+  const outFile = outIdx !== -1 && args[outIdx + 1] ? args[outIdx + 1] : undefined;
+  const report = generateHashReport();
+  const serialized = JSON.stringify(report, null, 2) + '\n';
+  if (outFile) {
+    fs.writeFileSync(outFile, serialized);
+    console.log(`  ✅ Hash report written to ${normalizeArtifactPath(outFile)}`);
+  } else {
+    process.stdout.write(serialized);
+  }
 } else if (args.includes('--print')) {
   printHashes();
 } else {

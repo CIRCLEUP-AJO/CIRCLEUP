@@ -37,6 +37,67 @@
     "ciVarianceFactor": 1.5,
     "note": "CI runners are slower and noisier than local machines; budgets include this headroom."
   },
+
+  "routeBaselines": {
+    "$comment": "Route-level latency (p50/p95, ms) and database query-count baselines for the indexer API routes. Measured against the deterministic local dataset described in `routeDataset` using repeated local runs (>= 20 iterations, warm cache) on a developer workstation; budgets apply `environmentVariance.ciVarianceFactor` headroom for CI. Query counts are exact ceilings (no variance factor) and are the primary regression signal. Refresh procedure: run `npm run perf:routes -- --update` (see docs/perf-baselines.md), record before/after numbers, environment, and reason in the change description, then bump `version`/`updatedAt`.",
+    "dataset": {
+      "$comment": "Deterministic, offline, synthetic dataset seeded by the route benchmark harness. Fixed seed; no network, no live database, no real user records.",
+      "seed": 20261019,
+      "circles": 50,
+      "membersPerCircle": 10,
+      "contributionsPerMember": 5,
+      "roundsPerCircle": 4,
+      "reputationEvents": 100,
+      "lookupDistribution": "uniform across circle ids; member history and reputation reads target the median-activity member"
+    },
+    "tolerance": {
+      "latencyMultiplier": 1.5,
+      "queryCountMultiplier": 1.0,
+      "note": "Latency budgets are multiplied by ciVarianceFactor; query counts must not exceed the baseline at all."
+    },
+    "routes": {
+      "circleList": {
+        "method": "GET",
+        "path": "/api/circles",
+        "p50Ms": 18,
+        "p95Ms": 40,
+        "maxQueries": 3,
+        "$comment": "Single paginated list query plus count; no per-circle member fan-out."
+      },
+      "circleDetail": {
+        "method": "GET",
+        "path": "/api/circles/:id",
+        "p50Ms": 22,
+        "p95Ms": 48,
+        "maxQueries": 5,
+        "$comment": "Circle row, member join, round summary, and contribution aggregate."
+      },
+      "rounds": {
+        "method": "GET",
+        "path": "/api/circles/:id/rounds",
+        "p50Ms": 14,
+        "p95Ms": 32,
+        "maxQueries": 2,
+        "$comment": "Rounds list plus status aggregate; must not scale with member count."
+      },
+      "memberHistory": {
+        "method": "GET",
+        "path": "/api/circles/:id/members/:memberId/history",
+        "p50Ms": 20,
+        "p95Ms": 45,
+        "maxQueries": 3,
+        "$comment": "Paginated contribution history for one member."
+      },
+      "reputation": {
+        "method": "GET",
+        "path": "/api/reputation/:address",
+        "p50Ms": 16,
+        "p95Ms": 36,
+        "maxQueries": 2,
+        "$comment": "Reputation score plus recent events; bounded by page size."
+      }
+    }
+  },
   "api": {
     "circleList": {
       "small": { "queryMs": 20, "payloadKb": 32 },
