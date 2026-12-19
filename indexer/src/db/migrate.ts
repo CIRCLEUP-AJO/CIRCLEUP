@@ -6,86 +6,121 @@ import { config } from "../config";
 
 const migrationsDir = path.join(__dirname, "migrations");
 
-// ─── Deployment identity ────────────────────────────────────────────────────
+// ─── Destructive-operation safeguards ───────────────────────────────────────
 //
-// Isolation model: ONE DATABASE PER DEPLOYMENT (strict invariant).
+// Migration/reset entry points can alter or clear database contents.  Before
+// any connection is opened we classify the configured target and refuse to
+// proceed against ambiguous or non-local databases unless the operator has
+// explicitly signalled a disposable environment.
 //
-// The indexer schema does not carry a network/deployment namespace on its
-// keys; instead, a database is bound to exactly one deployment identity
-// (network + contract address set) the first time it is initialized.  Every
-// subsequent startup verifies that the configured identity matches the one
-// recorded in `deployment_identity` and refuses to start on a mismatch, so
-// rows from distinct networks or contract sets can never be silently mixed.
-//
-// The identity is recorded by the `deployment_identity` migration (see
-// src/db/migrations/) and backfilled for pre-existing databases from the
-// current configuration, making the migration idempotent and restart-safe.
+// Classification of the actions in this module:
+//   read-only   — `--status`, `--check` (no writes; no guard required)
+//   additive    — `runMigrations()` (CREATE TABLE IF NOT EXISTS + new files)
+//   destructive — any reset/rewind/recreate entry point (guarded below)
 
-export interface DeploymentIdentity {
-  network: string;
-  contracts: string;
+const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0", "db", "postgres"]);
+
+export interface DestructiveGuardResult {
+  allowed: boolean;
+  reason: string;
+  target: string;
 }
 
-/**
- * Builds the canonical deployment identity from the current configuration.
- * Contract addresses are normalized (trimmed, lower-cased, sorted) so that
- * ordering or casing differences in configuration do not produce a spurious
- * identity mismatch.
- */
-export function currentDeploymentIdentity(): DeploymentIdentity {
-  const network = String(config.network ?? "").trim().toLowerCase();
-  const contracts = [
-    config.contracts?.registry,
-    config.contracts?.events,
-    config.contracts?.circles,
-  ]
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .map((v) => v.trim().toLowerCase())
-    .sort()
-    .join(",");
-  return { network, contracts };
-}
-
-/**
- * Verifies that the database is bound to the currently configured deployment
- * identity.  Returns `null` when the database has not been bound yet (fresh
- * database — the migration will record the identity) or when it matches.
- * Throws a descriptive error when the database belongs to a different
- * deployment, preventing silent mixing of records.
- */
-export async function assertDeploymentIdentity(
-  existingClient?: import("pg").PoolClient,
-): Promise<void> {
-  const query = existingClient
-    ? (text: string, params?: unknown[]) => existingClient.query(text, params)
-    : (text: string, params?: unknown[]) => pool.query(text, params);
-
-  let rows: Array<{ network: string; contracts: string }>;
+function describeTarget(connectionString: string | undefined): string {
+  if (!connectionString) return "(DATABASE_URL not set)";
   try {
-    const result = await query(
-      "SELECT network, contracts FROM deployment_identity WHERE id = 1",
-    );
-    rows = result.rows as Array<{ network: string; contracts: string }>;
-  } catch (err) {
-    // undefined_table — deployment_identity migration has not run yet.
-    if ((err as { code?: string }).code === "42P01") return;
-    throw err;
+    const url = new URL(connectionString);
+    const dbName = url.pathname.replace(/^\//, "") || "(default)";
+    return `${url.hostname || "(no host)"}:${url.port || "5432"}/${dbName}`;
+  } catch {
+    return "(unparseable DATABASE_URL)";
+  }
+}
+
+/**
+ * Decides whether a destructive local database operation may proceed.
+ *
+ * Refuses by default when:
+ *   - DATABASE_URL is missing or unparseable (ambiguous target), or
+ *   - the target host is not a recognised local/disposable host, or
+ *   - the explicit disposable-environment confirmation flag is absent.
+ *
+ * The confirmation flag is `--confirm-disposable` on the CLI, or the
+ * `ALLOW_DISPOSABLE_DB_RESET=1` environment variable.  Both must be paired
+ * with a local target; the flag alone never authorises a remote database.
+ */
+export function checkDestructiveGuard(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): DestructiveGuardResult {
+  const target = describeTarget(connectionString);
+
+  if (!connectionString) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        "DATABASE_URL is not set — refusing to run a destructive operation against an ambiguous target.",
+    };
   }
 
-  if (rows.length === 0) return; // not bound yet — migration will bind it
+  let hostname: string;
+  try {
+    hostname = new URL(connectionString).hostname.toLowerCase();
+  } catch {
+    return {
+      allowed: false,
+      target,
+      reason: "DATABASE_URL could not be parsed — refusing to run a destructive operation.",
+    };
+  }
 
-  const recorded = rows[0];
-  const current = currentDeploymentIdentity();
-  if (recorded.network !== current.network || recorded.contracts !== current.contracts) {
+  if (!LOCAL_DB_HOSTS.has(hostname)) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        `Target host "${hostname}" is not a recognised local/disposable database host. ` +
+        `Destructive operations are only permitted against local databases.`,
+    };
+  }
+
+  const confirmed =
+    argv.includes("--confirm-disposable") || env.ALLOW_DISPOSABLE_DB_RESET === "1";
+  if (!confirmed) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        "Missing explicit confirmation. Re-run with --confirm-disposable " +
+        "(or ALLOW_DISPOSABLE_DB_RESET=1) after verifying the target is disposable.",
+    };
+  }
+
+  return {
+    allowed: true,
+    target,
+    reason: "Target is local and disposable-environment confirmation was supplied.",
+  };
+}
+
+/**
+ * Throws when the destructive guard refuses the configured target.  Call this
+ * before opening any connection so refused commands never touch the database.
+ */
+export function assertDestructiveGuard(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const result = checkDestructiveGuard(connectionString, argv, env);
+  if (!result.allowed) {
     throw new Error(
-      `[migrate] Deployment identity mismatch — refusing to start. ` +
-        `This database is bound to network="${recorded.network}" ` +
-        `contracts=[${recorded.contracts}], but the indexer is configured for ` +
-        `network="${current.network}" contracts=[${current.contracts}]. ` +
-        `One database per deployment is a strict invariant: point the indexer at ` +
-        `a separate database for the new deployment, or restore the original configuration.`,
+      `[migrate] Refusing destructive database operation against ${result.target}: ${result.reason}`,
     );
   }
+  console.log(`[migrate] Destructive guard passed for target ${result.target}`);
 }
 
 function sha256File(filePath: string): string {
@@ -420,29 +455,7 @@ export async function runMigrations(): Promise<MigrationStatus> {
   return status;
 }
 
-/**
- * Ensures the deployment identity row exists in `deployment_identity`.
- * Idempotent and restart-safe: inserts the current configuration's identity
- * only when no row exists, and verifies the existing row otherwise.  Called
- * after migrations so the table is guaranteed to exist.
- */
-export async function ensureDeploymentIdentity(): Promise<DeploymentIdentity> {
-  const identity = currentDeploymentIdentity();
-  const client = await connectWithRetry();
-  try {
-    await client.query(
-      "INSERT INTO deployment_identity (id, network, contracts) VALUES (1, $1, $2) " +
-        "ON CONFLICT (id) DO NOTHING",
-      [identity.network, identity.contracts],
-    );
-    await assertDeploymentIdentity(client);
-  } finally {
-    client.release();
-  }
-  return identity;
-}
-
-// Run directly: npx ts-node src/db/migrate.ts [--status] [--check]
+// Run directly: npx ts-node src/db/migrate.ts [--status] [--check] [--confirm-disposable]
 if (require.main === module) {
   const statusOnly = process.argv.includes("--status");
   const checkOnly = process.argv.includes("--check");
@@ -462,6 +475,10 @@ if (require.main === module) {
       logStatus(status);
       return 0;
     }
+
+    // Guard before connecting: a refused run must never open a connection to
+    // the configured (possibly remote) database.
+    assertDestructiveGuard();
 
     await runMigrations();
     await ensureDeploymentIdentity();

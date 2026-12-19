@@ -218,6 +218,30 @@ export function buildPoolConfig(
   return { poolConfig, security };
 }
 
+// ── Error classes ────────────────────────────────────────────────────────────
+
+/**
+ * Raised when the connection pool is saturated (all connections are checked out)
+ * and a caller cannot acquire a free connection within DB_ACQUIRE_TIMEOUT_MS.
+ *
+ * This allows callers to distinguish between "pool is exhausted" and other
+ * database errors (e.g., network failures, constraint violations), and to apply
+ * appropriate backpressure — typically by failing the request cleanly rather
+ * than queuing indefinitely.
+ */
+export class PoolSaturationError extends Error {
+  constructor(
+    public readonly poolMax: number,
+    public readonly timeoutMs: number,
+  ) {
+    super(
+      `[db] Connection pool is saturated: could not acquire a client within ${timeoutMs}ms ` +
+      `(pool max: ${poolMax})`,
+    );
+    this.name = "PoolSaturationError";
+  }
+}
+
 let activeSecurityReport: ConnectionSecurityReport | null = null;
 
 /**

@@ -47,6 +47,15 @@ import { pool, withTransaction, closePool } from "./pool";
 import { assertLocalDatabase } from "./dbGuard";
 import type { PoolClient } from "pg";
 
+/**
+ * Guard for destructive replay operations: the target must be an explicitly
+ * local database.  Checked before any connection is opened so a refused
+ * command never touches a remote database.
+ */
+export function assertReplayTarget(databaseUrl: string | undefined): void {
+  assertLocalDatabase(databaseUrl, "replay");
+}
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export type ReplayMode = "full" | "partial" | "retry-failed";
@@ -281,7 +290,9 @@ export async function prepareReplay(opts: ReplayOptions): Promise<ReplayResult> 
 
   assertValidFromLedger(fromLedger);
   const mode = resolveReplayMode(fromLedger, fullWipe);
-  // Explicit intent is checked before a connection is even opened.
+  // Local-target and explicit-intent checks happen before a connection is
+  // even opened, so a refused replay never touches a remote database.
+  assertReplayTarget(process.env.DATABASE_URL);
   assertReplayConfirmed(mode, fromLedger, opts.confirm);
 
   log(`[replay] Preparing ${mode} replay from ledger ${fromLedger}...`);
@@ -680,6 +691,8 @@ export async function prepareFailedEventRetry(
   opts: FailedEventRetryOptions,
 ): Promise<FailedEventRetryResult> {
   const { log = console.log, transaction = withTransaction } = opts;
+  // Refuse non-local targets before any connection is opened.
+  assertReplayTarget(process.env.DATABASE_URL);
   if (opts.fromLedger !== undefined) {
     assertValidFromLedger(opts.fromLedger);
     // Check intent up front when the target is already known.
@@ -1244,7 +1257,7 @@ if (require.main === module) {
 
     // Refuse to run against staging or production — this operation wipes tables.
     try {
-      assertLocalDatabase(process.env.DATABASE_URL, "replay");
+      assertReplayTarget(process.env.DATABASE_URL);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       return finish(1);
