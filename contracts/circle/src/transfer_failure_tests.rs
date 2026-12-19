@@ -10,11 +10,14 @@
 //!    (collateral slot, contribution record, `paid_out`, penalties, `Closed`);
 //! 3. the same call succeeds once the cause is fixed — nothing is left in a
 //!    half-applied state that blocks a retry.
+<<<<<<< HEAD
 //!
 //! `mark_default` is deliberately listed separately: it deducts collateral in
 //! storage but performs no token transfer, so an under-funded circle balance
 //! cannot make it fail. The shared token-behavior fixture documents that
 //! distinction in `token_behavior_fixture.rs`.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 #![cfg(test)]
 extern crate std;
@@ -179,6 +182,7 @@ fn settle_round_from_underfunded_circle_rolls_back_penalties_and_can_retry() {
     assert_eq!(t.circle.get_defaults(&t.bob), 1);
 }
 
+<<<<<<< HEAD
 // ── mark_default ────────────────────────────────────────────────────────────
 
 #[test]
@@ -213,6 +217,8 @@ fn mark_default_rejects_repeat_flags_even_when_the_circle_is_underfunded() {
     assert_eq!(t.circle.get_defaults(&t.alice), 1);
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── close ────────────────────────────────────────────────────────────────────
 
 #[test]

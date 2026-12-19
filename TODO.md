@@ -1218,6 +1218,7 @@ PR Checklist
 [ ] API → SDK → app flow verified.
 
 [ ] PR explains compatibility behavior.
+<<<<<<< HEAD
 
 ---
 
@@ -1249,3 +1250,5 @@ For each file, update mock inspection code and fixture assertions to the v17 API
 Re-add each file to the test suite (remove from `exclude` in `sdk/vitest.config.ts`) once it passes.
 
 ## Status: ⏳ Pending
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

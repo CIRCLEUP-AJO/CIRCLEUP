@@ -50,6 +50,7 @@ import { redactAddress, redactTxHash } from "./redact";
 /** Whether an error says something about the event or only about the DB. */
 export type HandlerErrorClass = "transient" | "permanent";
 
+<<<<<<< HEAD
 /** Coarse decoder category for a failed event, used to triage decoder bugs. */
 export type DecoderCategory =
   | "decode"
@@ -60,6 +61,8 @@ export type DecoderCategory =
 /** Replay lifecycle of a failed event. */
 export type ReplayStatus = "pending" | "replayed" | "acknowledged";
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Payload-free evidence for one failed event, as written to event_failures. */
 export interface EventFailureEvidence {
   /** Stable identity: the RPC event id, or a composite fallback. */
@@ -74,12 +77,15 @@ export interface EventFailureEvidence {
   errorName: string;
   /** Redacted, truncated error message. */
   errorMessage: string;
+<<<<<<< HEAD
   /** Coarse decoder category for triage. */
   decoderCategory?: DecoderCategory;
   /** Bounded, redacted minimal payload for deterministic reprocessing. */
   replayPayload?: string | null;
   /** Replay lifecycle status. */
   replayStatus?: ReplayStatus;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /** An open (unresolved, unacknowledged) failure row as returned to operators. */
@@ -92,8 +98,11 @@ export interface OpenEventFailure {
   errorClass: string;
   errorName: string | null;
   errorMessage: string | null;
+<<<<<<< HEAD
   decoderCategory: string | null;
   replayStatus: string | null;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   attempts: number;
   firstFailedAt: string;
   lastFailedAt: string;
@@ -165,12 +174,15 @@ export function classifyHandlerError(err: unknown): HandlerErrorClass {
   if (/Connection terminated|connection is closed|Client has encountered a connection error/i.test(message)) {
     return "transient";
   }
+<<<<<<< HEAD
   // Pool saturation is a transient infrastructure condition: the DB is
   // reachable but all connections are checked out.  The event must be retried
   // after the pool recovers, not skipped and recorded as a permanent failure.
   if (err != null && (err as { name?: unknown }).name === "PoolSaturationError") {
     return "transient";
   }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return "permanent";
 }
 
@@ -179,6 +191,7 @@ export function classifyHandlerError(err: unknown): HandlerErrorClass {
 /** Maximum stored error-message length. */
 export const MAX_FAILURE_MESSAGE_LENGTH = 300;
 
+<<<<<<< HEAD
 /** Maximum stored replay-payload length (bytes of the serialized JSON). */
 export const MAX_REPLAY_PAYLOAD_LENGTH = 2048;
 
@@ -222,6 +235,8 @@ export function buildReplayPayload(event: {
   return sanitizeFailureMessage(serialized);
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /**
  * Redact an error message for durable storage: shorten Stellar addresses and
  * transaction hashes, elide long base64/hex blobs (XDR, payload dumps), and
@@ -262,9 +277,12 @@ export function buildFailureEvidence(args: {
     errorClass: classifyHandlerError(error),
     errorName,
     errorMessage: sanitizeFailureMessage(rawMessage),
+<<<<<<< HEAD
     decoderCategory: classifyDecoderCategory(error),
     replayPayload: buildReplayPayload(event as { topics?: unknown; value?: unknown }),
     replayStatus: "pending",
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   };
 }
 
@@ -295,6 +313,7 @@ export async function recordLedgerFailureEvidence(
       await client.query(
         `INSERT INTO event_failures
            (event_id, ledger, tx_hash, contract_id, event_type,
+<<<<<<< HEAD
             error_class, error_name, error_message,
             decoder_category, replay_payload, replay_status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -308,6 +327,17 @@ export async function recordLedgerFailureEvidence(
                replay_payload   = EXCLUDED.replay_payload,
                replay_status    = 'pending',
                resolved_at      = NULL`,
+=======
+            error_class, error_name, error_message)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (event_id) DO UPDATE
+           SET attempts       = event_failures.attempts + 1,
+               last_failed_at = NOW(),
+               error_class    = EXCLUDED.error_class,
+               error_name     = EXCLUDED.error_name,
+               error_message  = EXCLUDED.error_message,
+               resolved_at    = NULL`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         [
           f.eventId,
           f.ledger,
@@ -317,17 +347,24 @@ export async function recordLedgerFailureEvidence(
           f.errorClass,
           f.errorName,
           f.errorMessage,
+<<<<<<< HEAD
           f.decoderCategory ?? "unknown",
           f.replayPayload ?? null,
           f.replayStatus ?? "pending",
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         ],
       );
     }
     if (succeededEventIds.length > 0) {
       await client.query(
         `UPDATE event_failures
+<<<<<<< HEAD
             SET resolved_at = NOW(),
                 replay_status = 'replayed'
+=======
+            SET resolved_at = NOW()
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           WHERE event_id = ANY($1::text[])
             AND resolved_at IS NULL`,
         [succeededEventIds],
@@ -415,15 +452,22 @@ export async function listOpenEventFailures(filter: {
     error_class: string;
     error_name: string | null;
     error_message: string | null;
+<<<<<<< HEAD
     decoder_category: string | null;
     replay_status: string | null;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     attempts: number;
     first_failed_at: string | Date;
     last_failed_at: string | Date;
   }>(
     `SELECT event_id, ledger, tx_hash, contract_id, event_type, error_class,
+<<<<<<< HEAD
             error_name, error_message, decoder_category, replay_status,
             attempts, first_failed_at, last_failed_at
+=======
+            error_name, error_message, attempts, first_failed_at, last_failed_at
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
        FROM event_failures
       WHERE ${conditions.join(" AND ")}
       ORDER BY ledger ASC, event_id ASC
@@ -441,13 +485,17 @@ export async function listOpenEventFailures(filter: {
     errorClass: r.error_class,
     errorName: r.error_name,
     errorMessage: r.error_message,
+<<<<<<< HEAD
     decoderCategory: r.decoder_category,
     replayStatus: r.replay_status,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     attempts: Number(r.attempts),
     firstFailedAt: iso(r.first_failed_at),
     lastFailedAt: iso(r.last_failed_at),
   }));
 }
+<<<<<<< HEAD
 
 /**
  * Operator-readable query: locate failed events by stable identity, ledger, or
@@ -556,3 +604,5 @@ export async function pruneResolvedEventFailures(retentionDays: number): Promise
   );
   return rows.length;
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

@@ -17,7 +17,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+<<<<<<< HEAD
 import { rpc as SorobanRpc } from "@stellar/stellar-sdk";
+=======
+import { SorobanRpc } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   CircleUpClient,
   DEFAULT_POLL_CONFIG,

@@ -7,12 +7,19 @@ import { BACKFILL_MAX_LEDGERS, BACKFILL_MAX_EVENTS, BACKFILL_MAX_PAGES } from ".
  * and reputation contracts and writes them into Postgres.
  *
  * Events consumed:
+<<<<<<< HEAD
  *   factory/circle_created        → inserts circles row
  *   circle/initialized            → updates circles.member_count, round_amount,
  *                                   total_rounds; v2 payloads also insert one
  *                                   circle_members row per rotation slot
  *   circle/joined                 → updates circle_members.joined_at, join_order,
  *                                   collateral
+=======
+ *   factory/circle_created        → inserts circles + circle_members rows
+ *   circle/initialized            → updates circles.member_count, round_amount,
+ *                                   total_rounds, round_deadline_ledgers
+ *   circle/joined                 → updates circle_members.joined_at
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *   circle/active                 → updates circles.status = 'Active'
  *   circle/contributed            → inserts contributions row
  *   circle/payout                 → inserts payouts row, updates circles.current_round
@@ -27,6 +34,7 @@ import { BACKFILL_MAX_LEDGERS, BACKFILL_MAX_EVENTS, BACKFILL_MAX_PAGES } from ".
  *                                   writes circle_audit_events row
  *   circle/paused                 → updates circles.paused = TRUE
  *   circle/resumed                → updates circles.paused = FALSE
+<<<<<<< HEAD
  *   reputation/score_updated      → upserts reputation row
  *   reputation/increment          → upserts reputation row (legacy shape)
  *
@@ -35,6 +43,9 @@ import { BACKFILL_MAX_LEDGERS, BACKFILL_MAX_EVENTS, BACKFILL_MAX_PAGES } from ".
  * version are quarantined (recorded in event_failures, never projected) —
  * see docs/EVENT_COMPATIBILITY.md.  The lifecycle-to-event mapping is in
  * docs/LIFECYCLE_EVENT_MATRIX.md.
+=======
+ *   reputation/increment          → upserts reputation row
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * Ordering model
  * ──────────────
@@ -54,14 +65,21 @@ import { BACKFILL_MAX_LEDGERS, BACKFILL_MAX_EVENTS, BACKFILL_MAX_PAGES } from ".
  * ingestEventInTx, giving exactly-once semantics across restarts.
  */
 
+<<<<<<< HEAD
 import * as StellarSdk from "@stellar/stellar-sdk";
 const { xdr, scValToNative } = StellarSdk;
 const SorobanRpc = (StellarSdk as any).rpc ?? (StellarSdk as any).SorobanRpc;
+=======
+import { SorobanRpc, xdr, scValToNative } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db/pool";
 import {
   STELLAR_RPC_URL,
+<<<<<<< HEAD
   STELLAR_NETWORK,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   CIRCLE_FACTORY_ADDRESS,
   REPUTATION_ADDRESS,
   USDC_ADDRESS,
@@ -73,6 +91,7 @@ import {
   POLL_BACKOFF_INITIAL_MS,
   POLL_BACKOFF_MAX_MS,
   POLL_BACKOFF_MULTIPLIER,
+<<<<<<< HEAD
   POLL_CYCLE_WARN_MS,
   POLL_RPC_TIMEOUT_MS,
 } from "./config";
@@ -84,6 +103,11 @@ import {
   type EventClassification,
 } from "./eventSchemas";
 import {
+=======
+} from "./config";
+import { redactAddress, formatAmount } from "./redact";
+import {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   buildFailureEvidence,
   eventFailureId,
   recordLedgerFailureEvidence,
@@ -97,6 +121,7 @@ import {
   logPollCompleted,
   logPollFailed,
   logPollBackoff,
+<<<<<<< HEAD
   logPollCycleSlow,
   logLedgerProcessed,
   logEventHandlerError,
@@ -118,6 +143,12 @@ import {
   recordDbCommitDuration,
   type EventCategory,
 } from "./metrics";
+=======
+  logLedgerProcessed,
+  logEventHandlerError,
+  logRpcRetry,
+} from "./logger";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export const rpc = new SorobanRpc.Server(STELLAR_RPC_URL, {
   allowHttp: true,
@@ -127,6 +158,7 @@ const FACTORY = CIRCLE_FACTORY_ADDRESS;
 const REPUTATION = REPUTATION_ADDRESS;
 export const USDC = USDC_ADDRESS;
 
+<<<<<<< HEAD
 // ─── Deployment identity guard (Issue 86) ────────────────────────────────────
 // Isolation model: one database per deployment.  The schema does not carry a
 // network/deployment namespace, so a database must never be shared between
@@ -249,6 +281,8 @@ function categorizeEvent(topic0: string, contractId?: string | null): EventCateg
   return "unknown";
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Soroban RPC retry ───────────────────────────────────────────────────────
 // RPC_RETRY_MAX_ATTEMPTS and RPC_RETRY_BASE_DELAY_MS are validated and
 // exported by ./config (positive integer, upper-bounded) so a typo'd value
@@ -347,10 +381,14 @@ export async function withRpcRetry<T>(
   for (let attempt = 1; attempt <= attempts; attempt++) {
     tried = attempt;
     try {
+<<<<<<< HEAD
       const rpcStart = Date.now();
       const res = await fn();
       recordPollRpcLatency(Date.now() - rpcStart);
       return res;
+=======
+      return await fn();
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     } catch (err) {
       lastErr = err;
       const transient = isTransientRpcError(err);
@@ -375,6 +413,7 @@ export async function withRpcRetry<T>(
       describeRpcError(lastErr),
   );
 }
+<<<<<<< HEAD
 
 /**
  * Wrap an RPC thunk with a per-call AbortSignal.timeout when
@@ -416,6 +455,8 @@ export function withRpcCallTimeout<T>(fn: () => Promise<T>, timeoutMs: number): 
     return Promise.race([call, race]) as Promise<T>;
   };
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // The SDK's getEvents returns EventResponse; extract the string contractId safely.
 type SdkEvent = SorobanRpc.Api.EventResponse;
@@ -630,7 +671,10 @@ export async function processLedger(
       const topic0 = event.topic?.[0] ? getTopicStr(event, 0) : "";
       const topic1 = event.topic?.[1] ? getTopicStr(event, 1) : "";
       const eventType = topic0 && topic1 ? `${topic0}/${topic1}` : topic0 || "unknown";
+<<<<<<< HEAD
       const category = categorizeEvent(topic0, contractId);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       await client.query("SAVEPOINT sp_event");
       try {
@@ -639,12 +683,18 @@ export async function processLedger(
         if (ingested) {
           processed++;
           totalEventsProcessed++;
+<<<<<<< HEAD
           recordEvent(category, "processed");
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           succeededEventIds.push(eventFailureId(event, contractId, eventType));
         } else {
           skipped++;
           totalEventsSkipped++;
+<<<<<<< HEAD
           recordEvent(category, "skipped");
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
       } catch (err) {
         const evidence = buildFailureEvidence({ event, contractId, eventType, error: err });
@@ -656,7 +706,10 @@ export async function processLedger(
         // loop's backoff retries the ledger from scratch.
         if (evidence.errorClass === "transient") {
           totalEventsRetried++;
+<<<<<<< HEAD
           recordEvent(category, "retried");
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           logEventHandlerError({
             ledger,
             eventType,
@@ -672,7 +725,10 @@ export async function processLedger(
         await client.query("ROLLBACK TO SAVEPOINT sp_event");
         failed++;
         totalEventsFailed++;
+<<<<<<< HEAD
         recordEvent(category, "failed");
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         failures.push(evidence);
         logEventHandlerError({
           ledger,
@@ -703,7 +759,10 @@ export async function processLedger(
     // Advance the durable ledger cursor atomically with the event writes.
     // If this transaction rolls back (e.g. DB OOM), the cursor stays at the
     // previous ledger so the next poll retries this ledger from scratch.
+<<<<<<< HEAD
     const commitStart = Date.now();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await client.query(
       "UPDATE indexer_state SET last_ledger = $1, updated_at = NOW() WHERE id = 1",
       [ledger],
@@ -718,7 +777,10 @@ export async function processLedger(
              processed_at  = NOW()`,
       [ledger, processed, failed],
     );
+<<<<<<< HEAD
     recordDbCommitDuration(Date.now() - commitStart);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     const latencyMs = Date.now() - ledgerStartedAt;
     logLedgerProcessed({ ledger, processed, failed, skipped, latencyMs });
@@ -732,6 +794,7 @@ export async function processLedger(
  * Parse the data payload of a `circle/initialized` event.
  *
  * Contract data tuple (contracts/circle/src/lib.rs — `initialize` entry-point):
+<<<<<<< HEAD
  *   v1: (circle_address: Address, member_count: u32, round_amount: i128)
  *   v2: (circle_address: Address, member_count: u32, round_amount: i128,
  *        members: Vec<Address>)
@@ -739,6 +802,9 @@ export async function processLedger(
  * `members` is a trailing (backwards-compatible) addition: v1 events omit it
  * and `members` is returned as null.  When present it is the payout rotation
  * in order (index = payout_order) and its length must equal `member_count`.
+=======
+ *   (circle_address: Address, member_count: u32, round_amount: i128)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * This event is emitted by every newly deployed circle immediately after
  * `initialize` completes, inside the same transaction as the factory's
@@ -758,6 +824,166 @@ export async function processLedger(
  * @throws `Error` with a descriptive message when the payload is malformed or
  *   any field has an unexpected type/value.
  */
+<<<<<<< HEAD
+=======
+export function parseInitializedEvent(value: unknown): {
+  circleAddress: string;
+  memberCount: number;
+  roundAmount: bigint;
+} {
+  if (!Array.isArray(value) || value.length < 3) {
+    throw new Error(
+      `circle/initialized: expected data tuple [circle_address, member_count, round_amount] ` +
+        `but received ${JSON.stringify(value)}`,
+    );
+  }
+  const [circleAddress, memberCount, roundAmount] = value as [
+    string,
+    number,
+    bigint | number,
+  ];
+
+  if (typeof circleAddress !== "string" || circleAddress.length === 0) {
+    throw new Error(
+      `circle/initialized: circle_address must be a non-empty string, got ${JSON.stringify(circleAddress)}`,
+    );
+  }
+  if (
+    typeof memberCount !== "number" ||
+    !Number.isInteger(memberCount) ||
+    memberCount < 2 ||
+    memberCount > 256
+  ) {
+    throw new Error(
+      `circle/initialized: member_count must be an integer in [2, 256], got ${JSON.stringify(memberCount)}`,
+    );
+  }
+
+  let roundAmountBig: bigint;
+  if (typeof roundAmount === "bigint") {
+    roundAmountBig = roundAmount;
+  } else if (typeof roundAmount === "number" && Number.isInteger(roundAmount) && roundAmount > 0) {
+    roundAmountBig = BigInt(roundAmount);
+  } else {
+    throw new Error(
+      `circle/initialized: round_amount must be a positive bigint or integer, got ${JSON.stringify(roundAmount)}`,
+    );
+  }
+  if (roundAmountBig <= 0n) {
+    throw new Error(
+      `circle/initialized: round_amount must be > 0, got ${roundAmountBig}`,
+    );
+  }
+
+  return { circleAddress, memberCount, roundAmount: roundAmountBig };
+}
+
+/**
+ * Parse the data payload of a `circle/joined` event.
+ *
+ * Contract data tuple (contracts/circle/src/lib.rs — `join` entry-point):
+ *   (circle_address: Address, member: Address, join_order: u32, collateral: i128)
+ *
+ * Invariants:
+ *   - `join_order` is in `[1, member_count]` (1-based join-queue position).
+ *   - When `join_order == member_count` the circle transitions to Active and
+ *     a `circle/active` event follows in the same transaction.
+ *   - `collateral` equals `round_amount × COLLATERAL_MULTIPLIER` (always ≥ 0).
+ *
+ * @throws `Error` with a descriptive message when the payload is malformed or
+ *   any field has an unexpected type/value.
+ */
+export function parseJoinedEvent(value: unknown): {
+  circleAddress: string;
+  member: string;
+  joinOrder: number;
+  collateral: bigint;
+} {
+  if (!Array.isArray(value) || value.length < 4) {
+    throw new Error(
+      `circle/joined: expected data tuple [circle_address, member, join_order, collateral] ` +
+        `but received ${JSON.stringify(value)}`,
+    );
+  }
+  const [circleAddress, member, joinOrder, collateral] = value as [
+    string,
+    string,
+    number,
+    bigint | number,
+  ];
+
+  if (typeof circleAddress !== "string" || circleAddress.length === 0) {
+    throw new Error(
+      `circle/joined: circle_address must be a non-empty string, got ${JSON.stringify(circleAddress)}`,
+    );
+  }
+  if (typeof member !== "string" || member.length === 0) {
+    throw new Error(
+      `circle/joined: member must be a non-empty string, got ${JSON.stringify(member)}`,
+    );
+  }
+  if (typeof joinOrder !== "number" || !Number.isInteger(joinOrder) || joinOrder < 1) {
+    throw new Error(
+      `circle/joined: join_order must be a positive integer (≥ 1), got ${JSON.stringify(joinOrder)}`,
+    );
+  }
+  // collateral is i128 → bigint after scValToNative; accept plain numbers too
+  // (narrower integer types on older SDK versions).
+  let collateralBig: bigint;
+  if (typeof collateral === "bigint") {
+    if (collateral < 0n) {
+      throw new Error(
+        `circle/joined: collateral must be a non-negative bigint or integer, got ${JSON.stringify(collateral.toString())}`,
+      );
+    }
+    collateralBig = collateral;
+  } else if (typeof collateral === "number" && Number.isInteger(collateral) && collateral >= 0) {
+    collateralBig = BigInt(collateral);
+  } else {
+    throw new Error(
+      `circle/joined: collateral must be a non-negative bigint or integer, got ${JSON.stringify(collateral)}`,
+    );
+  }
+
+  return { circleAddress, member, joinOrder, collateral: collateralBig };
+}
+
+/**
+ * Parse the data payload of a `factory/circle_created` event.
+ *
+ * Contract data tuple (contracts/circle_factory/src/lib.rs):
+ *   (circle_address: Address, creator: Address, circle_index: u32)
+ */
+export function parseCircleCreatedEvent(value: unknown): {
+  circleAddress: string;
+  creator: string;
+  circleIndex: number;
+} {
+  if (!Array.isArray(value) || value.length < 3) {
+    throw new Error(
+      `factory/circle_created: expected data tuple [address, creator, circle_index] ` +
+        `but received ${JSON.stringify(value)}`,
+    );
+  }
+  const [circleAddress, creator, circleIndex] = value as [string, string, number];
+  if (typeof circleAddress !== "string" || circleAddress.length === 0) {
+    throw new Error(
+      `factory/circle_created: circle_address must be a non-empty string, got ${JSON.stringify(circleAddress)}`,
+    );
+  }
+  if (typeof creator !== "string" || creator.length === 0) {
+    throw new Error(
+      `factory/circle_created: creator must be a non-empty string, got ${JSON.stringify(creator)}`,
+    );
+  }
+  if (typeof circleIndex !== "number" || !Number.isInteger(circleIndex) || circleIndex < 0) {
+    throw new Error(
+      `factory/circle_created: circle_index must be a non-negative integer, got ${JSON.stringify(circleIndex)}`,
+    );
+  }
+  return { circleAddress, creator, circleIndex };
+}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Cursor helpers ───────────────────────────────────────────────────────────
 
@@ -771,10 +997,13 @@ async function getLastLedger(): Promise<number> {
 // ─── Event handlers ───────────────────────────────────────────────────────────
 
 async function handleFactoryCircleCreated(client: PoolClient, event: SdkEvent) {
+<<<<<<< HEAD
   // circle/initialized is emitted *before* this event in the same transaction
   // (the factory calls initialize, then publishes circle_created), so the row
   // usually already exists with a '' creator placeholder.  Fill the creator in
   // without touching the values initialized wrote.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const { circleAddress, creator, circleIndex } = parseCircleCreatedEvent(
     getValueNative(event),
   );
@@ -784,10 +1013,37 @@ async function handleFactoryCircleCreated(client: PoolClient, event: SdkEvent) {
        (address, creator, round_amount, member_count, total_rounds, status,
         current_round, created_ledger)
      VALUES ($1, $2, 0, 0, 0, 'Pending', 0, $3)
+<<<<<<< HEAD
      ON CONFLICT (address) DO UPDATE
        SET creator = EXCLUDED.creator, updated_at = NOW()
        WHERE circles.creator = ''`,
     [circleAddress, creator, event.ledger],
+=======
+     ON CONFLICT (address) DO NOTHING`,
+    [circleAddress, creator, event.ledger],
+  );
+  log("info", "event_ingested", {
+    ledger: event.ledger,
+    eventType: "factory/circle_created",
+    contractId: circleAddress,
+    txHash: event.txHash,
+  }, `New circle created by ${redactAddress(creator)} (factory index: ${circleIndex})`);
+}
+
+async function handleCircleJoined(client: PoolClient, circleAddr: string, event: SdkEvent) {
+  // Event data: (circle_address, member, join_order, collateral_amount)
+  // Parsed via the typed parseJoinedEvent function — any shape mismatch throws
+  // immediately instead of silently writing wrong data.
+  const { member, joinOrder, collateral } = parseJoinedEvent(getValueNative(event));
+
+  await client.query(
+    `UPDATE circle_members
+        SET joined_at   = NOW(),
+            join_order  = $3,
+            collateral  = $4
+      WHERE circle_address = $1 AND member_address = $2`,
+    [circleAddr, member, joinOrder, collateral.toString()],
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   );
   log("info", "event_ingested", {
     ledger: event.ledger,
@@ -1045,6 +1301,7 @@ async function handleCircleInitialized(
   circleAddr: string,
   event: SdkEvent,
 ) {
+<<<<<<< HEAD
   // Event data: (circle_address, member_count, round_amount[, members])
   //   value[0] = circle_address  (same as circleAddr — replay identity)
   //   value[1] = member_count    — u32 number of configured members (= total rounds)
@@ -1053,6 +1310,15 @@ async function handleCircleInitialized(
   const parsed = parseInitializedEvent(getValueNative(event));
   const memberCount = parsed.memberCount;
   const roundAmount = parsed.roundAmount.toString();
+=======
+  // Event data: (circle_address, member_count, round_amount)
+  //   value[0] = circle_address  (same as circleAddr — replay identity)
+  //   value[1] = member_count    — u32 number of configured members (= total rounds)
+  //   value[2] = round_amount    — i128 USDC stroops per member per round
+  const value = getValueNative(event) as unknown[];
+  const memberCount = value[1] !== undefined ? Number(value[1]) : 0;
+  const roundAmount = value[2] !== undefined ? String(value[2]) : "0";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   await client.query(
     `INSERT INTO circles
@@ -1066,6 +1332,7 @@ async function handleCircleInitialized(
            updated_at    = NOW()`,
     [circleAddr, roundAmount, memberCount, event.ledger],
   );
+<<<<<<< HEAD
 
   // v2 payloads carry the payout rotation: create one circle_members row per
   // slot (payout_order = index in the rotation).  Joined/default events then
@@ -1084,6 +1351,11 @@ async function handleCircleInitialized(
     `[indexer] Circle initialized: ${redactAddress(circleAddr)} ` +
     `members=${memberCount} round_amount=${roundAmount}` +
     (parsed.members ? "" : " (v1 payload — no rotation, member rows not created)"),
+=======
+  console.log(
+    `[indexer] Circle initialized: ${redactAddress(circleAddr)} ` +
+    `members=${memberCount} round_amount=${roundAmount}`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   );
 }
 
@@ -1196,6 +1468,7 @@ async function handleCircleExceptionalSettlement(
   );
 }
 
+<<<<<<< HEAD
 /**
  * Handle `reputation/score_updated` — the event current reputation contracts
  * emit on every successful `increment`.
@@ -1206,6 +1479,15 @@ async function handleReputationScoreUpdated(client: PoolClient, event: SdkEvent)
   const value = getValueNative(event) as unknown[];
   const memberAddr = String(value[0]);
   const score = Number(value[1]);
+=======
+async function handleReputationIncrement(client: PoolClient, event: SdkEvent) {
+  const score = getValueNative(event) as number;
+  const memberAddr = getTopicStr(event, 1);
+
+  if (!memberAddr) {
+    throw new Error("reputation/increment: missing or malformed member topic");
+  }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   await client.query(
     `INSERT INTO reputation (member_address, score, updated_at)
@@ -1215,12 +1497,17 @@ async function handleReputationScoreUpdated(client: PoolClient, event: SdkEvent)
   );
   log("info", "event_ingested", {
     ledger: event.ledger,
+<<<<<<< HEAD
     eventType: "reputation/score_updated",
+=======
+    eventType: "reputation/increment",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     contractId: memberAddr,
     txHash: event.txHash,
   }, `Reputation: ${redactAddress(memberAddr)} → score ${score}`);
 }
 
+<<<<<<< HEAD
 /**
  * Handle the legacy `reputation/increment` shape (member as topic[2], data is
  * the bare score).  Kept so historical ledgers still replay.
@@ -1335,6 +1622,10 @@ export function routeEvent(event: SdkEvent): EventHandler | null {
 
 // ─── Metrics ─────────────────────────────────────────────────────────────────
 
+=======
+// ─── Metrics ─────────────────────────────────────────────────────────────────
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 let totalEventsProcessed = 0;
 let totalEventsFailed = 0;
 let totalEventsSkipped = 0;
@@ -1378,6 +1669,7 @@ export async function runEventHandler(
     return false;
   }
 }
+<<<<<<< HEAD
 
 // ─── Main poll cycle ──────────────────────────────────────────────────────────
 
@@ -1832,9 +2124,267 @@ export async function runPollCycle(): Promise<void> {
       clearTimeout(watchdogTimer);
       watchdogTimer = null;
     }
+=======
+
+// ─── Main poll cycle ──────────────────────────────────────────────────────────
+
+/**
+ * Fetch all relevant events for [fromLedger, toLedger], build canonical
+ * (event, handler) pairs sorted by ledger then event id, and process each
+ * ledger's batch atomically via processLedger.
+ *
+ * New circles discovered within the range are included in the circle-event
+ * query without a DB round-trip, so joined/active/etc. events in the same
+ * ledger as circle_created are not missed.
+ *
+ * The cursor in indexer_state is advanced per ledger inside processLedger.
+ * After all event-carrying ledgers are done, setLastLedger advances the
+ * cursor to toLedger to cover any trailing empty ledgers.
+ */
+async function processEvents(fromLedger: number, toLedger: number) {
+  const startedAt = Date.now();
+
+  // ── 1. Fetch factory + reputation events ────────────────────────────────
+  const factoryResponse = await withRpcRetry("getEvents(factory+reputation)", () =>
+    rpc.getEvents({
+      startLedger: fromLedger,
+      filters: [
+        {
+          type: "contract",
+          contractIds: [FACTORY, REPUTATION],
+        },
+      ],
+      limit: EVENTS_LIMIT,
+    }),
+  );
+
+  // ── 2. Pre-extract new circle addresses from factory events ──────────────
+  // Doing this before any DB writes lets us include newly-created circles in
+  // the circle-event query even before their circle_created event is committed.
+  const newCircleAddrs: string[] = [];
+  for (const event of factoryResponse.events) {
+    if (!event.topic || event.topic.length < 2) continue;
+    if (getTopicStr(event, 0) === "factory" && getTopicStr(event, 1) === "circle_created") {
+      try {
+        const { circleAddress } = parseCircleCreatedEvent(getValueNative(event));
+        newCircleAddrs.push(circleAddress);
+      } catch {
+        // parse errors surface again at ingest time with full context
+      }
+    }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
+
+  // ── 3. Merge known + newly-discovered circle addresses ───────────────────
+  const existingCircles = await query<{ address: string }>("SELECT address FROM circles");
+  const allCircleAddrs = [
+    ...new Set([...existingCircles.map((c) => c.address), ...newCircleAddrs]),
+  ];
+
+  // ── 4. Fetch circle contract events ──────────────────────────────────────
+  const circleEvents: SdkEvent[] = [];
+  if (allCircleAddrs.length > 0) {
+    const circleResponse = await withRpcRetry("getEvents(circles)", () =>
+      rpc.getEvents({
+        startLedger: fromLedger,
+        filters: [{ type: "contract", contractIds: allCircleAddrs }],
+        limit: EVENTS_LIMIT,
+      }),
+    );
+    circleEvents.push(...circleResponse.events);
+  }
+
+  // ── 5. Build (event, handler) pairs ──────────────────────────────────────
+  const items: EventHandler[] = [];
+
+  for (const event of factoryResponse.events) {
+    if (!event.topic || event.topic.length < 2) continue;
+    const t0 = getTopicStr(event, 0);
+    const t1 = getTopicStr(event, 1);
+    if (t0 === "factory" && t1 === "circle_created") {
+      items.push({ event, handler: (c) => handleFactoryCircleCreated(c, event) });
+    } else if (t0 === "reputation" && t1 === "increment") {
+      items.push({ event, handler: (c) => handleReputationIncrement(c, event) });
+    }
+  }
+
+  for (const event of circleEvents) {
+    if (!event.topic || event.topic.length < 2) continue;
+    const t0 = getTopicStr(event, 0);
+    const t1 = getTopicStr(event, 1);
+    if (t0 !== "circle") continue;
+    const contractId = getContractIdStr(event);
+    if (!contractId) continue;
+
+    let handler: ((client: PoolClient) => Promise<void>) | null = null;
+    switch (t1) {
+      case "initialized":            handler = (c) => handleCircleInitialized(c, contractId, event); break;
+      case "joined":                 handler = (c) => handleCircleJoined(c, contractId, event); break;
+      case "active":                 handler = (c) => handleCircleActive(c, contractId); break;
+      case "contributed":            handler = (c) => handleCircleContributed(c, contractId, event); break;
+      case "payout":                 handler = (c) => handleCirclePayout(c, contractId, event); break;
+      case "default":                handler = (c) => handleCircleDefault(c, contractId, event); break;
+      case "round_started":          handler = (c) => handleCircleRoundStarted(c, contractId, event); break;
+      case "exceptional_settlement": handler = (c) => handleCircleExceptionalSettlement(c, contractId, event); break;
+      case "completed":              handler = (c) => handleCircleCompleted(c, contractId); break;
+      case "cancelled":              handler = (c) => handleCircleCancelled(c, contractId, event); break;
+      case "closed":                 handler = (c) => handleCircleClosed(c, contractId, event); break;
+      case "paused":                 handler = (c) => handleCirclePaused(c, contractId); break;
+      case "resumed":                handler = (c) => handleCircleResumed(c, contractId); break;
+      // collateral_released is per-member and emitted inside close(); the
+      // aggregate total is captured by the circle/closed event handler above,
+      // so individual collateral_released events need no separate DB write.
+    }
+    if (handler) items.push({ event, handler });
+  }
+
+  // ── 6. Sort by (ledger ASC, event id ASC) — canonical on-chain order ────
+  // event.id encodes (ledger, txIndex, eventIndex), so string comparison is
+  // sufficient for within-ledger ordering.
+  items.sort((a, b) => {
+    if (a.event.ledger !== b.event.ledger) return a.event.ledger - b.event.ledger;
+    return (a.event.id ?? "").localeCompare(b.event.id ?? "");
+  });
+
+  // ── 7. Group by ledger ───────────────────────────────────────────────────
+  const byLedger = new Map<number, EventHandler[]>();
+  for (const item of items) {
+    const l = item.event.ledger;
+    const bucket = byLedger.get(l);
+    if (bucket) bucket.push(item);
+    else byLedger.set(l, [item]);
+  }
+  const sortedLedgers = [...byLedger.keys()].sort((a, b) => a - b);
+
+  // ── 8. Process each ledger atomically, checkpointing per ledger ──────────
+  let totalSeen = 0;
+  let totalFailed = 0;
+
+  for (const ledger of sortedLedgers) {
+    const { processed, failed } = await processLedger(ledger, byLedger.get(ledger)!);
+    totalSeen += processed;
+    totalFailed += failed;
+  }
+
+  // ── 9. Advance cursor to cover any empty trailing ledgers ────────────────
+  // processLedger sets the cursor to the highest event-carrying ledger.
+  // Ledgers between that and toLedger had no relevant events; advance past them
+  // so the next poll doesn't re-fetch a known-empty range.
+  const lastEventLedger = sortedLedgers.length > 0
+    ? sortedLedgers[sortedLedgers.length - 1]
+    : 0;
+  if (lastEventLedger < toLedger) {
+    await setLastLedger(toLedger);
+  }
+
+  const durationMs = Date.now() - startedAt;
+  logPollCompleted({
+    fromLedger,
+    toLedger,
+    eventsProcessed: totalSeen,
+    eventsFailed: totalFailed,
+    durationMs,
+  });
 }
 
+<<<<<<< HEAD
+=======
+// ─── Backoff policy (Issue 29) ────────────────────────────────────────────────
+
+/**
+ * Exponential backoff state for the polling loop.
+ *
+ * Temporary RPC failures should not cause a hot loop or immediate process exit.
+ * This policy tracks consecutive failures and computes the next wait interval
+ * with capped exponential backoff + jitter.
+ *
+ * POLL_BACKOFF_INITIAL_MS, POLL_BACKOFF_MAX_MS, and POLL_BACKOFF_MULTIPLIER
+ * are validated and exported by ./config so out-of-range values fail loudly
+ * at boot rather than silently producing unexpected backoff behaviour.
+ */
+interface BackoffState {
+  consecutiveFailures: number;
+  currentIntervalMs: number;
+}
+
+const BACKOFF_INITIAL_MS = POLL_BACKOFF_INITIAL_MS;
+const BACKOFF_MAX_MS = POLL_BACKOFF_MAX_MS;
+const BACKOFF_MULTIPLIER = POLL_BACKOFF_MULTIPLIER;
+
+function createBackoffState(): BackoffState {
+  return {
+    consecutiveFailures: 0,
+    currentIntervalMs: BACKOFF_INITIAL_MS,
+  };
+}
+
+function resetBackoff(state: BackoffState): void {
+  state.consecutiveFailures = 0;
+  state.currentIntervalMs = BACKOFF_INITIAL_MS;
+}
+
+function incrementBackoff(state: BackoffState): void {
+  state.consecutiveFailures++;
+  state.currentIntervalMs = Math.min(
+    BACKOFF_MAX_MS,
+    state.currentIntervalMs * BACKOFF_MULTIPLIER,
+  );
+}
+
+/**
+ * Compute the actual wait time with full jitter: returns a random value in
+ * [0, currentIntervalMs] to spread load when many indexers recover simultaneously.
+ */
+function computeJitteredWait(state: BackoffState): number {
+  return Math.floor(Math.random() * state.currentIntervalMs);
+}
+
+/**
+ * Check if we should log a warning about repeated failures.
+ * Warns at failure 3, 6, 12, 24, ... (doubling interval).
+ */
+function shouldWarnBackoff(state: BackoffState): boolean {
+  const n = state.consecutiveFailures;
+  return n >= 3 && (n & (n - 1)) === 0; // power of 2 check
+}
+
+// ─── Poll cycle ───────────────────────────────────────────────────────────────
+
+const backoffState = createBackoffState();
+
+/**
+ * One poll iteration: read the durable cursor from DB, fetch the latest
+ * ledger from RPC, and process any new ledgers.
+ *
+ * The cursor is always read from the DB (not from an in-memory variable) so
+ * that any per-ledger progress made before a crash is reflected on restart
+ * without any special recovery logic.
+ *
+ * Issue 29: Added exponential backoff on transient RPC failures so temporary
+ * outages don't cause a hot loop or process exit. The backoff state resets
+ * after any successful poll.
+ */
+async function runPollCycle(): Promise<void> {
+  const cycleStartedAt = Date.now();
+  let lastLedger = await getLastLedger();
+  if (lastLedger === 0) lastLedger = START_LEDGER;
+
+  const latestLedger = await withRpcRetry("getLatestLedger", () => rpc.getLatestLedger());
+  const toLedger = latestLedger.sequence;
+
+  if (toLedger > lastLedger) {
+    await processEvents(lastLedger + 1, toLedger);
+  }
+  
+  // Success — reset backoff so the next failure starts from the initial interval
+  resetBackoff(backoffState);
+  
+  pollCyclesCompleted++;
+  lastPollDurationMs = Date.now() - cycleStartedAt;
+  lastPollLedgerRange = `${lastLedger + 1}-${toLedger}`;
+}
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Poller lifecycle (graceful shutdown) ─────────────────────────────────────
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -1847,6 +2397,7 @@ export async function startIndexer() {
     throw new Error("[indexer] Event poller is already running");
   }
 
+<<<<<<< HEAD
   // Issue 86: refuse to start against a database bound to another deployment.
   await assertDeploymentIdentity();
 
@@ -1859,6 +2410,17 @@ export async function startIndexer() {
   shuttingDown = false;
   indexerStarted = true;
 
+=======
+  logIndexerStarted({
+    pollIntervalMs: POLL_INTERVAL_MS,
+    eventsLimit: EVENTS_LIMIT,
+    startLedger: START_LEDGER,
+  });
+
+  shuttingDown = false;
+  indexerStarted = true;
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const tick = () => {
     if (shuttingDown) return;
     if (pollInFlight) {
@@ -1898,6 +2460,110 @@ export async function startIndexer() {
   // Run an immediate tick so we don't wait a full interval on startup.
   tick();
   pollTimer = setInterval(tick, POLL_INTERVAL_MS);
+<<<<<<< HEAD
+=======
+}
+
+/**
+ * Stop the event poller cleanly: clear the interval, refuse new ticks, and
+ * wait for any in-flight poll cycle to finish so we don't exit mid-write.
+ *
+ * Accepts an optional AbortSignal so the caller (gracefulShutdown in index.ts)
+ * can impose its own deadline.  When the signal fires before the in-flight
+ * cycle resolves, stopIndexer rejects with an AbortError so the caller's
+ * grace-period timer can force-exit rather than hanging indefinitely.
+ */
+export async function stopIndexer(signal?: AbortSignal): Promise<void> {
+  if (!indexerStarted && !pollTimer && !pollInFlight) {
+    log("info", "indexer_stopped", {}, "Event poller is not running — nothing to stop");
+    return;
+  }
+
+  if (shuttingDown) {
+    log("info", "indexer_stopped", {}, "Shutdown already in progress — waiting...");
+    if (pollInFlight) {
+      await raceWithAbort(pollInFlight.catch(() => undefined), signal);
+    }
+    return;
+  }
+
+  shuttingDown = true;
+  log("info", "indexer_stopped", {}, "Graceful shutdown requested — stopping event poller...");
+
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
+  if (pollInFlight) {
+    log("info", "indexer_stopped", {}, "Waiting for in-flight poll cycle to finish...");
+    // Race the in-flight cycle against the abort signal so a stuck RPC call
+    // does not block the process past the configured grace period.
+    await raceWithAbort(pollInFlight.catch(() => undefined), signal);
+  }
+
+  indexerStarted = false;
+  logIndexerStopped();
+}
+
+/**
+ * Race a promise against an optional AbortSignal.
+ *
+ * If the signal fires before `promise` settles the returned promise rejects
+ * with an AbortError (name === "AbortError"), propagating the cancellation to
+ * the caller.  When no signal is provided the promise races against nothing
+ * and this is a transparent pass-through.
+ */
+function raceWithAbort(promise: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(
+      Object.assign(new Error("Shutdown aborted: grace period exceeded"), {
+        name: "AbortError",
+      }),
+    );
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      reject(
+        Object.assign(new Error("Shutdown aborted: grace period exceeded"), {
+          name: "AbortError",
+        }),
+      );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+/** Test/ops helper: whether the poller has been started and not fully stopped. */
+export function isIndexerRunning(): boolean {
+  return indexerStarted && !shuttingDown;
+}
+
+export function getIndexerMetrics() {
+  return {
+    totalEventsProcessed,
+    totalEventsFailed,
+    totalEventsSkipped,
+    totalEventsRetried,
+    pollCyclesCompleted,
+    pollCyclesFailed,
+    lastPollDurationMs,
+    lastPollLedgerRange,
+    backoffConsecutiveFailures: backoffState.consecutiveFailures,
+    backoffCurrentIntervalMs: backoffState.currentIntervalMs,
+  };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /**

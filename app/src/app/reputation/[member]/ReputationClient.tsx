@@ -1,6 +1,9 @@
 "use client";
 
+<<<<<<< HEAD
 import { indexerFetch } from "@/lib/indexerFetch";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { useState, useEffect, useCallback } from "react";
 import { indexerEndpoint, shortAddress } from "@/lib/config";
 import { ReputationBadge, ReputationLegend } from "@/components/ReputationBadge";
@@ -9,6 +12,7 @@ import { isCanonicalStellarAddress } from "@/lib/address";
 // parseReputationResponse validates the raw JSON at the network boundary
 // instead of the previous bare `as ReputationResponse` cast.
 import { type ReputationResponse, parseReputationResponse } from "@/lib/circleTypes";
+<<<<<<< HEAD
 import { classifyFreshness, formatSourceLabel } from "@/lib/fieldSource";
 import { REPUTATION_MSGS } from "@/lib/messages";
 import {
@@ -18,6 +22,8 @@ import {
   describeScoreState,
   describeHistoryState,
 } from "@/lib/reputationDataSource";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Reputation event naming & total score semantics ──────────────────────────
 //
@@ -121,13 +127,21 @@ async function fetchReputation(member: string, signal?: AbortSignal): Promise<Fe
   if (!isCanonicalStellarAddress(member)) {
     return { ok: false, reason: "not_found" };
   }
+<<<<<<< HEAD
   // A misconfigured NEXT_PUBLIC_INDEXER_URL must not fall through to indexerFetch():
+=======
+  // A misconfigured NEXT_PUBLIC_INDEXER_URL must not fall through to fetch():
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // a scheme-less value is a relative URL here, so the request would hit this
   // Next app, 404, and render "No reputation record found" for a real member.
   const url = indexerEndpoint(["reputation", member]);
   if (url === null) return { ok: false, reason: "misconfigured" };
   try {
+<<<<<<< HEAD
     const res = await indexerFetch(url, {
+=======
+    const res = await fetch(url, {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       cache: "no-store",
       signal,
     });
@@ -197,7 +211,11 @@ export default function ReputationClient({ member }: { member: string }) {
           className="inline-block w-8 h-8 border-4 border-slate-200 border-t-brand-600 rounded-full animate-spin mb-4"
           aria-hidden="true"
         />
+<<<<<<< HEAD
         <p className="text-sm">{REPUTATION_MSGS.loading}</p>
+=======
+        <p className="text-sm">Loading reputation…</p>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       </div>
     );
   }
@@ -212,9 +230,15 @@ export default function ReputationClient({ member }: { member: string }) {
       return (
         <div className="text-center py-16 text-slate-500">
           <div className="text-4xl mb-3" aria-hidden="true">🔍</div>
+<<<<<<< HEAD
           <p className="font-medium text-slate-800">{REPUTATION_MSGS.noRecord}</p>
           <p className="text-sm mt-1 text-slate-500">
             {REPUTATION_MSGS.noRecordDetail}
+=======
+          <p className="font-medium text-slate-800">No reputation record found.</p>
+          <p className="text-sm mt-1 text-slate-500">
+            This address has no on-chain activity in CircleUp yet.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           </p>
           <p className="font-mono text-xs text-slate-400 mt-2 break-all max-w-xs mx-auto">
             {member}
@@ -223,6 +247,20 @@ export default function ReputationClient({ member }: { member: string }) {
       );
     }
 
+<<<<<<< HEAD
+=======
+    const errorMessages: Record<string, string> = {
+      network: "The reputation service is unreachable. Check your connection and try again.",
+      unknown: "An unexpected error occurred loading reputation data.",
+      indexer_outage:
+        "The indexer is running but currently degraded. Reputation data may be temporarily unavailable. Try again in a few minutes.",
+      misconfigured:
+        "NEXT_PUBLIC_INDEXER_URL is not set or is not a valid URL. " +
+        "Set a valid indexer URL in app/.env.local and restart the server.",
+      malformed:
+        "Malformed reputation data received from server. The response payload structure is invalid.",
+    };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     // Retrying cannot fix a configuration error, so don't offer it.
     const canRetry = result.reason !== "misconfigured";
 
@@ -231,7 +269,11 @@ export default function ReputationClient({ member }: { member: string }) {
         <div className="text-4xl mb-3" aria-hidden="true">⚠️</div>
         <p className="font-medium text-slate-800">Could not load reputation</p>
         <p className="text-sm mt-1 text-slate-500">
+<<<<<<< HEAD
           {REPUTATION_MSGS.fetchErrors[result.reason] ?? REPUTATION_MSGS.fetchErrors.unknown}
+=======
+          {errorMessages[result.reason] ?? errorMessages.unknown}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         </p>
         {canRetry && (
           <button
@@ -239,7 +281,11 @@ export default function ReputationClient({ member }: { member: string }) {
             disabled={refreshing}
             className="mt-4 text-sm text-brand-600 hover:underline disabled:opacity-50"
           >
+<<<<<<< HEAD
             {refreshing ? REPUTATION_MSGS.refreshing : REPUTATION_MSGS.retryLabel}
+=======
+            {refreshing ? "Retrying…" : "Try again"}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           </button>
         )}
       </div>
@@ -254,6 +300,7 @@ export default function ReputationClient({ member }: { member: string }) {
   const total = events.length > 0 ? computeTotal(events) : data.score;
   const isNoRecord = !data.found || (data.score === null && events.length === 0);
 
+<<<<<<< HEAD
   // Issue #697: Classify data freshness from the indexer's updatedAt timestamp.
   // updatedAt is the closest freshness signal available in the reputation response.
   // When absent, freshness is "unknown" — never shown as "current".
@@ -277,6 +324,8 @@ export default function ReputationClient({ member }: { member: string }) {
   const scoreFreshness = classifyFreshness(data.updatedAt, dataAgeMs, 120_000);
   const historyFreshness = scoreFreshness;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return (
     <div className="max-w-xl mx-auto space-y-6">
       {/*
@@ -308,7 +357,11 @@ export default function ReputationClient({ member }: { member: string }) {
           </p>
         </div>
 
+<<<<<<< HEAD
         {/* Refresh button + source/freshness label */}
+=======
+        {/* Refresh button */}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         <div className="shrink-0 text-right">
           <button
             onClick={() => load(true)}
@@ -316,13 +369,18 @@ export default function ReputationClient({ member }: { member: string }) {
             aria-label="Refresh reputation data"
             className="inline-flex items-center gap-1.5 text-sm text-brand-600 hover:underline disabled:opacity-50"
           >
+<<<<<<< HEAD
             {refreshing ? REPUTATION_MSGS.refreshing : REPUTATION_MSGS.refreshLabel}
+=======
+            {refreshing ? "Refreshing…" : "Refresh"}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           </button>
           {lastRefreshed && (
             <p className="text-xs text-slate-400 mt-1">
               Updated {lastRefreshed.toLocaleTimeString()}
             </p>
           )}
+<<<<<<< HEAD
           {/* Issue #697: Show data source and freshness so users know this data
               may lag the chain. Missing freshness is shown as "unknown freshness",
               never as "current". */}
@@ -333,10 +391,13 @@ export default function ReputationClient({ member }: { member: string }) {
           >
             {sourceLabel}
           </p>
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         </div>
       </div>
 
       {/* State display card */}
+<<<<<<< HEAD
       {scoreState.kind === "unavailable" ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-center space-y-3">
           <div className="text-3xl" aria-hidden="true">⚠️</div>
@@ -369,6 +430,9 @@ export default function ReputationClient({ member }: { member: string }) {
           </p>
         </div>
       ) : isNoRecord ? (
+=======
+      {isNoRecord ? (
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-center space-y-3">
           <div className="text-3xl" aria-hidden="true">🌱</div>
           <h2 className="text-lg font-semibold text-slate-800">No Reputation Record Yet</h2>
@@ -382,7 +446,11 @@ export default function ReputationClient({ member }: { member: string }) {
         </div>
       ) : (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-center">
+<<<<<<< HEAD
           <p className="text-sm text-slate-500">{REPUTATION_MSGS.scoreDescription}</p>
+=======
+          <p className="text-sm text-slate-500">Total reputation score</p>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           <p
             className="text-4xl font-bold text-slate-900 mt-1"
             aria-label={`Total reputation score: ${total}`}
@@ -391,6 +459,7 @@ export default function ReputationClient({ member }: { member: string }) {
           </p>
           <p className="text-xs text-slate-400 mt-1">
             {events.length > 0
+<<<<<<< HEAD
               ? REPUTATION_MSGS.scoreByEvents
               : REPUTATION_MSGS.scoreByContract}
           </p>
@@ -404,12 +473,17 @@ export default function ReputationClient({ member }: { member: string }) {
               Live (RPC)
             </span>
             <span>Freshness: {scoreFreshness}</span>
+=======
+              ? "Signed sum of all reputation events."
+              : "On-chain reputation score recorded by contract."}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           </p>
         </div>
       )}
 
       {/* Event list */}
       <div>
+<<<<<<< HEAD
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-sm font-semibold text-slate-700">
             {REPUTATION_MSGS.eventsHeading}
@@ -438,6 +512,13 @@ export default function ReputationClient({ member }: { member: string }) {
           </p>
         ) : historyState.kind === "empty" ? (
           <p className="text-sm text-slate-500">{REPUTATION_MSGS.noEvents}</p>
+=======
+        <h2 className="text-sm font-semibold text-slate-700 mb-2">
+          Reputation events
+        </h2>
+        {events.length === 0 ? (
+          <p className="text-sm text-slate-500">No reputation events recorded.</p>
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         ) : (
           <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
             {events.map((event, i) => (
@@ -465,7 +546,11 @@ export default function ReputationClient({ member }: { member: string }) {
 
       {/* Badge + legend */}
       <div className="flex flex-col items-center gap-3">
+<<<<<<< HEAD
         {scoreState.kind === "value" && <ReputationBadge score={total} />}
+=======
+        {!isNoRecord && <ReputationBadge score={total} />}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         <ReputationLegend />
       </div>
     </div>

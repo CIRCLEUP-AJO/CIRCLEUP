@@ -24,10 +24,16 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+<<<<<<< HEAD
 import { rpc as SorobanRpc, xdr } from "@stellar/stellar-sdk";
 import { CircleUpClient, type PollConfig } from "../client";
 import { isTxSuccess, isTxFailure } from "../types";
 import { recoverTransaction } from "../recovery";
+=======
+import { SorobanRpc, xdr } from "@stellar/stellar-sdk";
+import { CircleUpClient, type PollConfig } from "../client";
+import { isTxSuccess, isTxFailure } from "../types";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   CIRCLE_ADDR,
   FAST_POLL,
@@ -588,6 +594,7 @@ describe("buildAndSend — return value decoding", () => {
     if (isTxSuccess(result)) expect(result.returnValue).toBeUndefined();
   });
 });
+<<<<<<< HEAD
 
 // ─── Safe recovery helper ─────────────────────────────────────────────────────
 
@@ -663,3 +670,5 @@ describe("recoverTransaction — safe recovery without resubmission", () => {
     expect(SorobanRpc.Server.prototype.getAccount).not.toHaveBeenCalled();
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

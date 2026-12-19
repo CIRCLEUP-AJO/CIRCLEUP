@@ -213,23 +213,30 @@ export function looksLikeSensitiveString(value: unknown): boolean {
  * Applied to the event payload before it reaches the transport so a
  * future code change that accidentally passes an address through cannot
  * leak it.
+<<<<<<< HEAD
  *
  * Patterns detected and dropped:
  *   - Stellar addresses (G- or C- strkey, 56 chars)
  *   - Transaction hashes (64-char lowercase hex)
  *   - Long strings likely to be XDR or encoded args (> 100 chars)
  *   - Seed phrases (8+ space-separated lowercase 3–8-char tokens)
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 export function scrubPayload(
   obj: Record<string, unknown>,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
+<<<<<<< HEAD
     if (
       looksLikeAddress(value) ||
       looksLikeSensitiveString(value) ||
       looksLikeSeedPhrase(value)
     ) {
+=======
+    if (looksLikeAddress(value) || looksLikeSensitiveString(value)) {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       // Drop the field entirely — do not replace with a placeholder that
       // might still carry structural information (e.g. length).
       continue;
@@ -375,6 +382,7 @@ export function categorizeError(raw: string | undefined): TxErrorCategory {
 export function isTelemetryEnabled(): boolean {
   return TELEMETRY_ENABLED;
 }
+<<<<<<< HEAD
 
 // ─── Seed-phrase detection ────────────────────────────────────────────────────
 
@@ -511,3 +519,5 @@ export function emitProduct(
     // Transport errors are silently swallowed.
   }
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

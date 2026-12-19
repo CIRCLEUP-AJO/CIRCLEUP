@@ -465,6 +465,7 @@ describe("validateAddress — kind: 'C' (contracts only)", () => {
   });
 });
 
+<<<<<<< HEAD
 // ─── Route guard pre-flight: validation before downstream calls ───────────────
 //
 // The circle and reputation page loaders now run validateAddress with the
@@ -596,6 +597,8 @@ describe("route guard pre-flight — validateAddress({ kind: 'any' })", () => {
   });
 });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 describe("validateAddress — requireChecksum: false", () => {
   it("accepts a shape-only G fake when checksum is disabled", () => {
     const r = validateAddress(SHAPE_ONLY_G, { requireChecksum: false });

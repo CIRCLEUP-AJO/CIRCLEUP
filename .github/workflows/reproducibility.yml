@@ -1,15 +1,26 @@
+<<<<<<< HEAD
 # CI — Contract build reproducibility and provenance verification (Issues #396, #705)
+=======
+# CI — Contract build reproducibility (Issue #396)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 #
 # Builds Soroban WASM artifacts twice from a clean state using the pinned
 # toolchain in contracts/rust-toolchain.toml, then verifies that the
 # resulting artifacts match the expected hashes in
+<<<<<<< HEAD
 # contracts/expected-hashes.json and generates release provenance metadata.
+=======
+# contracts/expected-hashes.json.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 #
 # This workflow:
 #   - Never deploys contracts or submits transactions.
 #   - Requires no deployment secrets.
 #   - Fails fast when toolchain drift or source changes alter artifact bytes.
+<<<<<<< HEAD
 #   - Publishes reproducible release WASM artifacts with cryptographically verifiable provenance.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 name: Contract Build Reproducibility
 
@@ -25,22 +36,36 @@ on:
 
 permissions:
   contents: read
+<<<<<<< HEAD
   id-token: write
   attestations: write
 
 jobs:
   reproducibility:
     name: Verify WASM artifact hashes & provenance
+=======
+
+jobs:
+  reproducibility:
+    name: Verify WASM artifact hashes
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
       - name: Checkout
+<<<<<<< HEAD
         uses: actions/checkout@v7
 
       # Install the exact Rust toolchain declared in contracts/rust-toolchain.toml.
       # The toolchain file is picked up automatically by rustup; we install only
       # the targets/components declared there (no default profile extras).
+=======
+        uses: actions/checkout@v4
+
+      # Install the exact Rust toolchain declared in contracts/rust-toolchain.toml.
+      # The toolchain file is picked up automatically by rustup.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       - name: Install pinned Rust toolchain
         working-directory: contracts
         run: |
@@ -49,6 +74,7 @@ jobs:
           cargo --version
           rustc --version
 
+<<<<<<< HEAD
       # Fail early if the active toolchain/targets/components drift from the
       # checked-in declaration, printing expected vs actual versions.
       - name: Validate toolchain against rust-toolchain.toml
@@ -86,6 +112,11 @@ jobs:
       # Cache compiled dependencies to speed up repeated runs.
       - name: Cache Cargo registry
         uses: actions/cache@v6
+=======
+      # Cache compiled dependencies to speed up repeated runs.
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         with:
           path: |
             ~/.cargo/registry
@@ -96,9 +127,15 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Setup Node.js
+<<<<<<< HEAD
         uses: actions/setup-node@v7
         with:
           node-version: "22"
+=======
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           cache: "npm"
 
       - name: Install Node dependencies
@@ -111,6 +148,7 @@ jobs:
           cargo build --release --target wasm32-unknown-unknown
           echo "=== First-pass artifact sizes ==="
           ls -lh target/wasm32-unknown-unknown/release/*.wasm
+<<<<<<< HEAD
           mkdir -p ../.repro/first-pass
           cp target/wasm32-unknown-unknown/release/*.wasm ../.repro/first-pass/
           (cd ../.repro/first-pass && sha256sum *.wasm | sort -k2 > ../first-pass.sha256)
@@ -126,6 +164,13 @@ jobs:
       # Verify hashes against contracts/expected-hashes.json.
       # Fails CI if there is any bytecode drift or unpopulated expected hashes.
       - name: Verify artifact hashes against expected-hashes.json
+=======
+
+      # Verify hashes against contracts/expected-hashes.json.
+      # When expected hashes are empty (first bootstrap), this step is
+      # informational only.
+      - name: Verify artifact hashes
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         working-directory: scripts
         run: npx ts-node src/check-artifact-hashes.ts
 
@@ -137,6 +182,7 @@ jobs:
           cargo build --release --target wasm32-unknown-unknown
           echo "=== Second-pass artifact sizes ==="
           ls -lh target/wasm32-unknown-unknown/release/*.wasm
+<<<<<<< HEAD
           mkdir -p ../.repro/second-pass
           cp target/wasm32-unknown-unknown/release/*.wasm ../.repro/second-pass/
           (cd ../.repro/second-pass && sha256sum *.wasm | sort -k2 > ../second-pass.sha256)
@@ -224,6 +270,14 @@ jobs:
           path: contracts/target/wasm32-unknown-unknown/release/*.wasm
           if-no-files-found: error
 
+=======
+
+      # Both passes must produce identical hashes.
+      - name: Compare first and second pass hashes
+        working-directory: scripts
+        run: npx ts-node src/check-artifact-hashes.ts
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       - name: Print toolchain info
         if: always()
         working-directory: contracts
@@ -231,6 +285,7 @@ jobs:
           rustc --version
           cargo --version
           rustup show
+<<<<<<< HEAD
           rustup target list --installed || true
 
   # Upgrade compatibility gate (Issue #1086).
@@ -419,3 +474,5 @@ jobs:
         run: |
           npm run build --workspace=${{ matrix.package }}
           npm test --workspace=${{ matrix.package }}
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

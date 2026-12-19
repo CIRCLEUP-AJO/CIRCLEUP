@@ -308,6 +308,7 @@ export function explainUnsupportedAction(
 }
 
 /**
+<<<<<<< HEAD
  * Returns a user-facing advisory when the provider cannot notify the app of
  * account or network changes, or `null` when continuous monitoring is active.
  *
@@ -330,6 +331,8 @@ export function explainMonitoringLimitation(caps: WalletCapabilities): string | 
 }
 
 /**
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * Build a human-readable description of a {@link NetworkMismatchResult} for
  * display in a UI warning banner or tooltip.
  *

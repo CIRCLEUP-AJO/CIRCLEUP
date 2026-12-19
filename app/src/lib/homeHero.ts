@@ -31,6 +31,7 @@ export function isValidUrl(url: string): boolean {
   }
 }
 
+<<<<<<< HEAD
 export type BrowseSort = "created_ledger" | "updated_at" | "round_amount" | "member_count" | "status";
 export type BrowseOrder = "asc" | "desc";
 
@@ -89,6 +90,9 @@ export function browseQueryString(p: BrowseParams): string {
   if (p.page > 1) q.set("page", String(p.page));
   return q.toString();
 }
+=======
+export interface ProtocolGuarantee {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   emoji: string;
   title: string;
   desc: string;

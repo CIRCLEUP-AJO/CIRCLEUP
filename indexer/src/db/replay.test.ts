@@ -573,6 +573,7 @@ test("replayPreflight (retry-failed) targets the oldest open failure and preserv
   }
 });
 
+<<<<<<< HEAD
 // ─── Failed-event quarantine: retry, duplicates, retention, idempotence ──────
 
 /**
@@ -807,6 +808,8 @@ test("retention sweep removes only old settled failure records", () => {
   assert.ok(store.rows.has("tx:fresh:0"), "recently resolved failures must be retained");
 });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Integration tests (require live Postgres) ─────────────────────────────
 
 const hasDb = Boolean(process.env.DATABASE_URL);

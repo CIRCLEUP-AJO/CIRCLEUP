@@ -26,6 +26,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { Keypair } from "@stellar/stellar-sdk";
 
+<<<<<<< HEAD
 // next/navigation mock — the create flow schedules a delayed redirect after
 // success.  We need a stable push() spy so tests can assert that a pending
 // timer never fires after unmount / manual navigation.
@@ -41,6 +42,8 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Module mocks ─────────────────────────────────────────────────────────────
 // vi.mock calls are hoisted to the top of the file by vitest, before any
 // imports.  The factory functions run lazily so vi.fn() references can be
@@ -77,8 +80,13 @@ import CreateClient from "../app/create/CreateClient";
 
 /**
  * Deterministic, checksum-valid addresses. The connected wallet and the two
+<<<<<<< HEAD
  * member addresses are distinct; the creator may also be listed as a member
  * (the factory never adds the creator automatically — #873).
+=======
+ * member addresses are intentionally distinct, so the component's self-address
+ * guard (creator must not appear in the member list) never fires.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 const addrFor = (seed: number): string =>
   Keypair.fromRawEd25519Seed(Buffer.alloc(32, seed)).publicKey();
@@ -174,8 +182,11 @@ describe("CreateClient — submission guard", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+<<<<<<< HEAD
     mockPush.mockReset();
     vi.useRealTimers();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   // ── Rapid double-click ──────────────────────────────────────────────────────
@@ -311,6 +322,7 @@ describe("CreateClient — submission guard", () => {
     expect(mockInvokeContract).toHaveBeenCalledTimes(1);
   });
 
+<<<<<<< HEAD
   // ── Success navigation lifecycle (Issue #126) ───────────────────────────────
 
   it("does not navigate after unmount during the success delay", async () => {
@@ -452,6 +464,8 @@ describe("CreateClient — submission guard", () => {
     }
   });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Wallet rejection ────────────────────────────────────────────────────────
 
   it("shows a cancellation error on wallet rejection", async () => {

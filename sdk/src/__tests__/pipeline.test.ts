@@ -22,7 +22,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   Address,
+<<<<<<< HEAD
   rpc as SorobanRpc,
+=======
+  SorobanRpc,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   nativeToScVal,
   scValToNative,
   xdr,

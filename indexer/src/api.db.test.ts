@@ -22,6 +22,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+<<<<<<< HEAD
 import { createHash } from "node:crypto";
 import { StrKey } from "@stellar/stellar-sdk";
 
@@ -34,6 +35,8 @@ function fixtureMemberAddress(label: string): string {
   const seed = createHash("sha256").update(label).digest();
   return StrKey.encodeEd25519PublicKey(seed);
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 
@@ -79,7 +82,11 @@ if (hasDb) {
     } = {},
   ) {
     const {
+<<<<<<< HEAD
       creator       = fixtureMemberAddress("creator"),
+=======
+      creator       = "GCREATOR_DB_TEST",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       roundAmount   = 100,
       memberCount   = 2,
       status        = "Active",
@@ -141,7 +148,11 @@ if (hasDb) {
   // ── GET /circles ─────────────────────────────────────────────────────────────
 
   test("GET /circles returns 200 with pagination envelope", async () => {
+<<<<<<< HEAD
     const addr = fixtureContractAddress("list-circle");
+=======
+    const addr = "CDBTEST_LIST_CIRCLE";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     try {
       const res = await request(app).get("/circles");
@@ -161,8 +172,13 @@ if (hasDb) {
   });
 
   test("GET /circles filters by status", async () => {
+<<<<<<< HEAD
     const pending   = fixtureContractAddress("status-pending");
     const completed = fixtureContractAddress("status-completed");
+=======
+    const pending   = "CDBTEST_STATUS_PENDING";
+    const completed = "CDBTEST_STATUS_COMPLETED";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(pending,   { status: "Pending" });
     await seedCircle(completed, { status: "Completed" });
 
@@ -195,7 +211,11 @@ if (hasDb) {
   });
 
   test("GET /circles pagination: page 2 returns the next slice", async () => {
+<<<<<<< HEAD
     const addrs = ["page-a", "page-b", "page-c"].map(fixtureContractAddress);
+=======
+    const addrs = ["CDBTEST_PAGEA", "CDBTEST_PAGEB", "CDBTEST_PAGEC"];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     for (const addr of addrs) await seedCircle(addr, { status: "Pending" });
 
     try {
@@ -222,7 +242,11 @@ if (hasDb) {
   // ── GET /circles/summary ─────────────────────────────────────────────────────
 
   test("GET /circles/summary returns counts by status with a total", async () => {
+<<<<<<< HEAD
     const addr = fixtureContractAddress("summary-circle");
+=======
+    const addr = "CDBTEST_SUMMARY_CIRCLE";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr, { status: "Active" });
 
     try {
@@ -240,8 +264,13 @@ if (hasDb) {
   // ── GET /circles/:address ────────────────────────────────────────────────────
 
   test("GET /circles/:address returns circle detail with members", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("detail-circle");
     const member = fixtureMemberAddress("detail-member");
+=======
+    const addr   = "CDBTEST_DETAIL_CIRCLE";
+    const member = "GDBTEST_DETAIL_MEMBER";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member, 0);
 
@@ -258,7 +287,11 @@ if (hasDb) {
   });
 
   test("GET /circles/:address returns 404 for unknown address", async () => {
+<<<<<<< HEAD
     const res = await request(app).get(`/circles/${fixtureContractAddress("unknown-address")}`);
+=======
+    const res = await request(app).get("/circles/CDBTEST_UNKNOWN_ADDR");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     assert.equal(res.status, 404);
   });
 
@@ -273,9 +306,15 @@ if (hasDb) {
   // ── GET /circles/:address/members ────────────────────────────────────────────
 
   test("GET /circles/:address/members returns member list with totals", async () => {
+<<<<<<< HEAD
     const addr    = fixtureContractAddress("members-circle");
     const member1 = fixtureMemberAddress("members-1");
     const member2 = fixtureMemberAddress("members-2");
+=======
+    const addr    = "CDBTEST_MEMBERS_CIRCLE";
+    const member1 = "GDBTEST_MEMBERS_M1";
+    const member2 = "GDBTEST_MEMBERS_M2";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member1, 0);
     await seedMember(addr, member2, 1);
@@ -292,13 +331,22 @@ if (hasDb) {
   });
 
   test("GET /circles/:address/members returns 404 for unknown circle", async () => {
+<<<<<<< HEAD
     const res = await request(app).get(`/circles/${fixtureContractAddress("no-such-circle")}/members`);
+=======
+    const res = await request(app).get("/circles/CDBTEST_NO_SUCH_CIRCLE/members");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     assert.equal(res.status, 404);
   });
 
   test("GET /circles/:address/members includes hasContributedCurrentRound per member (#539)", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("member-has-contributed-circle");
     const member = fixtureMemberAddress("member-has-contributed");
+=======
+    const addr   = "CDBTEST_MEM_HASCONTRIB";
+    const member = "GDBTEST_MEM_HASCONTRIB";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr, { status: "Active", currentRound: 0 });
     await seedMember(addr, member, 0);
     await seedContribution(addr, member, 0, 1001);
@@ -321,8 +369,13 @@ if (hasDb) {
   });
 
   test("GET /circles/:address/members reports false hasContributedCurrentRound when not contributed (#539)", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("member-not-contributed-circle");
     const member = fixtureMemberAddress("member-not-contributed");
+=======
+    const addr   = "CDBTEST_MEM_NOTCONTRIB";
+    const member = "GDBTEST_MEM_NOTCONTRIB";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr, { status: "Active", currentRound: 0 });
     await seedMember(addr, member, 0);
 
@@ -346,15 +399,24 @@ if (hasDb) {
   // ── GET /members/:member/contributions ───────────────────────────────────────
 
   test("GET /members/:member/contributions returns empty list for unknown member", async () => {
+<<<<<<< HEAD
     const res = await request(app).get(`/members/${fixtureMemberAddress("unknown-member")}/contributions`);
+=======
+    const res = await request(app).get("/members/GDBTEST_UNKNOWN_MEMBER/contributions");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.contributions, []);
     assert.equal(res.body.pagination.total, 0);
   });
 
   test("GET /members/:member/contributions returns contribution history", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("contributions-circle");
     const member = fixtureMemberAddress("contributions-member");
+=======
+    const addr   = "CDBTEST_CONTRIBS_CIRCLE";
+    const member = "GDBTEST_CONTRIBS_MEMBER";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member, 0);
     await seedContribution(addr, member, 0, 1001);
@@ -372,8 +434,13 @@ if (hasDb) {
   });
 
   test("GET /members/:member/contributions returns totalAmount aggregate (#541)", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("contribution-amount-circle");
     const member = fixtureMemberAddress("contribution-amount-member");
+=======
+    const addr   = "CDBTEST_CONT_AMT_CIRCLE";
+    const member = "GDBTEST_CONT_AMT_MEMBER";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member, 0);
     await seedContribution(addr, member, 0, 1001);
@@ -394,8 +461,13 @@ if (hasDb) {
   });
 
   test("GET /members/:member/contributions returns hasMore=false on last page (#541)", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("contribution-has-more-circle");
     const member = fixtureMemberAddress("contribution-has-more-member");
+=======
+    const addr   = "CDBTEST_CONT_HASMORE";
+    const member = "GDBTEST_CONT_HASMORE";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member, 0);
     await seedContribution(addr, member, 0, 1001);
@@ -410,8 +482,13 @@ if (hasDb) {
   });
 
   test("GET /members/:member/contributions paginates correctly", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("contribution-pagination-circle");
     const member = fixtureMemberAddress("contribution-pagination-member");
+=======
+    const addr   = "CDBTEST_CONT_PAG_CIRCLE";
+    const member = "GDBTEST_CONT_PAG_MEMBER";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member, 0);
     for (let i = 0; i < 5; i++) {
@@ -431,29 +508,47 @@ if (hasDb) {
   });
 
   test("GET /members/:member/contributions filters by ?circle= and returns 404 for unknown circle", async () => {
+<<<<<<< HEAD
     const member = fixtureMemberAddress("circle-filter-member");
     const res = await request(app).get(
       `/members/${member}/contributions?circle=${fixtureContractAddress("nonexistent-filter")}`,
+=======
+    const member = "GDBTEST_CIRCLE_FILTER_M";
+    const res = await request(app).get(
+      `/members/${member}/contributions?circle=CDBTEST_NONEXISTENT`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     );
     assert.equal(res.status, 404, "unknown ?circle= filter must return 404");
   });
 
   test("GET /members/:member/contributions returns 400 for invalid limit", async () => {
+<<<<<<< HEAD
     const res = await request(app).get(`/members/${fixtureMemberAddress("invalid-limit")}/contributions?limit=abc`);
+=======
+    const res = await request(app).get("/members/GMEMBER/contributions?limit=abc");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     assert.equal(res.status, 400);
   });
 
   // ── GET /reputation/:member ───────────────────────────────────────────────────
 
   test("GET /reputation/:member returns score 0 and found=false for unknown member", async () => {
+<<<<<<< HEAD
     const res = await request(app).get(`/reputation/${fixtureMemberAddress("unknown-reputation")}`);
+=======
+    const res = await request(app).get("/reputation/GDBTEST_REP_UNKNOWN");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     assert.equal(res.status, 200);
     assert.equal(res.body.score, 0);
     assert.equal(res.body.found, false);
   });
 
   test("GET /reputation/:member returns correct score for a known member", async () => {
+<<<<<<< HEAD
     const member = fixtureMemberAddress("known-reputation");
+=======
+    const member = "GDBTEST_REP_KNOWN";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedReputation(member, 3);
 
     try {
@@ -480,9 +575,15 @@ if (hasDb) {
   // ── GET /circles/:address/rounds ─────────────────────────────────────────────
 
   test("GET /circles/:address/rounds returns 200 with status metadata on every round (issue #529)", async () => {
+<<<<<<< HEAD
     const addr    = fixtureContractAddress("round-status-circle");
     const member1 = fixtureMemberAddress("round-status-member-1");
     const member2 = fixtureMemberAddress("round-status-member-2");
+=======
+    const addr    = "CDBTEST_ROUNDS_STATUS";
+    const member1 = "GDBTEST_ROUNDS_STATUS_M1";
+    const member2 = "GDBTEST_ROUNDS_STATUS_M2";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     const VALID_STATUSES = new Set(["completed", "current", "cancelled", "open"]);
 
     // Active 2-member circle: round 0 paid out, round 1 in progress
@@ -572,8 +673,13 @@ if (hasDb) {
   });
 
   test("GET /circles/:address/rounds returns status='cancelled' for currentRound of a Cancelled circle (issue #529)", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("rounds-cancelled-circle");
     const member = fixtureMemberAddress("rounds-cancelled-member");
+=======
+    const addr   = "CDBTEST_ROUNDS_CANCELLED";
+    const member = "GDBTEST_ROUNDS_CANCELLED_M";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     await seedCircle(addr, {
       status:       "Cancelled",
@@ -606,7 +712,11 @@ if (hasDb) {
   });
 
   test("GET /circles/:address/rounds: 404 for unknown circle", async () => {
+<<<<<<< HEAD
     const res = await request(app).get(`/circles/${fixtureContractAddress("no-rounds-circle")}/rounds`);
+=======
+    const res = await request(app).get("/circles/CDBTEST_NO_ROUNDS_CIRCLE/rounds");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     assert.equal(res.status, 404);
   });
   test("GET /circles returns 400 for invalid sort field", async () => {
@@ -622,8 +732,13 @@ if (hasDb) {
   // ── #530 GET /circles/:address/members — stable totals for empty contributions ─
 
   test("GET /circles/:address/members returns numeric totalContributions=0 when no contributions are seeded", async () => {
+<<<<<<< HEAD
     const addr   = fixtureContractAddress("empty-contribution-circle");
     const member = fixtureMemberAddress("empty-contribution-member");
+=======
+    const addr   = "CDBTEST_EMPTY_CONTRIB_CIRCLE";
+    const member = "GDBTEST_EMPTY_CONTRIB_MEMBER";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr);
     await seedMember(addr, member, 0);
 
@@ -658,7 +773,11 @@ if (hasDb) {
   // ── #531 GET /indexer/state — entity counts ───────────────────────────────────
 
   test("GET /indexer/state includes entityCounts with numeric totals and circlesByStatus", async () => {
+<<<<<<< HEAD
     const addr = fixtureContractAddress("state-entity-circle");
+=======
+    const addr = "CDBTEST_STATE_ENTITY_CIRCLE";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     await seedCircle(addr, { status: "Active" });
 
     try {
@@ -718,6 +837,7 @@ if (hasDb) {
       "004_query_plan_indexes migration must appear in the applied list",
     );
   });
+<<<<<<< HEAD
 
   test("bounded histories preserve maximum, final, empty pages and exact wire amounts", async () => {
     const address = fixtureContractAddress("bounded-history");
@@ -1028,4 +1148,6 @@ if (hasDb) {
       await cleanCircle(addr);
     }
   });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }

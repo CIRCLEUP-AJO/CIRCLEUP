@@ -10,7 +10,10 @@
  */
 
 "use client";
+<<<<<<< HEAD
 import { observeWalletChanges, invalidateWalletIdentity, walletRevision } from "./walletIdentity";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { useState, useEffect, useCallback } from "react";
 import {
   getWalletAddress,
@@ -53,6 +56,7 @@ export function useWallet(): WalletState {
   // On mount: silently check whether wallet is already connected
   useEffect(() => {
     let cancelled = false;
+<<<<<<< HEAD
     let generation = 0;
 
     async function checkConnection() {
@@ -61,6 +65,13 @@ export function useWallet(): WalletState {
       try {
         const walletAddress = await getWalletAddress();
         if (cancelled || current !== generation) return;
+=======
+
+    async function checkConnection() {
+      try {
+        const walletAddress = await getWalletAddress();
+        if (cancelled) return;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
         if (walletAddress) {
           setAddress(walletAddress);
@@ -73,12 +84,17 @@ export function useWallet(): WalletState {
           setIsInstalled(isFreighterInstalled());
         }
       } catch {
+<<<<<<< HEAD
         if (!cancelled && current === generation) {
+=======
+        if (!cancelled) {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           setIsInstalled(isFreighterInstalled());
         }
       }
     }
 
+<<<<<<< HEAD
     const stop = observeWalletChanges(() => { void checkConnection(); });
     void checkConnection();
     return () => { cancelled = true; generation++; stop(); };
@@ -86,6 +102,13 @@ export function useWallet(): WalletState {
 
   const connect = useCallback(async (): Promise<string | null> => {
     const identity = walletRevision();
+=======
+    checkConnection();
+    return () => { cancelled = true; };
+  }, []);
+
+  const connect = useCallback(async (): Promise<string | null> => {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     setIsConnecting(true);
     setError(null);
 
@@ -98,8 +121,11 @@ export function useWallet(): WalletState {
       }
 
       const pk = await connectWallet();
+<<<<<<< HEAD
       if (identity !== walletRevision()) throw new WalletError("unknown", "Wallet changed. Reconnect and review your account.");
       invalidateWalletIdentity();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       setAddress(pk);
       setIsInstalled(true);
 
@@ -121,7 +147,11 @@ export function useWallet(): WalletState {
       } else {
         setError({
           reason: "unknown",
+<<<<<<< HEAD
           message: "Unable to connect your wallet. Unlock Freighter and try again.",
+=======
+          message: (err as Error)?.message || "Failed to connect wallet.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         });
       }
       return null;

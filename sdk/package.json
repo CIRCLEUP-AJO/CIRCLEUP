@@ -16,15 +16,22 @@
   ],
   "scripts": {
     "build": "tsc",
+<<<<<<< HEAD
     "typecheck": "tsc --noEmit",
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "dev": "tsc --watch",
     "test": "vitest --run",
     "test:watch": "vitest",
+<<<<<<< HEAD
     "lint": "tsc --noEmit --strict",
     "typecheck:examples": "tsc -p examples/tsconfig.json",
     "test:examples": "vitest --run src/__tests__/examplesExecution.test.ts",
     "test:runtime": "npm run build && node scripts/runtime-smoke.cjs && vitest --run src/__tests__/runtimeSmoke.test.ts",
+=======
+    "typecheck:examples": "tsc -p examples/tsconfig.json",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     "check:api": "npm run clean && npm run build && tsc -p examples/tsconfig.dist.json && node scripts/check-public-api.cjs",
     "prepublishOnly": "npm run check:api"
   },
@@ -32,8 +39,14 @@
     "@stellar/stellar-sdk": "^17.2.1"
   },
   "devDependencies": {
+<<<<<<< HEAD
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
+=======
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 }

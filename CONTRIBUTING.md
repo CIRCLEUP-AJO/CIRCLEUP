@@ -119,6 +119,7 @@ npm run test:incidents --workspace=indexer
 
 # Type-check the app
 npx tsc --noEmit --project app/tsconfig.json
+<<<<<<< HEAD
 
 # Fast local verification tier (see Verification Tiers below)
 npm run verify:fast
@@ -230,6 +231,11 @@ Node.js 24 with npm 11; Rust 1.81.0; Soroban SDK 21.7.7; and the
 reproducible WASM builds. Run `npm run check:toolchain` after installing Rust
 and the target. Unsupported Node/npm versions fail during `npm ci` with
 the supported range and next step.
+=======
+```
+
+See the [RUNBOOK](./docs/RUNBOOK.md) for full environment variable setup.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 
@@ -325,6 +331,7 @@ commits on direct pushes to `main`.
 
 If your PR removes or renames a public interface (REST field, SDK export, contract event, error code), follow the notice and deprecation procedure in the [Deprecation Policy](./docs/DEPRECATION_POLICY.md) before merging.
 
+<<<<<<< HEAD
 ---
 
 ## Protocol and Wire-Format Changes
@@ -481,6 +488,8 @@ npm run check:reproducibility   # (or the equivalent CI step)
 - [ ] `contracts/provenance.json` — updated if the build inputs changed.
 - [ ] CI reproducibility workflow passes.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ---
 
 ## Code Style
@@ -500,13 +509,19 @@ one(s) relevant to your change before opening a PR.
 
 | Document | When to read it |
 |---|---|
+<<<<<<< HEAD
 | [docs/API_ROUTE_CHECKLIST.md](./docs/API_ROUTE_CHECKLIST.md) | When adding any new route to `indexer/src/api.ts`; covers input bounds, query plan, response size, error shape, rate-limit bucket, cache policy, logging, and deprecation signalling |
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 | [docs/DEPRECATION_POLICY.md](./docs/DEPRECATION_POLICY.md) | Before removing or renaming any REST field, SDK export, contract event topic/field, or error message |
 | [docs/DATA_DICTIONARY.md](./docs/DATA_DICTIONARY.md) | When adding or changing indexer schema columns, migrations, or API response fields; or to understand units, nullability, and rebuildability for any table |
 | [docs/DEPLOYMENT_LIFECYCLE.md](./docs/DEPLOYMENT_LIFECYCLE.md) | Before redeploying contracts to any network; defines how to archive superseded manifests and update profiles |
 | [docs/TRACEABILITY_POLICY.md](./docs/TRACEABILITY_POLICY.md) | Defines when issue numbers belong in test names, migration comments, CHANGELOG entries, and PR descriptions |
+<<<<<<< HEAD
 | [docs/CONTRACT_REFERENCE.md](./docs/CONTRACT_REFERENCE.md) | Canonical reference for every public contract method, error code, and authorization rule across all three contracts |
 | [docs/CONTRACT_SECURITY_CHECKLIST.md](./docs/CONTRACT_SECURITY_CHECKLIST.md) | Structured review prompt for contract PRs; covers authorization, arithmetic, token transfers, reentrancy, lifecycle, events, storage, and rollback |
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 
@@ -947,10 +962,13 @@ This table maps each command to the gates it satisfies. Run the commands locally
 | `npm run test:incidents --workspace=indexer` | C2, F4 |
 | `npm run migrate --workspace=indexer` | C3 |
 | `npm run migrate:check --workspace=indexer` | C3, G2, G5 |
+<<<<<<< HEAD
 | `npm ci` (from repository root) | Lockfile/workspace sync check |
 | `npm run verify:fast` | B1, B3, B4, C1, C2, D1, F3, F4 |
 | `npm run verify:full` | A1, A3, A4, A8, B1–B6, C1–C3, D1, E1–E4, F3, F4, G2, G5 |
 | `npm run test:perf` | Performance budgets (see [Performance Budgets](#performance-budgets)) |
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 

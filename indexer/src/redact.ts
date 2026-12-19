@@ -103,6 +103,7 @@ export function redactTxHash(hash: unknown): string {
 export function formatAmount(stroops: bigint | string | number): string {
   return `[${stroops.toString()} stroops]`;
 }
+<<<<<<< HEAD
 
 // ─── Failed-event payload redaction ───────────────────────────────────────────
 
@@ -238,3 +239,5 @@ function redactString(input: string): string {
 
   return out;
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

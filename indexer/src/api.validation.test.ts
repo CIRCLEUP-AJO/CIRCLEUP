@@ -364,6 +364,7 @@ test(
     assert.equal(status, 400);
   }),
 );
+<<<<<<< HEAD
 
 // ── Deprecated query parameters — migration window contract ───────────────────
 //
@@ -443,3 +444,5 @@ test(
     assert.equal(headers.sunset, undefined);
   }),
 );
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

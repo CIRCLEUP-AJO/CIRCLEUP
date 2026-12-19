@@ -12,7 +12,10 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fetchCircleData } from "../app/circles/[address]/CircleDetailClient";
+<<<<<<< HEAD
 import { fetchWithTimeout } from "../lib/fetchWithTimeout";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
@@ -81,6 +84,7 @@ describe("fetchCircleData — indexer outage detection", () => {
   });
 });
 
+<<<<<<< HEAD
 // ─── Service outage outcome mapping ──────────────────────────────────────────
 //
 // The route-level outcome for an indexer 503 must be "service_outage" — a
@@ -141,6 +145,8 @@ describe("outage recovery path rendering", () => {
   });
 });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Error message map completeness ──────────────────────────────────────────
 //
 // Verifies that every error kind that can be surfaced has a corresponding
@@ -186,6 +192,7 @@ describe("error kind distinguishability", () => {
     expect(kinds.size).toBe(5);
   });
 });
+<<<<<<< HEAD
 
 // ─── Server-rendered indexer reads: bounded timeout + retry ───────────────────
 //
@@ -328,3 +335,5 @@ describe("fetchWithTimeout — deadline, abort, and bounded retry", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

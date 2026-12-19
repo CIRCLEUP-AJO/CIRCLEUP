@@ -51,12 +51,15 @@
 //! **Stability contract:** topics and the order/types of data tuple fields are
 //! stable.  Adding a new trailing field is backwards-compatible; reordering or
 //! removing fields requires a new event name and an update to `docs/EVENTS.md`.
+<<<<<<< HEAD
 //!
 //! # Registry
 //!
 //! The registry is append-only and ordered by creation; `get_circles_paginated`
 //! pages it with an index cursor.  Ordering and cursor semantics are specified
 //! in [`registry`]; storage-growth limits in [`scalability`].
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 #![no_std]
 
@@ -71,6 +74,7 @@ use soroban_sdk::{
     Address, Bytes, BytesN, Env, Symbol, Vec,
 };
 
+<<<<<<< HEAD
 // Circle protocol constants — must match circle contract invariants exactly.
 pub const MIN_MEMBERS: u32 = 2;
 pub const MAX_MEMBERS: u32 = 256;
@@ -97,6 +101,11 @@ pub const PENALTY_BPS: i128 = 2_000;
 pub const LEDGERS_PER_DAY: u32 = 17_280;
 /// Maximum accepted duration in whole days, derived from the ledger bounds.
 pub const MAX_ROUND_DEADLINE_DAYS: u32 = MAX_ROUND_DEADLINE_LEDGERS / LEDGERS_PER_DAY;
+=======
+// Re-export circle constants so factory validation stays in sync with the
+// circle contract without hard-coding the numbers here.
+use circle::{MAX_MEMBERS, MIN_ROUND_DEADLINE_LEDGERS, MAX_ROUND_DEADLINE_LEDGERS};
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -120,6 +129,7 @@ pub enum DataKey {
     Initializing,
 }
 
+<<<<<<< HEAD
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum FactoryError {
@@ -139,6 +149,8 @@ pub enum FactoryError {
     CursorOutOfRange = 111,
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Events ───────────────────────────────────────────────────────────────────
 
 /// Topic-0 namespace shared by every event this contract publishes.
@@ -152,7 +164,11 @@ pub const EVENT_NAMESPACE: &str = "factory";
 ///
 /// Duplicate members break payout ordering and let one wallet occupy multiple
 /// rotation slots. We fail before paying deploy gas.
+<<<<<<< HEAD
 fn assert_unique_members(members: &Vec<Address>) -> Result<(), FactoryError> {
+=======
+fn assert_unique_members(members: &Vec<Address>) {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     let len = members.len();
     let mut i: u32 = 0;
     while i < len {
@@ -165,13 +181,20 @@ fn assert_unique_members(members: &Vec<Address>) -> Result<(), FactoryError> {
                 .get(j)
                 .unwrap_or_else(|| panic!("factory: member index {} out of bounds", j));
             if a == b {
+<<<<<<< HEAD
                 return Err(FactoryError::DuplicateMembers);
+=======
+                panic!("duplicate members");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
             }
             j += 1;
         }
         i += 1;
     }
+<<<<<<< HEAD
     Ok(())
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /// Validate all `create_circle` inputs before touching any state.
@@ -182,6 +205,7 @@ fn validate_create_inputs(
     members: &Vec<Address>,
     round_amount: i128,
     round_deadline_ledgers: u32,
+<<<<<<< HEAD
 ) -> Result<(), FactoryError> {
     // Member count bounds — mirrors circle contract limits exactly.
     let member_count = members.len();
@@ -194,11 +218,29 @@ fn validate_create_inputs(
 
     // Duplicate-member check.
     assert_unique_members(members)?;
+=======
+) {
+    // Member count bounds — mirrors circle contract limits exactly.
+    let member_count = members.len();
+    if member_count < 2 {
+        panic!("need at least 2 members");
+    }
+    if member_count > MAX_MEMBERS {
+        panic!("too many members");
+    }
+
+    // Duplicate-member check.
+    assert_unique_members(members);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
     // round_amount: must be strictly positive. Zero or negative would make
     // collateral and pot calculations meaningless.
     if round_amount <= 0 {
+<<<<<<< HEAD
         return Err(FactoryError::InvalidRoundAmount);
+=======
+        panic!("round_amount must be positive");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     // Overflow pre-check: the circle contract multiplies round_amount by
@@ -206,6 +248,7 @@ fn validate_create_inputs(
     // that would overflow i128 in those paths before we pay deploy gas.
     round_amount
         .checked_mul(member_count as i128)
+<<<<<<< HEAD
         .ok_or(FactoryError::PotOverflow)?;
     round_amount
         .checked_mul(PENALTY_BPS)
@@ -241,6 +284,20 @@ pub fn days_to_ledgers(days: u32) -> Result<u32, FactoryError> {
         return Err(FactoryError::DeadlineAboveMaximum);
     }
     Ok(ledgers)
+=======
+        .unwrap_or_else(|| panic!("round_amount too large: overflows pot calculation"));
+    round_amount
+        .checked_mul(circle::PENALTY_BPS)
+        .unwrap_or_else(|| panic!("round_amount too large: overflows penalty calculation"));
+
+    // Deadline bounds — must match circle contract's accepted range exactly.
+    if round_deadline_ledgers < MIN_ROUND_DEADLINE_LEDGERS {
+        panic!("round_deadline_ledgers below minimum");
+    }
+    if round_deadline_ledgers > MAX_ROUND_DEADLINE_LEDGERS {
+        panic!("round_deadline_ledgers above maximum");
+    }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 /// Build a deploy salt unique per successful `create_circle` call.
@@ -293,10 +350,17 @@ impl CircleFactory {
     /// initialized state.  Consistent with the same guard pattern used in the
     /// circle and reputation contracts.
     ///
+<<<<<<< HEAD
     /// # Contract errors
     ///
     /// - `108` — factory was already initialized.
     /// - `109` — initialization is already in progress.
+=======
+    /// # Panics
+    ///
+    /// - `"already initialized"` if called more than once
+    /// - `"initialize already in progress"` if a reentrant call is detected
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     pub fn initialize(
         env: Env,
         admin: Address,
@@ -310,9 +374,15 @@ impl CircleFactory {
 
         // Reentrancy guard: set Initializing as the very first write so that
         // any reentrant call (e.g. from a future cross-contract call added here)
+<<<<<<< HEAD
         // sees the flag and returns a typed error before observing or committing partial state.
         if env.storage().instance().has(&DataKey::Initializing) {
             env.panic_with_error(FactoryError::InitializeInProgress);
+=======
+        // sees the flag and panics before it can observe or commit partial state.
+        if env.storage().instance().has(&DataKey::Initializing) {
+            panic!("initialize already in progress");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         }
         env.storage().instance().set(&DataKey::Initializing, &true);
 
@@ -343,6 +413,7 @@ impl CircleFactory {
     /// `add_authorized_caller` all succeed.  A failure at any step rolls back
     /// the entire transaction and leaves factory state unchanged.
     ///
+<<<<<<< HEAD
     /// # Contract errors
     ///
     /// - `100` — fewer than 2 members; `101` — more than `MAX_MEMBERS`.
@@ -352,6 +423,18 @@ impl CircleFactory {
     ///
     /// Authorization, deployment, nested-contract, and storage failures remain
     /// host diagnostics and are not converted into `FactoryError` values.
+=======
+    /// # Panics
+    ///
+    /// - `"factory: create_circle called before initialize"` — factory not set up
+    /// - `"need at least 2 members"` — fewer than 2 members supplied
+    /// - `"too many members"` — more than `MAX_MEMBERS` supplied
+    /// - `"duplicate members"` — same address appears more than once
+    /// - `"round_amount must be positive"` — zero or negative amount
+    /// - `"round_amount too large: overflows pot calculation"` — would overflow i128
+    /// - `"round_deadline_ledgers below minimum"` — below `MIN_ROUND_DEADLINE_LEDGERS`
+    /// - `"round_deadline_ledgers above maximum"` — above `MAX_ROUND_DEADLINE_LEDGERS`
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     ///
     /// # Events
     ///
@@ -367,9 +450,13 @@ impl CircleFactory {
 
         // ── 1. Pure precondition validation (no state reads) ────────────────
         // All panics here leave the factory completely unchanged.
+<<<<<<< HEAD
         if let Err(error) = validate_create_inputs(&members, round_amount, round_deadline_ledgers) {
             env.panic_with_error(error);
         }
+=======
+        validate_create_inputs(&members, round_amount, round_deadline_ledgers);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
         // ── 2. Load factory config ───────────────────────────────────────────
         // Fail early if the factory was not initialized, before spending gas on
@@ -422,6 +509,7 @@ impl CircleFactory {
         // ── 5. Initialize the circle ─────────────────────────────────────────
         // Runs inside the same transaction. A panic here rolls back the deploy
         // via the host's transaction-level abort, leaving the registry clean.
+<<<<<<< HEAD
         // The factory contract itself is passed as the circle admin.  The
         // factory exposes no pause/resume (or forwarding) entrypoint and a
         // contract address can only authorize its own calls, so in practice
@@ -431,6 +519,10 @@ impl CircleFactory {
         //
         // `members` is forwarded unchanged (#873): its order is the payout
         // rotation and the creator is not inserted.
+=======
+        // The factory contract itself is passed as the circle admin so it
+        // retains pause/resume authority over every circle it deploys.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         let init_args = soroban_sdk::vec![
             &env,
             soroban_sdk::IntoVal::<Env, soroban_sdk::Val>::into_val(
@@ -463,11 +555,33 @@ impl CircleFactory {
         );
 
         // ── 7. Commit registry state (only reached on full success) ──────────
+<<<<<<< HEAD
         // Append at index `count` and bump the counter together; these are the
         // only factory state mutations in create_circle.  `registry::push`
         // rejects a count/length mismatch so the index cursor stays valid.
         registry::push(&env, &mut circles, count, circle_address.clone());
 
+=======
+        // Both writes happen together; they are the only factory state mutations
+        // in create_circle. count + 1 always equals circles.len() after this.
+        circles.push_back(circle_address.clone());
+        env.storage().instance().set(&DataKey::Circles, &circles);
+        env.storage().instance().set(&DataKey::CircleCount, &(count + 1));
+
+        // Invariant assertion: count must equal the list length.
+        // This fires only in test/debug builds via the host; in production the
+        // Soroban WASM environment optimises it away if never triggered.
+        let stored_count: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::CircleCount)
+            .unwrap_or(0);
+        let stored_len = circles.len();
+        if stored_count != stored_len {
+            panic!("factory: registry invariant violated: count != circles.len()");
+        }
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         // ── Event: factory/circle_created ────────────────────────────────────
         //
         // Emitted after all registry writes have committed so the indexer can
@@ -494,15 +608,19 @@ impl CircleFactory {
     // ── Queries ───────────────────────────────────────────────────────────────
 
     /// Returns all deployed circle addresses in creation order.
+<<<<<<< HEAD
     ///
     /// Kept unchanged for existing consumers.  The return value grows with
     /// the registry, so new integrations should use
     /// [`Self::get_circles_paginated`]; removing or bounding this getter is a
     /// breaking change that follows `docs/DEPRECATION_POLICY.md`.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     pub fn get_circles(env: Env) -> Vec<Address> {
         registry::load(&env)
     }
 
+<<<<<<< HEAD
     /// Returns at most `limit` circle addresses starting at index `cursor`,
     /// in creation order.
     ///
@@ -522,6 +640,8 @@ impl CircleFactory {
         registry::page(&env, cursor, limit)
     }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     /// Returns the total number of deployed circles.
     ///
     /// Always equals `get_circles().len()` — the two are written atomically.
@@ -634,6 +754,8 @@ mod tests {
         let s = setup_factory(&env);
         assert_eq!(s.client.get_circle_count(), 0);
         assert!(s.client.get_circles().is_empty());
+<<<<<<< HEAD
+=======
     }
 
     #[test]
@@ -651,6 +773,180 @@ mod tests {
         let id = env.register_contract(None, CircleFactory);
         let client = CircleFactoryClient::new(&env, &id);
         let admin = Address::generate(&env);
+        let rep   = Address::generate(&env);
+        let usdc  = Address::generate(&env);
+        let wasm_hash: BytesN<32> = BytesN::from_array(&env, &[0u8; 32]);
+        client.initialize(&admin, &wasm_hash, &rep, &usdc);
+        assert_eq!(
+            client.get_reputation_contract(),
+            rep,
+            "get_reputation_contract must return the address set at initialize"
+        );
+    }
+
+    #[test]
+    fn test_get_circle_wasm_hash() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        let client = CircleFactoryClient::new(&env, &id);
+        let admin = Address::generate(&env);
+        let rep   = Address::generate(&env);
+        let usdc  = Address::generate(&env);
+        let wasm_hash: BytesN<32> = BytesN::from_array(&env, &[0xabu8; 32]);
+        client.initialize(&admin, &wasm_hash, &rep, &usdc);
+        assert_eq!(
+            client.get_circle_wasm_hash(),
+            wasm_hash,
+            "get_circle_wasm_hash must return the hash set at initialize"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn test_get_reputation_contract_before_init_panics() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        CircleFactoryClient::new(&env, &id).get_reputation_contract();
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn test_get_circle_wasm_hash_before_init_panics() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        CircleFactoryClient::new(&env, &id).get_circle_wasm_hash();
+    }
+
+    #[test]
+    fn test_all_getters_return_configured_values() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        let client = CircleFactoryClient::new(&env, &id);
+        let admin     = Address::generate(&env);
+        let rep       = Address::generate(&env);
+        let usdc      = Address::generate(&env);
+        let wasm_hash: BytesN<32> = BytesN::from_array(&env, &[0x42u8; 32]);
+        client.initialize(&admin, &wasm_hash, &rep, &usdc);
+        assert_eq!(client.get_admin(),                admin,     "admin");
+        assert_eq!(client.get_usdc_token(),           usdc,      "usdc_token");
+        assert_eq!(client.get_reputation_contract(),  rep,       "reputation_contract");
+        assert_eq!(client.get_circle_wasm_hash(),     wasm_hash, "circle_wasm_hash");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
+    }
+
+    #[test]
+    fn test_get_admin_and_usdc_token() {
+        let env = Env::default();
+        let s = setup_factory(&env);
+        assert_eq!(s.client.get_admin(), s.admin);
+        assert_eq!(s.client.get_usdc_token(), s.usdc);
+    }
+
+    #[test]
+    fn test_get_reputation_contract() {
+        let env = Env::default();
+        let s = setup_factory(&env);
+        let admin2 = Address::generate(&env);
+        s.client.initialize(&admin2, &s.wasm_hash, &Address::generate(&env), &Address::generate(&env));
+    }
+
+    /// The reentrancy guard (DataKey::Initializing) is set before any other
+    /// storage write in `initialize`.  A second call that arrives while the
+    /// first is still in progress must panic with "initialize already in
+    /// progress" rather than proceeding and observing partial state.
+    ///
+    /// In the test environment we simulate this by manually setting the
+    /// Initializing flag via `as_contract` before calling initialize on a
+    /// fresh (un-initialized) factory instance.
+    #[test]
+    #[should_panic(expected = "initialize already in progress")]
+    fn test_initialize_reentrancy_guard_fires() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        let client = CircleFactoryClient::new(&env, &id);
+
+        // Simulate a reentrant call landing mid-initialize by pre-setting the flag.
+        env.as_contract(&id, || {
+            env.storage()
+                .instance()
+                .set(&DataKey::Initializing, &true);
+        });
+
+        let admin = Address::generate(&env);
+        let wh: BytesN<32> = BytesN::from_array(&env, &[0u8; 32]);
+        // Must panic: Initializing flag is already set.
+        client.initialize(&admin, &wh, &Address::generate(&env), &Address::generate(&env));
+    }
+
+    /// After a failed initialize (reentrancy panic) the Admin key must remain
+    /// absent, confirming that the guard fires before any committed state.
+    #[test]
+    fn test_initialize_reentrancy_guard_leaves_no_admin_state() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        let client = CircleFactoryClient::new(&env, &id);
+
+        env.as_contract(&id, || {
+            env.storage()
+                .instance()
+                .set(&DataKey::Initializing, &true);
+        });
+
+        let admin = Address::generate(&env);
+        let wh: BytesN<32> = BytesN::from_array(&env, &[0u8; 32]);
+        let result = client.try_initialize(
+            &admin, &wh, &Address::generate(&env), &Address::generate(&env),
+        );
+        assert!(result.is_err(), "initialize with Initializing flag set must fail");
+
+        // Admin key must not have been written.
+        let admin_result = client.try_get_admin();
+        assert!(
+            admin_result.is_err(),
+            "Admin key must be absent after a reentrancy-guard failure"
+        );
+    }
+
+    #[test]
+    fn test_initial_circle_count_is_zero() {
+        let env = Env::default();
+        let s = setup_factory(&env);
+        assert_eq!(s.client.get_circle_count(), 0);
+        assert!(s.client.get_circles().is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn test_get_admin_before_init_panics() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        CircleFactoryClient::new(&env, &id).get_admin();
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn test_get_usdc_token_before_init_panics() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        CircleFactoryClient::new(&env, &id).get_usdc_token();
+    }
+
+    #[test]
+    fn test_initialize_records_auth_for_admin() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let id = env.register_contract(None, CircleFactory);
+        let client = CircleFactoryClient::new(&env, &id);
+        let admin = Address::generate(&env);
+<<<<<<< HEAD
         let rep   = Address::generate(&env);
         let usdc  = Address::generate(&env);
         let wasm_hash: BytesN<32> = BytesN::from_array(&env, &[0u8; 32]);
@@ -822,6 +1118,8 @@ mod tests {
         let id = env.register_contract(None, CircleFactory);
         let client = CircleFactoryClient::new(&env, &id);
         let admin = Address::generate(&env);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         let wh: BytesN<32> = BytesN::from_array(&env, &[0u8; 32]);
         client.initialize(&admin, &wh, &Address::generate(&env), &Address::generate(&env));
         assert_eq!(client.get_admin(), admin);
@@ -830,10 +1128,15 @@ mod tests {
     // ── validate_create_inputs ────────────────────────────────────────────────
 
     #[test]
+<<<<<<< HEAD
+=======
+    #[should_panic(expected = "need at least 2 members")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_validate_rejects_single_member() {
         let env = Env::default();
         let mut m = Vec::new(&env);
         m.push_back(Address::generate(&env));
+<<<<<<< HEAD
         assert_eq!(
             validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS),
             Err(FactoryError::TooFewMembers)
@@ -861,6 +1164,29 @@ mod tests {
     }
 
     #[test]
+=======
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "need at least 2 members")]
+    fn test_validate_rejects_empty_members() {
+        let env = Env::default();
+        let m = Vec::new(&env);
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "too many members")]
+    fn test_validate_rejects_too_many_members() {
+        let env = Env::default();
+        let m = make_members(&env, MAX_MEMBERS + 1);
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate members")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_validate_rejects_duplicate_members() {
         let env = Env::default();
         let a = Address::generate(&env);
@@ -868,6 +1194,7 @@ mod tests {
         m.push_back(a.clone());
         m.push_back(Address::generate(&env));
         m.push_back(a);
+<<<<<<< HEAD
         assert_eq!(
             validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS),
             Err(FactoryError::DuplicateMembers)
@@ -912,12 +1239,48 @@ mod tests {
             validate_create_inputs(&m, 1_000_000, MAX_ROUND_DEADLINE_LEDGERS + 1),
             Err(FactoryError::DeadlineAboveMaximum)
         );
+=======
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "round_amount must be positive")]
+    fn test_validate_rejects_zero_round_amount() {
+        let env = Env::default();
+        let m = make_members(&env, 2);
+        validate_create_inputs(&m, 0, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "round_amount must be positive")]
+    fn test_validate_rejects_negative_round_amount() {
+        let env = Env::default();
+        let m = make_members(&env, 2);
+        validate_create_inputs(&m, -1, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "round_deadline_ledgers below minimum")]
+    fn test_validate_rejects_deadline_below_minimum() {
+        let env = Env::default();
+        let m = make_members(&env, 2);
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS - 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "round_deadline_ledgers above maximum")]
+    fn test_validate_rejects_deadline_above_maximum() {
+        let env = Env::default();
+        let m = make_members(&env, 2);
+        validate_create_inputs(&m, 1_000_000, MAX_ROUND_DEADLINE_LEDGERS + 1);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     #[test]
     fn test_validate_accepts_boundary_deadlines() {
         let env = Env::default();
         let m = make_members(&env, 2);
+<<<<<<< HEAD
         validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS).unwrap();
         validate_create_inputs(&m, 1_000_000, MAX_ROUND_DEADLINE_LEDGERS).unwrap();
     }
@@ -992,20 +1355,33 @@ mod tests {
         );
         assert_eq!(s.client.get_circle_count(), 0);
         assert!(s.client.get_circles().is_empty());
+=======
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS);
+        validate_create_inputs(&m, 1_000_000, MAX_ROUND_DEADLINE_LEDGERS);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     #[test]
     fn test_validate_accepts_max_members_at_boundary() {
         let env = Env::default();
         let m = make_members(&env, MAX_MEMBERS);
+<<<<<<< HEAD
         validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS).unwrap();
     }
 
     #[test]
+=======
+        validate_create_inputs(&m, 1_000_000, MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "round_amount too large: overflows pot calculation")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_validate_rejects_round_amount_overflow() {
         let env = Env::default();
         let m = make_members(&env, 2);
         // i128::MAX / 1 = i128::MAX — multiplied by member_count(2) overflows
+<<<<<<< HEAD
         assert_eq!(
             validate_create_inputs(&m, i128::MAX, MIN_ROUND_DEADLINE_LEDGERS),
             Err(FactoryError::PotOverflow)
@@ -1020,6 +1396,9 @@ mod tests {
             validate_create_inputs(&m, i128::MAX / 1_000, MIN_ROUND_DEADLINE_LEDGERS),
             Err(FactoryError::PenaltyOverflow)
         );
+=======
+        validate_create_inputs(&m, i128::MAX, MIN_ROUND_DEADLINE_LEDGERS);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     // ── assert_unique_members (unit) ──────────────────────────────────────────
@@ -1028,10 +1407,18 @@ mod tests {
     fn test_assert_unique_members_accepts_distinct() {
         let env = Env::default();
         let m = make_members(&env, 3);
+<<<<<<< HEAD
         assert_eq!(assert_unique_members(&m), Ok(()));
     }
 
     #[test]
+=======
+        assert_unique_members(&m);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate members")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_assert_unique_members_rejects_duplicates() {
         let env = Env::default();
         let a = Address::generate(&env);
@@ -1039,7 +1426,11 @@ mod tests {
         m.push_back(a.clone());
         m.push_back(Address::generate(&env));
         m.push_back(a);
+<<<<<<< HEAD
         assert_eq!(assert_unique_members(&m), Err(FactoryError::DuplicateMembers));
+=======
+        assert_unique_members(&m);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     // ── derive_circle_salt (unit) ─────────────────────────────────────────────
@@ -1258,6 +1649,10 @@ mod tests {
     }
 
     #[test]
+<<<<<<< HEAD
+=======
+    #[should_panic(expected = "duplicate members")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_create_circle_rejects_duplicate_members() {
         let env = Env::default();
         let s = setup_factory(&env);
@@ -1265,6 +1660,7 @@ mod tests {
         let mut m = Vec::new(&env);
         m.push_back(a.clone());
         m.push_back(a);
+<<<<<<< HEAD
         let result = s.client.try_create_circle(
             &Address::generate(&env), &m, &1_000_000i128, &MIN_ROUND_DEADLINE_LEDGERS,
         );
@@ -1272,19 +1668,37 @@ mod tests {
     }
 
     #[test]
+=======
+        s.client.create_circle(
+            &Address::generate(&env), &m, &1_000_000i128, &MIN_ROUND_DEADLINE_LEDGERS,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "round_amount must be positive")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_create_circle_rejects_zero_round_amount() {
         let env = Env::default();
         let s = setup_factory(&env);
         let m = make_members(&env, 2);
+<<<<<<< HEAD
         let result = s.client.try_create_circle(&Address::generate(&env), &m, &0i128, &MIN_ROUND_DEADLINE_LEDGERS);
         assert!(result.is_err(), "zero round amount must fail");
     }
 
     #[test]
+=======
+        s.client.create_circle(&Address::generate(&env), &m, &0i128, &MIN_ROUND_DEADLINE_LEDGERS);
+    }
+
+    #[test]
+    #[should_panic(expected = "round_deadline_ledgers below minimum")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_create_circle_rejects_deadline_below_min() {
         let env = Env::default();
         let s = setup_factory(&env);
         let m = make_members(&env, 2);
+<<<<<<< HEAD
         let result = s.client.try_create_circle(
             &Address::generate(&env), &m, &1_000_000i128, &(MIN_ROUND_DEADLINE_LEDGERS - 1),
         );
@@ -1292,14 +1706,29 @@ mod tests {
     }
 
     #[test]
+=======
+        s.client.create_circle(
+            &Address::generate(&env), &m, &1_000_000i128, &(MIN_ROUND_DEADLINE_LEDGERS - 1),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "round_deadline_ledgers above maximum")]
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     fn test_create_circle_rejects_deadline_above_max() {
         let env = Env::default();
         let s = setup_factory(&env);
         let m = make_members(&env, 2);
+<<<<<<< HEAD
         let result = s.client.try_create_circle(
             &Address::generate(&env), &m, &1_000_000i128, &(MAX_ROUND_DEADLINE_LEDGERS + 1),
         );
         assert!(result.is_err(), "deadline above max must fail");
+=======
+        s.client.create_circle(
+            &Address::generate(&env), &m, &1_000_000i128, &(MAX_ROUND_DEADLINE_LEDGERS + 1),
+        );
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     // ── Registry integrity: count == circles.len() always ────────────────────
@@ -1344,11 +1773,19 @@ mod tests {
         // salt-differ test above. The registry itself never deduplicates by
         // member set; uniqueness is enforced at the salt level.
         // Here we just confirm unique_members still works after batch rejects.
+<<<<<<< HEAD
         assert_unique_members(&m).unwrap();
 
         // Confirm idempotency: a second call on the same members doesn't panic
         // in assert_unique_members (no false-positive after first call).
         assert_unique_members(&m).unwrap();
+=======
+        assert_unique_members(&m);
+
+        // Confirm idempotency: a second call on the same members doesn't panic
+        // in assert_unique_members (no false-positive after first call).
+        assert_unique_members(&m);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
 
     // ── Failed create leaves factory state unchanged ──────────────────────────
@@ -1364,6 +1801,7 @@ mod tests {
         let result = s.client.try_create_circle(
             &Address::generate(&env), &m, &0i128, &MIN_ROUND_DEADLINE_LEDGERS,
         );
+<<<<<<< HEAD
         let Err(Ok(sdk_error)) = result else {
             panic!("expected a typed FactoryError for zero round_amount");
         };
@@ -1371,6 +1809,9 @@ mod tests {
             FactoryError::try_from(sdk_error).expect("must be a typed FactoryError"),
             FactoryError::InvalidRoundAmount
         );
+=======
+        assert!(result.is_err(), "expected error for zero round_amount");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         assert_eq!(s.client.get_circle_count(), 0);
         assert!(s.client.get_circles().is_empty());
     }

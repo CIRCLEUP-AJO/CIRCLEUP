@@ -463,7 +463,11 @@ describe("IndexerClient transport", () => {
   });
 
   it("passes an AbortSignal to fetch", async () => {
+<<<<<<< HEAD
     const mockFetch = mockOk(circlesPage());
+=======
+    const mockFetch = mockOk({ circles: [] });
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     vi.stubGlobal("fetch", mockFetch);
 
     await new IndexerClient(BASE_CONFIG).getCircles();
@@ -525,7 +529,11 @@ describe("IndexerClient transport", () => {
   });
 
   it("does not call fetch when the caller's signal is already aborted", async () => {
+<<<<<<< HEAD
     const mockFetch = mockOk(circlesPage());
+=======
+    const mockFetch = mockOk({ circles: [] });
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     vi.stubGlobal("fetch", mockFetch);
     const controller = new AbortController();
     controller.abort();
@@ -628,6 +636,7 @@ describe("IndexerClient transport", () => {
     expect(new IndexerError("x", 500, "u").kind).toBe("http");
   });
 });
+<<<<<<< HEAD
 
 describe("read correlation and bounded history", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -654,3 +663,5 @@ describe("read correlation and bounded history", () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

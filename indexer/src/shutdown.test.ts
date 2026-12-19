@@ -12,6 +12,7 @@
  *     and does NOT re-throw — the caller is never impacted.
  *  7. getIndexerMetrics() is a non-destructive snapshot read (idempotent).
  *  8. Multiple interleaved success/failure handlers accumulate metrics correctly.
+<<<<<<< HEAD
  *  9. Repeated stopIndexer() calls are idempotent — the second call resolves
  *     promptly without re-entering teardown.
  * 10. stopIndexer() with an AbortSignal that fires before in-flight work
@@ -20,6 +21,13 @@
  *     allowing in-flight requests to complete before the socket is destroyed.
  * 12. Phase tracking: the ShutdownPhase type is declared and transitions
  *     follow the expected not_started → poller → http → pool → complete order.
+=======
+ *
+ * Env vars required by config.ts are set before any module is imported so the
+ * assertEnvVars() boot-time check passes without a real .env file.  The values
+ * are fake but syntactically valid — they are never used in these tests because
+ * no RPC or DB call is made.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 
 // ── Minimal env bootstrap ─────────────────────────────────────────────────────
@@ -35,7 +43,10 @@ process.env.USDC_ADDRESS           = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+<<<<<<< HEAD
 import * as http from "node:http";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   stopIndexer,
   isIndexerRunning,
@@ -173,6 +184,7 @@ describe("getIndexerMetrics", () => {
     assert.equal(snap1.pollCyclesCompleted, snap2.pollCyclesCompleted);
   });
 });
+<<<<<<< HEAD
 
 // ─── Repeated stopIndexer calls (idempotency under repeated signals) ──────────
 //
@@ -662,3 +674,5 @@ describe("PostgreSQL pool shutdown (#935)", () => {
     );
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

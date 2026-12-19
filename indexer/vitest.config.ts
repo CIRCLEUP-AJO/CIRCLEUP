@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
+<<<<<<< HEAD
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
@@ -13,5 +14,7 @@ export default defineConfig({
         lines: 70,
       },
     },
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
 });

@@ -5,12 +5,19 @@
  * / invalid failures are not presented as retryable network outages — the user
  * gets a clear message and a way back instead.
  */
+<<<<<<< HEAD
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import CircleError from "../app/circles/[address]/error.tsx";
 import ReputationError from "../app/reputation/[address]/error.tsx";
 import { classifyRouteError, isAddressLike } from "../lib/route-errors.ts";
+=======
+import { describe, it, expect } from "vitest";
+import { render, screen } from "@testing-library/react";
+
+import CircleError from "../app/circles/[address]/error.tsx";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 describe("circles/[address] error boundary", () => {
   it("offers 'Try again' for a likely indexer outage", () => {
@@ -54,6 +61,7 @@ describe("circles/[address] error boundary", () => {
     ).not.toBeInTheDocument();
   });
 });
+<<<<<<< HEAD
 
 describe("reputation/[address] error boundary", () => {
   it("offers 'Try again' for a likely indexer outage", () => {
@@ -198,3 +206,5 @@ describe("dynamic route loaders", () => {
     expect(result.status).toBe(200);
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

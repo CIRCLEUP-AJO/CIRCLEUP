@@ -26,11 +26,14 @@ Covered endpoints: `GET /circles` (list), `GET /circles/:address` (detail),
 `GET /members/:member/contributions` (history), `GET /reputation/:member`,
 `GET /circles/:address/audit`, `GET /health`, `GET /indexer/state`.
 
+<<<<<<< HEAD
 Not covered (operator/download endpoints, documented in their modules):
 `GET /circles/:address/export.csv` (column contract in `indexer/src/csvExport.ts`
 — columns are only ever appended) and `GET /circles/:address/reconciliation`
 (diagnostic report shape in `indexer/src/circleReconciliation.ts`).
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ## Wire types
 
 The TypeScript interfaces in `sdk/src/types.ts` describe *meaning*; the
@@ -39,6 +42,7 @@ schemas describe the *wire*. They differ where Postgres serialisation does:
 | Wire type | Used for | Accepted JSON |
 |-----------|----------|---------------|
 | `stroops` | Monetary amounts (NUMERIC) | Decimal integer **string** only. A JSON number is a breaking change — it loses precision above 2^53. |
+<<<<<<< HEAD
 | `uint_string` | Persisted BIGINT columns — row-level ledger sequences, `round_deadline_ledgers` | Non-negative decimal integer **string** only. |
 | `integer` | Counts, indices, order positions, page metadata, and ledgers the API computes or converts (`latestLedger`, `lastLedger`, `deadline_ledger`, `deadlineLedger`, activity `ledger`) | JSON number (safe integer). The API converts with `toSafeInteger`, which fails rather than rounds. |
 | `bigint` | *Legacy* — no built-in schema uses it since issue #897 | Number *or* decimal string. Kept only so external schemas keep compiling. |
@@ -83,6 +87,13 @@ so it neither rescans earlier rows nor shifts when rows are inserted.
   `iterateCircleActivityByCursor`. Implementation:
   `indexer/src/historyCursor.ts`.
 
+=======
+| `bigint` | Ledger sequences, `round_deadline_ledgers` (BIGINT) | Non-negative integer as a decimal string *or* a JSON number. Postgres BIGINT columns arrive as strings; values computed in JS arrive as numbers. |
+| `integer` | Counts, indices, order positions | JSON number (safe integer). `COUNT(*)` must be converted with `Number()` before serialising. |
+| `timestamp` | TIMESTAMPTZ columns | ISO-8601 string. |
+| `record` | `eventCounts`, `circlesByStatus` | Object whose keys are data, not contract. |
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ## Compatible changes (no coordinated release)
 
 These may ship in the indexer alone. Clients ignore what they do not read.

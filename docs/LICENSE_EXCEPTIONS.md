@@ -1,7 +1,11 @@
 # License Exceptions
 
 This file records explicit exceptions to the default license policy defined in
+<<<<<<< HEAD
 `scripts/license-inventory.sh` and `contracts/deny.toml`.
+=======
+`scripts/license-inventory.sh`.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ## Policy summary
 
@@ -13,6 +17,7 @@ Prohibited: `GPL-*`, `LGPL-*`, `AGPL-*`, `CC-BY-NC-*`, `BUSL-1.1`,
 
 ## Exceptions
 
+<<<<<<< HEAD
 | Package | License | Workspace | Reviewer | Date | Owner | Review by | Justification |
 |---------|---------|-----------|----------|------|-------|-----------|---------------|
 | _(none)_ | | | | | | | |
@@ -23,12 +28,18 @@ which it must be re-reviewed (no more than 90 days after it is added). An
 exception whose `Review by` date has passed fails the scheduled dependency
 audit (`.github/workflows/dependency-audit.yml`, Issue #977) until it is
 re-reviewed and the date is extended or the exception is removed.
+=======
+| Package | License | Workspace | Reviewer | Date | Justification |
+|---------|---------|-----------|----------|------|---------------|
+| _(none)_ | | | | | |
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ## Adding an exception
 
 1. Run `bash scripts/license-inventory.sh` and identify the package and SPDX
    identifier.
 2. Verify the license text in the package's source repository.
+<<<<<<< HEAD
 3. Add a row above with the reviewer, the date, an **owner**, a **review-by
    date no more than 90 days out**, and a one-line justification (e.g.
    "dev-only dependency, not distributed in production build").
@@ -44,3 +55,9 @@ re-reviewed and the date is extended or the exception is removed.
 Advisory (security) exceptions are tracked separately in
 `.github/audit-ignore.json` and follow the same time-bounded rules — see
 `docs/DEPENDENCY_AUDIT.md`.
+=======
+3. Add a row above with your name, the review date, and a one-line
+   justification (e.g. "dev-only dependency, not distributed in production
+   build").
+4. Have the exception reviewed by a second contributor before merging.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

@@ -32,11 +32,17 @@
  * detect a stuck or lagging indexer before users notice stale data.
  */
 
+<<<<<<< HEAD
 import * as StellarSdk from "@stellar/stellar-sdk";
 const { xdr, scValToNative, Contract } = StellarSdk;
 const SorobanRpc = (StellarSdk as any).rpc ?? (StellarSdk as any).SorobanRpc;
 import type { MigrationHealth } from "./db/migrate";
 import { query, getPoolStats, PoolSaturationError, getConnectionSecurityReport } from "./db/pool";
+=======
+import { SorobanRpc, xdr, scValToNative, Contract } from "@stellar/stellar-sdk";
+import type { MigrationHealth } from "./db/migrate";
+import { query } from "./db/pool";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { isUndefinedTable, summarizeOpenEventFailures } from "./eventFailures";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -48,6 +54,7 @@ export interface ComponentHealth {
   details?: Record<string, unknown>;
 }
 
+<<<<<<< HEAD
 export interface LivenessReport {
   status: "ok" | "error";
   probe: "liveness";
@@ -109,12 +116,17 @@ export const HEALTHCHECK_COMMAND =
   `node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'${READINESS_PATH}')` +
   `.then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 export interface HealthReport {
   status: "ok" | "degraded";
   serviceStatus: "healthy" | "degraded" | "unavailable";
   timestamp: string;
+<<<<<<< HEAD
   liveness: LivenessReport;
   readiness: ReadinessReport;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   db: ComponentHealth;
   rpc: ComponentHealth;
   indexerLag: ComponentHealth;
@@ -208,6 +220,7 @@ export async function checkDbConnectivity(): Promise<ComponentHealth> {
   const start = Date.now();
   try {
     await withTimeout(query("SELECT 1"), HEALTH_TIMEOUT_MS);
+<<<<<<< HEAD
     const stats = getPoolStats();
     const security = getConnectionSecurityReport();
     // Report saturation as degraded even when the SELECT 1 succeeds, so a
@@ -245,13 +258,25 @@ export async function checkDbConnectivity(): Promise<ComponentHealth> {
         saturated: isSaturation,
         connectionSecurity: security,
       },
+=======
+    return { status: "ok", latencyMs: Date.now() - start };
+  } catch (err) {
+    return {
+      status: "error",
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : String(err),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     };
   }
 }
 
 /** Verify the Soroban RPC is reachable and returns the latest ledger. */
 export async function checkRpcConnectivity(
+<<<<<<< HEAD
   rpc: any,
+=======
+  rpc: SorobanRpc.Server,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ): Promise<ComponentHealth & { latestLedger?: number }> {
   const start = Date.now();
   try {
@@ -478,7 +503,11 @@ interface DbCircleRow {
  * RPC rate limit, or the contract was deployed on a different network).
  */
 async function readOnChainRound(
+<<<<<<< HEAD
   rpc: any,
+=======
+  rpc: SorobanRpc.Server,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   circleAddress: string,
 ): Promise<number | null> {
   try {
@@ -554,7 +583,11 @@ async function readOnChainRound(
  * schema/DB state.
  */
 export async function checkContractStateDrift(
+<<<<<<< HEAD
   rpc: any,
+=======
+  rpc: SorobanRpc.Server,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   rpcStatus: "ok" | "degraded" | "error",
 ): Promise<ComponentHealth> {
   const start = Date.now();
@@ -663,7 +696,11 @@ export async function runAllHealthChecks({
   usdcAddress,
   cachedMigrationHealth = null,
 }: {
+<<<<<<< HEAD
   rpc: any;
+=======
+  rpc: SorobanRpc.Server;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   usdcAddress: string;
   cachedMigrationHealth?: MigrationHealth | null;
 }): Promise<HealthReport> {
@@ -718,6 +755,7 @@ export async function runAllHealthChecks({
       ? latestLedgerForDiagnostics - lastIndexedLedger
       : null;
 
+<<<<<<< HEAD
   const liveness = checkLiveness(false);
   const schemaState = typeof schema.details?.state === "string" ? (schema.details.state as string) : undefined;
   const schemaSafe =
@@ -748,12 +786,17 @@ export async function runAllHealthChecks({
       : undefined,
   };
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return {
     status: overallOk ? "ok" : "degraded",
     serviceStatus,
     timestamp: new Date().toISOString(),
+<<<<<<< HEAD
     liveness,
     readiness,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     db,
     rpc: rpcComponent,
     indexerLag,
@@ -776,6 +819,7 @@ export async function runAllHealthChecks({
     },
   };
 }
+<<<<<<< HEAD
 
 /**
  * Evaluates process liveness without touching external dependencies.
@@ -905,3 +949,5 @@ export async function checkReadiness(options: {
 export function readinessHttpStatus(report: ReadinessReport): 200 | 503 {
   return report.ready ? 200 : 503;
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

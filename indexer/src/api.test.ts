@@ -79,6 +79,7 @@ test("member contributions endpoint includes totalAmount and hasMore in response
   assert.match(source, /totalAmount/);
   assert.match(source, /hasMore/);
 });
+<<<<<<< HEAD
 
 test("member circles endpoint is documented in module header (#dashboard)", async () => {
   const fs = await import("node:fs");
@@ -183,3 +184,5 @@ test("non-deprecated routes do not emit deprecation headers (#149)", async () =>
   const liveBlock = source.slice(source.indexOf('app.get("/health/live"'));
   assert.doesNotMatch(liveBlock.slice(0, 400), /markDeprecated/);
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

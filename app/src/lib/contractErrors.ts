@@ -108,6 +108,7 @@ export type ContractErrorCode =
   | "TX_FAILED_ON_CHAIN"
   | "TX_BAD_SEQ"
   | "TX_INSUFFICIENT_FEE"
+<<<<<<< HEAD
   // ── Duplicate / ambiguous submission (appended for Issue #921) ───────────
   // The outcome of a write is unknown (client timeout, dropped RPC response,
   // or a duplicate attempt rejected by the contract's guard).  Callers must
@@ -116,6 +117,8 @@ export type ContractErrorCode =
   | "TX_STATUS_UNKNOWN"
   | "TX_DUPLICATE_ATTEMPT"
   | "TX_STATUS_UNAVAILABLE"
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── Fallback ──────────────────────────────────────────────────────────────
   | "UNKNOWN";
 
@@ -244,9 +247,12 @@ export interface ExecutionError {
     | "TX_FAILED_ON_CHAIN"
     | "TX_BAD_SEQ"
     | "TX_INSUFFICIENT_FEE"
+<<<<<<< HEAD
     | "TX_STATUS_UNKNOWN"
     | "TX_DUPLICATE_ATTEMPT"
     | "TX_STATUS_UNAVAILABLE"
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   >;
   readonly message: string;
   readonly raw?: string;
@@ -321,7 +327,11 @@ const USER_MESSAGES: Record<ContractErrorCode, string> = {
   STATE_WRONG_STATUS:
     "This action is not available in the circle's current state.",
   STATE_CIRCLE_PAUSED:
+<<<<<<< HEAD
     "This circle is currently paused. All fund-moving operations are suspended until its admin resumes it. Circle data stays readable, and round deadlines keep counting down while paused.",
+=======
+    "This circle is currently paused. All fund-moving operations are suspended until an admin resumes it.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   STATE_ALREADY_CLOSED:
     "This circle has already been closed and settled.",
   STATE_ROUND_NOT_COMPLETE:
@@ -353,7 +363,11 @@ const USER_MESSAGES: Record<ContractErrorCode, string> = {
   NETWORK_ERROR:
     "A network error occurred. Check your internet connection and try again.",
   NETWORK_TIMEOUT:
+<<<<<<< HEAD
     "Confirmation observation timed out. The transaction may still confirm. Open Recent transactions to check its hash before considering another write.",
+=======
+    "The transaction timed out waiting for confirmation. If you don't see the transaction on Stellar Expert, please try again.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   NETWORK_RPC_UNAVAILABLE:
     "The Stellar RPC is temporarily unavailable. Please try again in a moment. If the problem persists, contact support.",
 
@@ -368,6 +382,7 @@ const USER_MESSAGES: Record<ContractErrorCode, string> = {
   TX_INSUFFICIENT_FEE:
     "The network fee was too low. Please try again — the fee will be recalculated automatically.",
 
+<<<<<<< HEAD
   // Duplicate / ambiguous submission (Issue #921)
   TX_STATUS_UNKNOWN:
     "We could not confirm whether your transaction was accepted. Do not submit it again — " +
@@ -379,6 +394,8 @@ const USER_MESSAGES: Record<ContractErrorCode, string> = {
     "The transaction status endpoint is unavailable, so the outcome is unknown. " +
     "Do not submit the action again — wait a moment, then look up the transaction by its hash or refresh the circle state.",
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // Unknown
   UNKNOWN:
     "An unexpected error occurred. Please try again or contact support if the problem persists.",
@@ -486,6 +503,7 @@ export function parseContractError(
     return { kind: "execution", code: "TX_INSUFFICIENT_FEE", message: USER_MESSAGES.TX_INSUFFICIENT_FEE, raw: str };
   }
 
+<<<<<<< HEAD
   // ── 2.6. Duplicate / ambiguous submission (Issue #921) ───────────────────
   //
   // A duplicate attempt is rejected by the contract's duplicate guard (e.g.
@@ -525,6 +543,8 @@ export function parseContractError(
     return { kind: "execution", code: "TX_STATUS_UNKNOWN", message: USER_MESSAGES.TX_STATUS_UNKNOWN, raw: str };
   }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // ── 3. Network / RPC errors ───────────────────────────────────────────────
   if (
     lower === "timeout" ||
@@ -705,9 +725,12 @@ export function isExecutionError(e: ContractAppError): e is ExecutionError {
 export function isUnknownError(e: ContractAppError): e is UnknownError {
   return e.kind === "unknown";
 }
+<<<<<<< HEAD
 
 /** Runtime validation: TypeScript types alone do not make provider objects safe. */
 export function safeContractError(error: ContractAppError): ContractAppError {
   if (!Object.prototype.hasOwnProperty.call(USER_MESSAGES, error.code)) return parseContractError('');
   return { kind: ['validation','authorization','state','deadline','token','wallet','network','execution','unknown'].includes(error.kind) ? error.kind : 'unknown', code: error.code, message: USER_MESSAGES[error.code] } as ContractAppError;
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

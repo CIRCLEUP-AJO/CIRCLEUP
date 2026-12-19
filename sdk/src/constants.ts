@@ -51,6 +51,7 @@ export const BPS_DENOM = 10_000;
 export const INDEXER_DEFAULT_PAGE_SIZE = 20;
 export const INDEXER_MAX_PAGE_SIZE = 100;
 
+<<<<<<< HEAD
 /**
  * Largest page `CircleFactory.get_circles_paginated` returns (mirrors
  * `circle_factory::MAX_PAGE_SIZE`). Larger limits are clamped on-chain.
@@ -267,6 +268,8 @@ export const PROTOCOL_PARAMETERS_INVENTORY: readonly ProtocolParameterDefinition
   },
 ] as const;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Network config helpers ───────────────────────────────────────────────────
 
 /** Identifies which Stellar network to target. */
@@ -340,6 +343,7 @@ export function isValidNetwork(value: string): value is NetworkName {
   return value === "testnet" || value === "mainnet";
 }
 
+<<<<<<< HEAD
 // ─── Network identity (issue #903) ────────────────────────────────────────────
 //
 // A client's network identity is the pair (network name, passphrase). The
@@ -499,6 +503,8 @@ export function resolveNetworkIdentity(input: NetworkIdentityInput): NetworkIden
   });
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ─── Block explorer links ─────────────────────────────────────────────────────
 
 /** Host prefix shared by every Stellar Expert explorer URL. */

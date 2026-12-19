@@ -292,6 +292,16 @@ export function normalizeStatus(raw: string): CircleLifecycleStatus | undefined 
   return valid.find((status) => status.toLowerCase() === lower);
 }
 
+<<<<<<< HEAD
+=======
+export function normalizeStatus(raw: string): CircleLifecycleStatus | undefined {
+  if (!raw) return undefined;
+  const valid: CircleLifecycleStatus[] = ["Pending", "Active", "Completed", "Cancelled", "Closed"];
+  const lower = raw.trim().toLowerCase();
+  return valid.find((s) => s.toLowerCase() === lower);
+}
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 export function assertValidStatus(raw: string): CircleLifecycleStatus {
   const norm = normalizeStatus(raw);
   if (!norm) {

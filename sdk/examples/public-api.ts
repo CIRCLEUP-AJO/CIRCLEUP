@@ -32,6 +32,7 @@ import {
   type CircleUpConfig,
   type NetworkConfig,
   type StateSnapshot,
+<<<<<<< HEAD
   // Deprecated symbol verification (issue #909 — planned removal in 0.4.0)
   type CircleDetailResponse,
   // Stability documentation types (issue #1093)
@@ -53,6 +54,10 @@ export type PublicApiStabilityCheck = ApiStability;
 /** One row of the documented public surface inventory. */
 export type PublicApiSurfaceEntryCheck = ApiSurfaceEntry;
 
+=======
+} from "@circleup/sdk";
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Construct the top-level client from the documented config shape. */
 export function makeClient(): CircleUpClient {
   const config: CircleUpConfig = {
@@ -162,6 +167,7 @@ export async function recover(
   const lookup = await client.lookupTransaction(hash);
   return lookup.ok ? lookup.value.status : "lookup_failed";
 }
+<<<<<<< HEAD
 
 // ─── API deprecation policy (issue #149) ─────────────────────────────────────
 
@@ -394,3 +400,5 @@ export async function recoverAfterTimeout(
 ): Promise<RecoveryOutcome> {
   return recoverWrite(client, { result });
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

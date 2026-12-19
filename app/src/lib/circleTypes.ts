@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 // ΓöÇΓöÇΓöÇ Shared typed response contracts for circle API data (Issue #513) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+=======
+﻿// ΓöÇΓöÇΓöÇ Shared typed response contracts for circle API data (Issue #513) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 //
 // This module is the single authoritative source of type definitions and
 // runtime validators for every indexer API response consumed by the app.
@@ -34,6 +38,7 @@
 
 import { isCanonicalStellarAddress } from "@/lib/address";
 import { isStellarPublicKey, hasValidStrKeyChecksum } from "@/lib/address";
+<<<<<<< HEAD
 import {
   CIRCLE_API_STATUSES,
   isCircleApiStatus,
@@ -58,6 +63,41 @@ export {
   type CircleApiStatus,
   type CircleStatus,
 };
+=======
+
+// ΓöÇΓöÇΓöÇ Status values ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+/**
+ * All lifecycle states a circle can be in, as returned by the indexer.
+ * The first four mirror the on-chain CircleStatus Rust enum; "Closed" is an
+ * indexer-only projection (contract records this as a DataKey::Closed boolean).
+ *
+ * @see ApiCircleStatus in sdk/src/types.ts
+ */
+export type CircleApiStatus =
+  | "Pending"
+  | "Active"
+  | "Completed"
+  | "Cancelled"
+  | "Closed";
+
+/** All recognised status values as a frozen tuple ΓÇö use for runtime membership checks. */
+export const CIRCLE_API_STATUSES = [
+  "Pending",
+  "Active",
+  "Completed",
+  "Cancelled",
+  "Closed",
+] as const;
+
+/** Returns true when `value` is a recognised CircleApiStatus string. */
+export function isCircleApiStatus(value: unknown): value is CircleApiStatus {
+  return (
+    typeof value === "string" &&
+    (CIRCLE_API_STATUSES as readonly string[]).includes(value)
+  );
+}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export const CIRCLE_STATUS_OPTIONS = CIRCLE_API_STATUSES;
 export type CircleStatusFilter = CircleApiStatus;
@@ -94,7 +134,11 @@ export const PROTOCOL_GUARANTEES: readonly ProtocolGuarantee[] = [
   {
     emoji: "≡ƒ¢í∩╕Å",
     title: "Collateral-backed defaults",
+<<<<<<< HEAD
     desc: "Members lock collateral upfront. Missing a round forfeits 20% of the remaining collateral (rounded down); the rest is returned when the circle closes.",
+=======
+    desc: "Members lock collateral upfront. If anyone defaults on a round, their collateral compensates affected members.",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   {
     emoji: "Γ¡É",
@@ -131,11 +175,14 @@ export function getBrowseState(
  * A single circle row as returned by GET /circles and GET /circles/:address.
  * `round_amount` is in stroops, serialised as a string.
  *
+<<<<<<< HEAD
  * `status` is the normalised {@link CircleStatus}: a recognised lifecycle
  * state, or "unknown" for a future / malformed value crossing the versioned
  * deployment boundary. The raw value is preserved separately in
  * {@link CircleRow.raw_status} for safe diagnostics.
  *
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  * @see ApiCircleRow in sdk/src/types.ts
  */
 export interface CircleRow {
@@ -144,6 +191,7 @@ export interface CircleRow {
   /** Per-member contribution per round, in stroops (string-serialised). */
   round_amount: string;
   member_count: number;
+<<<<<<< HEAD
   status: CircleStatus;
   /**
    * The original, un-normalised status string from the indexer. Present only
@@ -151,6 +199,9 @@ export interface CircleRow {
    * render it as escaped text in diagnostics only.
    */
   raw_status?: string;
+=======
+  status: CircleApiStatus;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   current_round: number;
   total_rounds: number;
   created_ledger: number;
@@ -354,6 +405,7 @@ export interface CircleDetailData {
  * Subset of CircleRow fields needed by the detail view's circle header.
  * Keeps the type surface minimal for components that only need status / round
  * counts and not the full row.
+<<<<<<< HEAD
  *
  * `status` is the normalised {@link CircleStatus}; `raw_status` carries the
  * original string when the status is unrecognised.
@@ -362,6 +414,11 @@ export interface CircleState {
   status: CircleStatus;
   /** Original status string when `status === "unknown"`; safe for diagnostics. */
   raw_status?: string;
+=======
+ */
+export interface CircleState {
+  status: string;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   current_round: number;
   total_rounds: number;
   round_amount: string;
@@ -378,7 +435,10 @@ export interface CircleState {
 export interface ReputationEvent {
   type: string;
   delta: number;
+<<<<<<< HEAD
   timestamp?: string;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 export interface ReputationResponse {
@@ -398,6 +458,14 @@ export interface ReputationResponse {
   }>;
   events?: ReputationEvent[];
   updatedAt: string | null;
+<<<<<<< HEAD
+=======
+  events?: Array<{
+    type: string;
+    delta: number;
+    timestamp?: string;
+  }>;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ΓöÇΓöÇΓöÇ Runtime validators ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -500,10 +568,13 @@ export function parseCircleRound(raw: unknown): CircleRound | null {
 /**
  * Parse and validate the CircleState shape from an unknown indexer response.
  * Returns null if the object is missing any required numeric or string field.
+<<<<<<< HEAD
  *
  * The status is normalised through {@link normalizeStatus}: a recognised
  * lifecycle value is preserved, anything else becomes "unknown" with the
  * original string retained in `raw_status` for diagnostics.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 export function parseCircleState(raw: unknown): CircleState | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -513,10 +584,15 @@ export function parseCircleState(raw: unknown): CircleState | null {
   if (!isNonNegativeInt(r.total_rounds)) return null;
   if (!isString(r.round_amount)) return null;
   if (!isNonNegativeInt(r.member_count)) return null;
+<<<<<<< HEAD
   const status = normalizeStatus(r.status);
   return {
     status,
     ...(status === "unknown" ? { raw_status: r.status } : {}),
+=======
+  return {
+    status: r.status,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     current_round: r.current_round,
     total_rounds: r.total_rounds,
     round_amount: r.round_amount,
@@ -533,11 +609,14 @@ export function parseCircleState(raw: unknown): CircleState | null {
  *
  * Used by the home page list and any other call site that consumes raw
  * GET /circles responses.
+<<<<<<< HEAD
  *
  * The status is normalised through {@link normalizeStatus}: a recognised
  * lifecycle value is preserved, anything else becomes "unknown" with the
  * original string retained in `raw_status` for diagnostics. Unknown statuses
  * are never coerced to a default (e.g. "Pending") and never enable writes.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 export function parseCircleRow(raw: unknown): CircleRow | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -553,15 +632,25 @@ export function parseCircleRow(raw: unknown): CircleRow | null {
   if (!isNonNegativeInt(r.created_ledger)) return null;
   if (!isString(r.updated_at)) return null;
 
+<<<<<<< HEAD
   const status = normalizeStatus(r.status);
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return {
     address: r.address,
     creator: r.creator,
     round_amount: r.round_amount,
     member_count: r.member_count,
+<<<<<<< HEAD
     status,
     ...(status === "unknown" ? { raw_status: r.status } : {}),
+=======
+    // Status is validated as a non-empty string; consumers that need the exact
+    // CircleApiStatus union should call isCircleApiStatus() separately. The
+    // UI renders unknown statuses via getStatusMeta's fallback path.
+    status: r.status as CircleApiStatus,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     current_round: r.current_round,
     total_rounds: r.total_rounds,
     created_ledger: r.created_ledger,
@@ -684,4 +773,80 @@ export function parseRoundsResponse(raw: unknown): RoundsResponse {
   };
 }
 
+<<<<<<< HEAD
 // ΓöÇΓöÇΓöÇ Reputation response parser ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+=======
+// ΓöÇΓöÇΓöÇ Reputation response parser ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+/**
+ * Parse an unknown GET /reputation/:member response body into a typed
+ * {@link ReputationResponse}. Returns null when the response is structurally
+ * invalid (missing required fields).
+ */
+export function parseReputationResponse(raw: unknown): ReputationResponse | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+
+  if (!isNonEmptyString(r.member)) return null;
+  if (typeof r.found !== "boolean") return null;
+  if (typeof r.score !== "number" && r.score !== null) return null;
+
+  const detail = isString(r.detail) ? r.detail : undefined;
+
+  const contributions = Array.isArray(r.contributions)
+    ? r.contributions
+        .filter(
+          (c): c is { circle_address: string; contributions: number; total_rounds: number } => {
+            if (typeof c !== "object" || c === null) return false;
+            const row = c as Record<string, unknown>;
+            return (
+              isNonEmptyString(row.circle_address) &&
+              typeof row.contributions === "number" &&
+              typeof row.total_rounds === "number"
+            );
+          },
+        )
+        .map((c) => ({
+          circle_address: c.circle_address,
+          contributions: c.contributions,
+          total_rounds: c.total_rounds,
+        }))
+    : [];
+
+  const defaults = Array.isArray(r.defaults)
+    ? r.defaults
+        .filter((d): d is { circle_address: string; count: number } => {
+          if (typeof d !== "object" || d === null) return false;
+          const row = d as Record<string, unknown>;
+          return isNonEmptyString(row.circle_address) && typeof row.count === "number";
+        })
+        .map((d) => ({ circle_address: d.circle_address, count: d.count }))
+    : [];
+
+  const events = Array.isArray(r.events)
+    ? r.events
+        .filter((e): e is { type: string; delta: number; timestamp?: string } => {
+          if (typeof e !== "object" || e === null) return false;
+          const row = e as Record<string, unknown>;
+          return typeof row.type === "string" && typeof row.delta === "number";
+        })
+        .map((e) => ({
+          type: e.type,
+          delta: e.delta,
+          ...(typeof e.timestamp === "string" ? { timestamp: e.timestamp } : {}),
+        }))
+    : undefined;
+
+  return {
+    member: r.member,
+    found: r.found,
+    score: r.score,
+    detail,
+    contributions,
+    defaults,
+    ...(events ? { events } : {}),
+    updatedAt: isString(r.updatedAt) ? r.updatedAt : null,
+    ...(events ? { events } : {}),
+  };
+}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

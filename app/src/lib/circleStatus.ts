@@ -10,6 +10,7 @@
 //   • Indexer-only projection: Closed (the contract tracks closure as a
 //     boolean flag; the indexer projects it as a status string for queries).
 //
+<<<<<<< HEAD
 // Unknown API values are handled by an explicit "Unsupported" presentation:
 // a neutral slate visual variant, a description that says the value is not
 // recognised, and an action policy with every mutation flag disabled. Unknown
@@ -17,6 +18,13 @@
 // availability is decided separately by the gating layer (lib/gating.ts) and
 // the contract itself, but this module is the single source of truth for the
 // status-derived action policy.
+=======
+// Unknown API values are handled by a safe fallback: the raw value is shown
+// as the label, the description says it is unrecognized, and a neutral slate
+// visual variant is used. Unknown statuses must never imply an action is
+// available when it is not — action availability is decided separately by
+// the gating layer (lib/gating.ts) and the contract itself.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export type CircleStatus =
   | "Pending"
@@ -25,12 +33,15 @@ export type CircleStatus =
   | "Cancelled"
   | "Closed";
 
+<<<<<<< HEAD
 /** Sentinel returned by normalizeStatus for unrecognised or malformed values. */
 export const UNKNOWN_STATUS = "unknown" as const;
 
 /** A normalised status: a known CircleStatus or the explicit unknown sentinel. */
 export type NormalizedCircleStatus = CircleStatus | typeof UNKNOWN_STATUS;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Every recognised status, in a fixed order. Used for runtime membership checks. */
 export const ALL_CIRCLE_STATUSES: readonly CircleStatus[] = [
   "Pending",
@@ -40,6 +51,7 @@ export const ALL_CIRCLE_STATUSES: readonly CircleStatus[] = [
   "Closed",
 ] as const;
 
+<<<<<<< HEAD
 /**
  * Action policy derived from a status. Every mutation flag is false for the
  * unknown status so no write is ever enabled for an unrecognised value.
@@ -62,6 +74,11 @@ export interface CircleStatusActionPolicy {
 /** Presentation for a single status: label, description, visual classes, and action policy. */
 export interface CircleStatusPresentation {
   /** Visible label, e.g. "Active" or "Unsupported". */
+=======
+/** Presentation for a single status: label, description, and visual classes. */
+export interface CircleStatusPresentation {
+  /** Visible label, e.g. "Active". */
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   readonly label: string;
   /** Plain-language description, surfaced as a tooltip / screen-reader detail. */
   readonly description: string;
@@ -69,6 +86,7 @@ export interface CircleStatusPresentation {
   readonly chipClasses: string;
   /** Coloured dot indicator classes. */
   readonly dotClasses: string;
+<<<<<<< HEAD
   /** Action policy for this status. All flags false for unknown statuses. */
   readonly actions: CircleStatusActionPolicy;
 }
@@ -83,6 +101,10 @@ const NO_ACTIONS: CircleStatusActionPolicy = {
   canClose: false,
 };
 
+=======
+}
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // Canonical presentation per status. Labels match lifecycle.ts STATUS_LABELS
 // so list, detail, and filter surfaces never disagree on wording.
 const STATUS_PRESENTATION: Record<CircleStatus, CircleStatusPresentation> = {
@@ -91,6 +113,7 @@ const STATUS_PRESENTATION: Record<CircleStatus, CircleStatusPresentation> = {
     description: "Waiting for all members to lock collateral before the circle starts.",
     chipClasses: "bg-yellow-100 text-yellow-800",
     dotClasses: "bg-yellow-500",
+<<<<<<< HEAD
     actions: {
       canMutate: true,
       canContribute: false,
@@ -99,12 +122,15 @@ const STATUS_PRESENTATION: Record<CircleStatus, CircleStatusPresentation> = {
       canCancel: true,
       canClose: false,
     },
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   Active: {
     label: "Active",
     description: "All members have joined. Contribution rounds are in progress.",
     chipClasses: "bg-brand-100 text-brand-700",
     dotClasses: "bg-brand-500",
+<<<<<<< HEAD
     actions: {
       canMutate: true,
       canContribute: true,
@@ -113,12 +139,15 @@ const STATUS_PRESENTATION: Record<CircleStatus, CircleStatusPresentation> = {
       canCancel: true,
       canClose: false,
     },
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   Completed: {
     label: "Completed",
     description: "All rounds have been paid out successfully.",
     chipClasses: "bg-green-100 text-green-800",
     dotClasses: "bg-green-500",
+<<<<<<< HEAD
     actions: {
       canMutate: true,
       canContribute: false,
@@ -127,19 +156,25 @@ const STATUS_PRESENTATION: Record<CircleStatus, CircleStatusPresentation> = {
       canCancel: false,
       canClose: true,
     },
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   Cancelled: {
     label: "Cancelled",
     description: "The circle was dissolved before becoming active.",
     chipClasses: "bg-red-100 text-red-800",
     dotClasses: "bg-red-400",
+<<<<<<< HEAD
     actions: NO_ACTIONS,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   Closed: {
     label: "Closed",
     description: "Collateral has been released. Circle fully settled.",
     chipClasses: "bg-slate-100 text-slate-500",
     dotClasses: "bg-slate-400",
+<<<<<<< HEAD
     actions: NO_ACTIONS,
   },
 };
@@ -154,6 +189,17 @@ const UNKNOWN_PRESENTATION: CircleStatusPresentation = {
   chipClasses: "bg-slate-100 text-slate-700",
   dotClasses: "bg-slate-400",
   actions: NO_ACTIONS,
+=======
+  },
+};
+
+/** Neutral presentation for an unrecognised API value. Never implies an action is available. */
+const UNKNOWN_PRESENTATION: CircleStatusPresentation = {
+  label: "Unknown",
+  description: "Unrecognized status: not a known circle lifecycle state.",
+  chipClasses: "bg-slate-100 text-slate-700",
+  dotClasses: "bg-slate-400",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 };
 
 /**
@@ -177,6 +223,7 @@ export function isKnownCircleStatus(value: unknown): value is CircleStatus {
 }
 
 /**
+<<<<<<< HEAD
  * Normalise a raw status value to a NormalizedCircleStatus. Unlike
  * normalizeCircleStatus, this never returns undefined: unrecognised or
  * malformed values map to the explicit UNKNOWN_STATUS sentinel.
@@ -241,4 +288,24 @@ export function describeUnknownStatus(raw: unknown): string {
   return capped === ""
     ? "Unsupported status: empty or missing value."
     : `Unsupported status: "${capped}".`;
+=======
+ * Return the presentation for a raw status value.
+ *
+ * Unknown values fall back to UNKNOWN_PRESENTATION with the raw value
+ * preserved as the label (so developers can diagnose unexpected statuses)
+ * and a description that makes clear the value isn't recognised.
+ */
+export function getCircleStatusMeta(raw: unknown): CircleStatusPresentation {
+  const status = normalizeCircleStatus(raw);
+  if (!status) {
+    const label =
+      typeof raw === "string" && raw.trim() !== "" ? raw.trim() : "Unknown";
+    return {
+      ...UNKNOWN_PRESENTATION,
+      label,
+      description: `Unrecognized status: "${label}"`,
+    };
+  }
+  return STATUS_PRESENTATION[status];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }

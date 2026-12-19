@@ -21,12 +21,15 @@
  * The guard is intentionally conservative.  If you are running a legitimate
  * destructive operation against a non-local test database in CI, set the
  * database name to end with `_test` and the check will pass.
+<<<<<<< HEAD
  *
  * In addition to the host/database check, destructive operations require an
  * explicit disposable-environment signal from the operator: either the
  * `--confirm-disposable` CLI flag or the `ALLOW_DISPOSABLE_DB_RESET=1`
  * environment variable.  Without it, the guard fails closed before any
  * connection is opened.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 
 export interface DbIdentity {
@@ -36,6 +39,7 @@ export interface DbIdentity {
   redactedUrl: string;
 }
 
+<<<<<<< HEAD
 /** Environment variable that opts in to destructive local database resets. */
 export const DISPOSABLE_DB_ENV = "ALLOW_DISPOSABLE_DB_RESET";
 
@@ -182,6 +186,8 @@ export async function assertDeploymentIdentity(
   );
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /**
  * Parse a postgres connection string into its host and database components.
  *
@@ -290,6 +296,7 @@ export function assertLocalDatabase(
     );
   }
 }
+<<<<<<< HEAD
 
 /**
  * Full guard for destructive operations (migrate, replay, reset, restore).
@@ -348,3 +355,5 @@ export function assertDestructiveCliAllowed(
     env,
   });
 }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

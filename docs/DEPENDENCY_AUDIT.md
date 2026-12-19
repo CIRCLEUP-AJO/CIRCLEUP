@@ -11,6 +11,7 @@ All four workspaces (`sdk`, `indexer`, `app`, `scripts`) share a single root `pa
 - Dependency upgrades must be a separate, focused commit. Do not mix dependency bumps with feature changes.
 - Evaluate all audit findings before merging a dependency upgrade. Run `npm audit` after every install.
 
+<<<<<<< HEAD
 ## Automated update and review policy
 
 Dependabot proposes npm workspace, Cargo, and GitHub Actions updates weekly.
@@ -40,6 +41,8 @@ For Rust, reproduce the locked license and advisory checks with
 ignore for a RustSec advisory; record any narrowly justified exception with the
 affected crate/version, exposure assessment, reviewer, and review date.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ## Audit status (as of 2026-08-28)
 
 Run `npm audit --workspaces` to reproduce. Non-breaking fixes were applied with `npm audit fix`.
@@ -78,6 +81,7 @@ is reviewed, tested, and approved.
   user-controlled input in Server Components without validation. Risk is real but reduced.
   Upgrade in a dedicated PR after verifying all routes and CI checks.
 
+<<<<<<< HEAD
 ## Scheduled dependency audit and license evidence
 
 The repository runs a policy-driven dependency audit in
@@ -118,6 +122,8 @@ license, a missing inventory tool, or an expired/malformed exception fails the
 workflow. The failure output lists each finding and the policy rule it violates
 so a reviewer can act on it.
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 ## Running audits locally
 
 ```bash
@@ -145,6 +151,7 @@ Before adding any new dependency:
 2. Check its license: `npm run license:check --workspace=<pkg>`.
 3. Prefer pinned devDependencies for tooling (linters, formatters, test runners).
 4. Avoid adding transitive dependencies directly — fix the root package instead.
+<<<<<<< HEAD
 
 ## Reviewing scheduled audit results
 
@@ -156,3 +163,5 @@ When the scheduled workflow fails:
 3. Either open a focused upgrade PR, or add a time-bounded exception with owner and
    `review-by` date in a reviewed PR. Do not edit the workflow to silence a finding.
 4. Re-run the workflow via `workflow_dispatch` to confirm the evidence is green.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

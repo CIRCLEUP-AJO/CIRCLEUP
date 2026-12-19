@@ -643,6 +643,7 @@ Pending ──(cancel)──────▶ Cancelled
 
 **Deadline invariant:**
 
+<<<<<<< HEAD
 The contract uses one strict comparison: `ledger.sequence > round.deadline_ledger`.
 
 | Ledger | `contribute` | `mark_default` / `settle_round` |
@@ -652,6 +653,11 @@ The contract uses one strict comparison: `ledger.sequence > round.deadline_ledge
 | `deadline_ledger + 1` | rejected | accepted |
 
 `payout` is not time-gated. The deadline ledger is the last on-time contribution ledger, not the first default-eligible ledger. See [`docs/DEADLINE_LEDGER_BOUNDARY.md`](./docs/DEADLINE_LEDGER_BOUNDARY.md) for the full convention, client gating rules and boundary-test evidence.
+=======
+- `contribute` is accepted only while `ledger.sequence <= round.deadline_ledger`.
+- `mark_default` is accepted only while `ledger.sequence > round.deadline_ledger`.
+- The boundary is strict on both sides — the deadline ledger itself rejects contributions and also rejects defaults (only `> deadline_ledger` triggers the default window).
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 **Reentrancy / initialization guard:**
 
@@ -863,6 +869,7 @@ Step 4: Explorer
 
 1. Fork the repo
 2. Create a feature branch: `git checkout -b feat/your-feature`
+<<<<<<< HEAD
 3. Run the preflight for your scope: `npm run preflight -- --scope=<app|indexer|contracts|full-demo>` (see [Run the local setup preflight](#0-run-the-local-setup-preflight-recommended))
 4. Make your changes, run tests
 5. For contract changes: `cargo test` in `contracts/`
@@ -876,6 +883,13 @@ Step 4: Explorer
 - **Public API stability:** [`docs/API_STABILITY.md`](./docs/API_STABILITY.md) — supported exports per package, deprecation practice, and compatibility expectations.
 - **Local setup preflight:** [`docs/PREFLIGHT.md`](./docs/PREFLIGHT.md) — check matrix, flags, and which checks need Docker or network access.
 - **Reliability, security, and contract references:** [`docs/CONTRACT_REFERENCE.md`](./docs/CONTRACT_REFERENCE.md), [`docs/CONTRACT_TRUST_BOUNDARIES.md`](./docs/CONTRACT_TRUST_BOUNDARIES.md), [`docs/BOUNDED_BACKFILL.md`](./docs/BOUNDED_BACKFILL.md).
+=======
+3. Make your changes, run tests
+4. For contract changes: `cargo test` in `contracts/`
+5. For TS changes: `npx tsc --noEmit` in the relevant package
+6. To estimate fees for a new contract entry-point: `stellar contract invoke --cost` (see [Gas and Storage Estimation](#gas-and-storage-estimation))
+7. Submit a pull request
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 ---
 
@@ -884,6 +898,9 @@ Step 4: Explorer
 MIT © CircleUp Contributors
 r3tkl
 <!-- Verified for issue #624: feat(indexer): add explicit health, outage, and diagnostic states to indexer API -->
+<<<<<<< HEAD
 
 
 HTTP API: [versioned reference](docs/api/README.md). See [bounded backfill](docs/BOUNDED_BACKFILL.md) for recovery limits and durable progress.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

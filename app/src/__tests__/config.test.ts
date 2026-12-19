@@ -16,9 +16,12 @@ import {
   usdcToStroops,
   stroopsToUsdc,
   isConfigAbsent,
+<<<<<<< HEAD
   validateAppServiceUrl,
   getMalformedServiceUrls,
   isLocalhost,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 } from "../lib/config";
 
 const VALID_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -248,6 +251,7 @@ describe("stroopsToUsdc", () => {
     expect(stroopsToUsdc("not-a-number")).toBe("0");
   });
 });
+<<<<<<< HEAD
 
 // ─── Transport Policy (Issue #914 / Issue 78) ────────────────────────────────
 
@@ -302,3 +306,5 @@ describe("validateAppServiceUrl and transport policy", () => {
     expect(errors[1]).toContain("must use secure HTTPS in production");
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

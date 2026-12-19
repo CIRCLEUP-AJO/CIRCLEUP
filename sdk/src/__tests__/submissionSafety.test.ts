@@ -12,7 +12,11 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+<<<<<<< HEAD
 import { rpc as SorobanRpc } from "@stellar/stellar-sdk";
+=======
+import { SorobanRpc } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { CircleUpClient, mayHaveReachedServer } from "../client";
 import { isRetryable, isTxFailure, isTxSuccess } from "../types";
 import {
@@ -180,7 +184,11 @@ describe("send outcome is ambiguous", () => {
         lookup: "failed",
       });
       expect(result.diagnostics?.validUntil).toEqual(expect.any(Number));
+<<<<<<< HEAD
       expect(result.diagnostics?.lastError).toContain("did not respond in time");
+=======
+      expect(result.diagnostics?.lastError).toContain("socket hang up");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
     expectNotRebuilt();
   });

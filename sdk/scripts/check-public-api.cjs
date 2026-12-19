@@ -10,10 +10,14 @@
  *   3. a consumer in this repo, or a doc, imports a deep path such as
  *      "@circleup/sdk/dist/client";
  *   4. test code was emitted into dist/;
+<<<<<<< HEAD
  *   5. package.json "exports" exposes anything beyond the root entry point;
  *   6. the indexer HTTP API changed its wire contract (a field was removed,
  *      renamed, or had its wire type changed) without a matching deprecation
  *      entry — since / sunset / replacement — in the changelog or OpenAPI doc.
+=======
+ *   5. package.json "exports" exposes anything beyond the root entry point.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * Every problem is reported at once, and the exit code is non-zero if any were found.
  */
@@ -22,13 +26,17 @@
 const fs = require("fs");
 const path = require("path");
 const ts = require("typescript");
+<<<<<<< HEAD
 const { execFileSync } = require("child_process");
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const SDK_DIR = path.resolve(__dirname, "..");
 const REPO_DIR = path.resolve(SDK_DIR, "..");
 const DIST_ENTRY = path.join(SDK_DIR, "dist", "index.d.ts");
 
 /** Exported from client.ts for unit tests only — never part of the root API. */
+<<<<<<< HEAD
 const INTERNAL_ONLY = ["isTransientRpcError", "withRpcRetry", "mayHaveReachedServer", "withRpcReadDeadline", "optionalRead"];
 
 /**
@@ -38,6 +46,9 @@ const INTERNAL_ONLY = ["isTransientRpcError", "withRpcRetry", "mayHaveReachedSer
  * never part of this list.
  */
 const SUPPORTED_EXPORTS_SNAPSHOT = "sdk/api-surface.snapshot.json";
+=======
+const INTERNAL_ONLY = ["isTransientRpcError", "withRpcRetry", "mayHaveReachedServer"];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 /** Markdown and TypeScript files whose `@circleup/sdk` imports are documentation. */
 const DOC_SOURCES = [
@@ -57,6 +68,7 @@ const ILLUSTRATIVE_DOCS = new Set(["docs/DEPRECATION_POLICY.md"]);
 /** Consumer code scanned for deep imports. */
 const CONSUMER_SOURCES = ["app/src", "scripts/src", "indexer/src", "tests", "sdk/examples"];
 
+<<<<<<< HEAD
 /** Committed snapshot of the indexer wire contract (routes + response fields). */
 const CONTRACT_SNAPSHOT = "indexer/api-contract.snapshot.json";
 
@@ -73,6 +85,8 @@ const AFFECTED_CONTRACTS = [
   "external consumers — third-party indexer API clients",
 ];
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 const problems = [];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -116,6 +130,7 @@ function rootImports(text) {
 
 /** Every name exported by the built root declaration, resolved through `export *`. */
 function builtExports() {
+<<<<<<< HEAD
   if (typeof ts.createProgram === "function" && ts.ModuleResolutionKind) {
     try {
       const program = ts.createProgram([DIST_ENTRY], {
@@ -171,6 +186,18 @@ function builtExports() {
   }
 
   return parseDts(DIST_ENTRY);
+=======
+  const program = ts.createProgram([DIST_ENTRY], {
+    noEmit: true,
+    skipLibCheck: true,
+    moduleResolution: ts.ModuleResolutionKind.Node10,
+  });
+  const checker = program.getTypeChecker();
+  const source = program.getSourceFile(DIST_ENTRY);
+  const moduleSymbol = source && checker.getSymbolAtLocation(source);
+  if (!moduleSymbol) return null;
+  return new Set(checker.getExportsOfModule(moduleSymbol).map((s) => s.getName()));
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ── 1 & 2. Root exports vs docs, and internal helpers ────────────────────────
@@ -196,6 +223,7 @@ if (!fs.existsSync(DIST_ENTRY)) {
       }
     }
     console.log(`Root exports: ${exported.size} symbols.`);
+<<<<<<< HEAD
 
     // ── 1b. Supported exports must not disappear ─────────────────────────────
     const snapshotAbs = path.join(REPO_DIR, SUPPORTED_EXPORTS_SNAPSHOT);
@@ -269,6 +297,8 @@ if (fs.existsSync(DIST_ENTRY)) {
         }
       }
     }
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 }
 
@@ -312,6 +342,7 @@ if (!pkg.exports || typeof pkg.exports !== "object") {
   }
 }
 
+<<<<<<< HEAD
 // ── 6. Indexer wire contract vs committed snapshot ───────────────────────────
 
 /**
@@ -405,14 +436,22 @@ if (!fs.existsSync(snapshotPath)) {
   }
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Report ───────────────────────────────────────────────────────────────────
 
 if (problems.length > 0) {
   console.error(`Public API check failed (${problems.length} problem${problems.length === 1 ? "" : "s"}):`);
   for (const p of problems) console.error(`  • ${p}`);
+<<<<<<< HEAD
   console.error("Remediation: rebuild the SDK (npm run build), fix the reported API/wire-contract issues,");
   console.error("then re-run the release gate (npm run release:gate) before publishing.");
   process.exit(1);
 }
 console.log("Public API check passed.");
 =======
+=======
+  process.exit(1);
+}
+console.log("Public API check passed.");
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

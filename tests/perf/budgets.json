@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+<<<<<<< HEAD
   "$comment": "Versioned performance budgets for CircleUp. Update only with measurement evidence. Baseline changes require measured rationale (before/after numbers, environment, and reason) recorded in the change description. Fixtures must remain deterministic and fully offline: no live Stellar RPC, no private production data, and no real user records.",
   "version": "1.2.0",
   "updatedAt": "2026-10-19",
@@ -140,6 +141,31 @@
       "queryMs": 60,
       "payloadKb": 50,
       "$comment": "High-water tier: 100 contributions per member"
+=======
+  "$comment": "Versioned performance budgets for CircleUp. Update only with measurement evidence.",
+  "version": "1.0.0",
+  "updatedAt": "2026-08-26",
+
+  "api": {
+    "$comment": "Indexer query and response budgets measured against the fixture dataset (50 circles, 10 members each)",
+    "circleList": {
+      "queryMs": 50,
+      "$comment": "Max DB query time for GET /circles with 50 rows",
+      "payloadKb": 32,
+      "$comment": "Max JSON response size for 50 circles"
+    },
+    "circleListEmpty": {
+      "queryMs": 20,
+      "payloadKb": 1
+    },
+    "circleDetail": {
+      "queryMs": 30,
+      "payloadKb": 8
+    },
+    "memberContributions": {
+      "queryMs": 30,
+      "payloadKb": 16
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     }
   },
 
@@ -164,6 +190,7 @@
       "stellar-sdk": "stellar-sdk cannot be tree-shaken without bundler config changes; tracked in issue #todo"
     }
   },
+<<<<<<< HEAD
   "render": {
     "$comment": "Component and data preparation time budgets in ms measured in Node.js runtime. These are ceiling values, not targets.",
     "circleCardMs": 10,
@@ -176,13 +203,27 @@
     "circleDetailHighWaterPreparationMs": 25,
     "$comment_highWater": "High-water tier render/preparation ceilings (256 members, 100 contributions per member)"
   },
+=======
+
+  "render": {
+    "$comment": "Component render time budgets in ms measured in jsdom (vitest). These are ceiling values, not targets.",
+    "circleCardMs": 10,
+    "reputationBadgeMs": 5,
+    "circleListSkeleton6CardsMs": 20
+  },
+
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   "payload": {
     "$comment": "Wire payload size budgets (uncompressed) for the initial circle list in different states",
     "emptyListBytes": 50,
     "populatedList50CirclesKb": 40,
+<<<<<<< HEAD
     "populatedList10CirclesKb": 10,
     "populatedList100CirclesKb": 80,
     "highWaterDetailBytesKb": 50,
     "$comment_highWater": "High-water tier wire payload ceiling for circle detail with 256 members"
+=======
+    "populatedList10CirclesKb": 10
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   }
 }

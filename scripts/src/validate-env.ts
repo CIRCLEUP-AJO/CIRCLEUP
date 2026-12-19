@@ -69,6 +69,7 @@ const CONTRACT_VARS = [
   'USDC_ADDRESS',
 ];
 
+<<<<<<< HEAD
 /** Candidate locations of the deployment output emitted by deploy scripts. */
 const DEPLOYMENT_OUTPUT_CANDIDATES = [
   path.join(ROOT, 'deployments', 'deployment.json'),
@@ -92,6 +93,8 @@ interface DeploymentOutput {
   [key: string]: unknown;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Argument parsing ──────────────────────────────────────────────────────────
 
 function parseArgs(): { profile: Profile; components: Component[] } {
@@ -351,6 +354,7 @@ function ruleNoSecretsInProfileFile(profile: Profile): ValidationResult {
   return pass('no-profile-secrets', `profiles/${profile}.env contains no obvious secrets`);
 }
 
+<<<<<<< HEAD
 // ── Deployment output helpers ─────────────────────────────────────────────────
 
 /** Locate the deployment output file, if one exists. */
@@ -512,15 +516,24 @@ function validateComponent(
   profile: Profile,
   deployment: { file: string; data: DeploymentOutput } | null,
 ): ValidationResult[] {
+=======
+// ── Per-component validation ──────────────────────────────────────────────────
+
+function validateComponent(component: Component, profile: Profile): ValidationResult[] {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const env = loadEnv(component, profile);
 
   const rules: Array<() => ValidationResult> = [
     () => ruleNoTestnetRpcInProduction(env, profile),
     () => ruleProductionPassphrase(env, profile),
     () => ruleContractAddresses(env, profile),
+<<<<<<< HEAD
     () => ruleContractAddressFormat(env, profile),
     () => ruleNetworkContractCompatibility(env, profile),
     () => ruleDeploymentIdentityMatch(env, profile, deployment),
+=======
+    () => ruleNetworkContractCompatibility(env, profile),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     () => ruleNoSecretsInProfileFile(profile),
   ];
 
@@ -555,6 +568,7 @@ function run(): void {
     }
   }
 
+<<<<<<< HEAD
   const deployment = loadDeploymentOutput();
   if (deployment) {
     console.log(
@@ -565,11 +579,17 @@ function run(): void {
     console.log('Deployment output: none found — skipping deployment cross-check\n');
   }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   let allPassed = true;
 
   for (const component of components) {
     console.log(`── ${component} ──`);
+<<<<<<< HEAD
     const results = validateComponent(component, profile, deployment);
+=======
+    const results = validateComponent(component, profile);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     for (const r of results) {
       const icon = r.pass ? '✓' : '✗';
       const label = r.pass ? 'PASS' : 'FAIL';

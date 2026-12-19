@@ -10,6 +10,7 @@
 //   Clients        CircleUpClient (top-level facade), FactoryClient,
 //                  CircleClient, ReputationClient, IndexerClient
 //   Errors         GateError, IndexerError (invalid indexer query options
+<<<<<<< HEAD
 //                  reject locally with a RangeError before any request),
 //                  RpcReadCancelledError (an RPC read stopped by its deadline
 //                  or the caller's AbortSignal — see ReadOptions)
@@ -26,6 +27,11 @@
 //                  classifyWalletFailure, SdkErrorCode, SdkErrorStage
 //   Network        resolveNetworkIdentity, NetworkIdentity,
 //                  CircleUpClient.getNetworkIdentity / getResolvedConfig
+=======
+//                  reject locally with a RangeError before any request)
+//   Recovery       isRetryable, CircleUpClient.lookupTransaction,
+//                  SubmissionDiagnostics, TxLookup
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 //   Config & types CircleUpConfig, NetworkConfig, NetworkName, CircleStatus,
 //                  CircleConfig, RoundState, CircleFullState, and the indexer
 //                  response types (ApiCircleRow, ApiCircleDetailResponse, …)
@@ -38,6 +44,7 @@
 //   Low-level      scAddress, scU32, scI128, scBool, scAddressVec — ScVal
 //                  encoders for advanced callers building raw contract args.
 //   Diagnostics    summarizeSimulation, SimulationEstimate — log-safe
+<<<<<<< HEAD
 //                  resource/fee estimates, plus ContractErrorDiagnostic on
 //                  TxFailure for stable contract/method/code classification.
 //   Runtime        UnsupportedRuntimeError, detectRuntime, isBrowserRuntime,
@@ -56,6 +63,12 @@
 //
 // Internal modules (test files, and any module not re-exported below) are
 =======
+=======
+//                  resource/fee estimates (also attached to every TxResult
+//                  and TxLogEvent once a write has been simulated).
+//
+// Internal modules (test files, and any module not re-exported below) are
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // private: they are excluded from the published build and carry no stability
 // guarantee. See examples/public-api.ts for a root-only usage sample.
 //
@@ -72,6 +85,7 @@ export * from "./constants"; // network URLs/passphrases, getNetworkConfig, unit
 export * from "./types";     // CircleUpConfig, CircleStatus, CircleConfig, RoundState, decoders, indexer read models, …
 export * from "./utils";     // usdcToStroops, stroopsToUsdc, formatUsdc, shortAddress, …
 export * from "./gating";    // StateSnapshot, GateResult, computeActionEligibility, buildSnapshot, …
+<<<<<<< HEAD
 export * from "./penalty";   // computeDefaultPenalty, projectCollateralAfterDefaults, PENALTY_ROUNDING (#874)
 export * from "./rotation";  // payoutSchedule, recipientForRound, payoutSlotOf (#873)
 
@@ -131,6 +145,12 @@ export type {
 
 export {
   // Sub-clients (from client.ts)
+=======
+
+export {
+  // Clients
+  CircleUpClient,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   FactoryClient,
   CircleClient,
   ReputationClient,
@@ -138,14 +158,39 @@ export {
   // Errors
   GateError,
   IndexerError,
+<<<<<<< HEAD
 } from "./client";
 
 export type {
+=======
+  // Read-error classifiers
+  isConfigAbsent,
+  isCircleNotActive,
+  // Defaults
+  DEFAULT_POLL_CONFIG,
+  DEFAULT_FULL_STATE_CACHE_TTL_MS,
+  // Low-level ScVal encoders
+  scAddress,
+  scU32,
+  scI128,
+  scBool,
+  scAddressVec,
+} from "./client";
+
+export type {
+  PollConfig,
+  WriteOptions,
+  TxLogPhase,
+  TxLogEvent,
+  TxLogger,
+  CircleFullState,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   PreflightOptions,
   PreflightResult,
   PreflightFresh,
   PreflightStale,
 } from "./client";
+<<<<<<< HEAD
 
 // Optional wallet-provider boundary (issue #904) — types and pre-sign checks
 // only; no browser globals or wallet dependency, so server imports stay safe.
@@ -232,3 +277,5 @@ export type {
 // ── Deprecated — planned removal in 0.4.0 (issue #909) ───────────────────────
 export type { CircleDetailResponse } from "./types";
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

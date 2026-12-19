@@ -1,10 +1,18 @@
 /**
+<<<<<<< HEAD
  * deploy.ts — Deploy CircleUp contracts to Stellar Testnet only.
+=======
+ * deploy.ts — Deploy CircleUp contracts to Stellar Testnet.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * Enhancements:
  *   #397 — Preflight checks: validates network, account funding, tool
  *           availability, and WASM artifacts before any write transaction.
+<<<<<<< HEAD
  *   #398 — Deployment manifest: writes an atomic, checksummed
+=======
+ *   #398 — Deployment manifest: writes an atomic, integrity-protected
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *           manifest after all contracts are successfully deployed.
  *   #399 — Funding diagnostics: reports which balance is insufficient and
  *           why, with actionable remediation steps.
@@ -16,6 +24,7 @@
  *     (the script will build them automatically if WASM files are absent)
  *
  * Usage:
+<<<<<<< HEAD
  *   npx ts-node src/deploy.ts [--skip-preflight] [--network <name>] [--dry-run]
  *                             [--resume] [--yes]
  *
@@ -29,6 +38,13 @@
  *                      existing deployment state, prints a read-only resume plan,
  *                      and requires explicit confirmation for each mutating step.
  *   --yes              Auto-confirm recovery steps (only meaningful with --resume).
+=======
+ *   npx ts-node src/deploy.ts [--skip-preflight] [--network <name>]
+ *
+ * Flags:
+ *   --skip-preflight   Bypass read-only preflight checks (not recommended)
+ *   --network          testnet | mainnet  (default: testnet)
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  *
  * Exit codes:
  *   0 — All contracts deployed; manifest written to scripts/deployed-manifest.json
@@ -51,6 +67,7 @@ import {
   printManifestSummary,
   type ManifestInput,
 } from "./deployment-manifest";
+<<<<<<< HEAD
 import { runDeployPreflight } from "./deploy-preflight";
 import { redactSecrets } from "./redact";
 import * as readline from "readline";
@@ -248,6 +265,9 @@ function generateServiceConfigs(
     }
   }
 }
+=======
+import { redactSecrets } from "./redact";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // Load scripts/.env
 dotenv.config({ path: path.join(__dirname, "../.env") });
@@ -256,9 +276,12 @@ dotenv.config({ path: path.join(__dirname, "../.env") });
 
 const args = process.argv.slice(2);
 const SKIP_PREFLIGHT = args.includes("--skip-preflight");
+<<<<<<< HEAD
 const DRY_RUN        = args.includes("--dry-run");
 const RESUME         = args.includes("--resume");
 const AUTO_YES       = args.includes("--yes");
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 const NETWORK_ARG    = (() => {
   const idx = args.indexOf("--network");
   return idx !== -1 ? args[idx + 1] : undefined;
@@ -269,6 +292,7 @@ const NETWORK_ARG    = (() => {
 const NETWORK  = NETWORK_ARG ?? process.env.NETWORK ?? "testnet";
 const DEPLOYER = process.env.DEPLOYER_IDENTITY ?? "deployer";
 
+<<<<<<< HEAD
 if (NETWORK !== "testnet") {
   console.error(
     `[deploy] Unsupported deployment network: ${NETWORK}. This command is testnet-only. ` +
@@ -276,6 +300,32 @@ if (NETWORK !== "testnet") {
   );
   process.exit(1);
 }
+=======
+const NETWORK_PASSPHRASE_MAP: Record<string, string> = {
+  testnet:   "Test SDF Network ; September 2015",
+  mainnet:   "Public Global Stellar Network ; September 2015",
+  futurenet: "Test SDF Future Network ; October 2022",
+};
+const NETWORK_PASSPHRASE =
+  process.env.NETWORK_PASSPHRASE ?? NETWORK_PASSPHRASE_MAP[NETWORK] ?? "";
+
+const RPC_URL_MAP: Record<string, string> = {
+  testnet: "https://soroban-testnet.stellar.org",
+  mainnet: "https://soroban.stellar.org",
+};
+const RPC_URL = process.env.STELLAR_RPC_URL ?? RPC_URL_MAP[NETWORK] ?? "";
+
+// ── Paths ─────────────────────────────────────────────────────────────────────
+
+const ROOT         = path.join(__dirname, "../..");
+const CONTRACTS    = path.join(ROOT, "contracts");
+const WASM_DIR     = path.join(CONTRACTS, "target/wasm32-unknown-unknown/release");
+const TOOLCHAIN_FILE = path.join(CONTRACTS, "rust-toolchain.toml");
+const CARGO_LOCK   = path.join(CONTRACTS, "Cargo.lock");
+const MANIFEST_OUT = path.join(__dirname, "../deployed-manifest.json");
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const NETWORK_PASSPHRASE_MAP: Record<string, string> = {
   testnet:   "Test SDF Network ; September 2015",
@@ -429,6 +479,7 @@ interface PreflightResult {
   plan: string[];
 }
 
+<<<<<<< HEAD
 /**
  * Phase 1 — local validation. Everything here is purely local: no network
  * access, no signer construction, no transactions.
@@ -441,6 +492,16 @@ function runLocalValidation(): PreflightResult {
   console.log("  (read-only — no transactions will be submitted)\n");
 
   // ── Network validation ────────────────────────────────────────────────────
+=======
+async function runPreflightChecks(deployerPublicKey: string): Promise<PreflightResult> {
+  const failures: string[] = [];
+  const plan: string[] = [];
+
+  console.log("\n[preflight] Running deployment preflight checks...");
+  console.log("  (read-only — no transactions will be submitted)\n");
+
+  // ── 1. Network validation ─────────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const knownNetworks = ["testnet", "mainnet", "futurenet"];
   if (!knownNetworks.includes(NETWORK)) {
@@ -461,6 +522,7 @@ function runLocalValidation(): PreflightResult {
     console.log(`  ✅ Network passphrase set`);
   }
 
+<<<<<<< HEAD
   if (!RPC_URL) {
     failures.push(
       `STELLAR_RPC_URL is not set for network "${NETWORK}".\n` +
@@ -471,6 +533,9 @@ function runLocalValidation(): PreflightResult {
   }
 
   // ── stellar-cli availability ──────────────────────────────────────────────
+=======
+  // ── 2. stellar-cli availability ───────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   try {
     const cliVersion = execSync("stellar version", {
@@ -485,7 +550,11 @@ function runLocalValidation(): PreflightResult {
     );
   }
 
+<<<<<<< HEAD
   // ── Rust / cargo availability ─────────────────────────────────────────────
+=======
+  // ── 3. Rust / cargo availability ──────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   try {
     const rustVersion = execSync("rustc --version", {
@@ -509,7 +578,11 @@ function runLocalValidation(): PreflightResult {
     );
   }
 
+<<<<<<< HEAD
   // ── WASM target ───────────────────────────────────────────────────────────
+=======
+  // ── 4. WASM target ────────────────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   try {
     const targets = execSync("rustup target list --installed", {
@@ -529,7 +602,11 @@ function runLocalValidation(): PreflightResult {
     console.log("  ℹ  Could not check rustup targets — will attempt build anyway");
   }
 
+<<<<<<< HEAD
   // ── WASM artifact presence ────────────────────────────────────────────────
+=======
+  // ── 5. WASM artifact presence ─────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const wasmFiles: Record<string, string> = {
     "reputation.wasm":     path.join(WASM_DIR, "reputation.wasm"),
@@ -554,6 +631,7 @@ function runLocalValidation(): PreflightResult {
     plan.push("  Build contracts before deploying (cargo build --release)");
   }
 
+<<<<<<< HEAD
   // ── USDC token address (wrong-token guard) ────────────────────────────────
 
   const usdcEnv = process.env.USDC_ADDRESS;
@@ -632,6 +710,9 @@ async function runReadOnlyNetworkChecks(deployerPublicKey: string): Promise<Pref
   }
 
   // ── Deployer identity ─────────────────────────────────────────────────────
+=======
+  // ── 6. Deployer identity ──────────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   try {
     execSync(`stellar keys address ${DEPLOYER}`, {
@@ -648,7 +729,11 @@ async function runReadOnlyNetworkChecks(deployerPublicKey: string): Promise<Pref
     );
   }
 
+<<<<<<< HEAD
   // ── Funding diagnostics (#399) ────────────────────────────────────────────
+=======
+  // ── 7. Funding diagnostics (#399) ─────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   if (deployerPublicKey && !failures.some((f) => f.includes("stellar-cli"))) {
     const fundingResult = await runFundingDiagnostics({
@@ -668,6 +753,7 @@ async function runReadOnlyNetworkChecks(deployerPublicKey: string): Promise<Pref
     }
   }
 
+<<<<<<< HEAD
   return { ok: failures.length === 0, failures, plan };
 }
 
@@ -712,6 +798,22 @@ function printResumePlan(state: DeployState | undefined): void {
     "\n  NOTE: an existing address alone is NOT proof of a safe partial deployment.\n" +
     "  Each mutating recovery step requires explicit confirmation.",
   );
+=======
+  // ── 8. Deployment plan summary ────────────────────────────────────────────
+
+  console.log("\n[preflight] Deployment plan:");
+  console.log(`  Network          : ${NETWORK}`);
+  console.log(`  Deployer         : ${DEPLOYER} (${deployerPublicKey})`);
+  console.log(`  Rust toolchain   : ${readPinnedToolchain()}`);
+  console.log(`  Soroban SDK      : ${readSorobanSdkVersion()}`);
+  console.log(`  Contracts to deploy:`);
+  console.log(`    1. reputation    (no dependencies)`);
+  console.log(`    2. circle_factory (depends on: reputation)`);
+  console.log(`    3. circle        (WASM installed; hash passed to factory init)`);
+  console.log(`  Manifest output  : ${MANIFEST_OUT}`);
+
+  return { ok: failures.length === 0, failures, plan };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -720,10 +822,15 @@ async function main() {
   console.log(`\n🚀 CircleUp Contract Deployment`);
   console.log(`   Network: ${NETWORK}`);
   console.log(`   Deployer identity: ${DEPLOYER}`);
+<<<<<<< HEAD
   if (DRY_RUN) console.log(`   Mode: DRY RUN (read-only)`);
   if (RESUME)  console.log(`   Mode: RESUME`);
 
   // ── Get deployer public key (read-only keystore lookup) ───────────────────
+=======
+
+  // ── Get deployer public key ───────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   let deployerAddress = "";
   try {
@@ -735,6 +842,7 @@ async function main() {
     // Will be caught in preflight
   }
 
+<<<<<<< HEAD
   // ── Phase 1: local validation ─────────────────────────────────────────────
 
   const local = runLocalValidation();
@@ -747,6 +855,29 @@ async function main() {
     failures.push(...network.failures);
   } else {
     console.log("\n[preflight] ⚠  Network preflight skipped (--skip-preflight).\n");
+=======
+  // ── Preflight (#397 + #399) ───────────────────────────────────────────────
+
+  if (!SKIP_PREFLIGHT) {
+    const preflight = await runPreflightChecks(deployerAddress);
+
+    if (!preflight.ok) {
+      console.error("\n[deploy] ❌ Preflight failed — aborting before any write.\n");
+      for (const f of preflight.failures) {
+        console.error(`  • ${f}`);
+      }
+      console.error(
+        "\n  Fix the issues above and re-run.\n" +
+        "  To bypass (not recommended): npx ts-node src/deploy.ts --skip-preflight\n",
+      );
+      process.exit(1);
+    }
+
+    console.log("\n[preflight] ✅ All preflight checks passed.\n");
+  } else {
+    console.log("\n[preflight] ⚠  Preflight skipped (--skip-preflight).\n");
+    // Still run funding diagnostics as informational output even when skipping
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     if (deployerAddress) {
       const fundingResult = await runFundingDiagnostics({
         rpcUrl:           RPC_URL,
@@ -757,6 +888,7 @@ async function main() {
     }
   }
 
+<<<<<<< HEAD
   // ── Report every detected failure before any write is constructed ─────────
 
   printDeploymentPlan(deployerAddress);
@@ -815,6 +947,8 @@ async function main() {
     }
   };
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // Re-read deployer address (may have been populated by preflight)
   if (!deployerAddress) {
     deployerAddress = run(`stellar keys address ${DEPLOYER}`, "Getting deployer address");
@@ -911,6 +1045,7 @@ async function main() {
     },
     circlWasmHash: circleWasmOnChainHash,
     usdc:          usdcContractId,
+<<<<<<< HEAD
   };
 
   const manifest = writeManifest(manifestInput, MANIFEST_OUT);
@@ -962,12 +1097,33 @@ async function main() {
   console.log("[deploy] ✅ Deployment output validated (network identity + addresses).");
 
   // ── 9. Legacy deployed.json (backward compat) ─────────────────────────────
+=======
+  };
+
+  const manifest = writeManifest(manifestInput, MANIFEST_OUT);
+  printManifestSummary(manifest);
+
+  // Validate the written manifest immediately to catch any write errors
+  const validation = validateManifest(MANIFEST_OUT, NETWORK);
+  if (!validation.ok) {
+    console.error("[deploy] ⚠  Written manifest failed validation:");
+    for (const e of validation.errors) {
+      console.error(`   • ${e}`);
+    }
+    // Non-fatal: contracts are deployed; operator should investigate
+  } else {
+    console.log("[manifest] ✅ Manifest integrity check passed.");
+  }
+
+  // ── 8. Legacy deployed.json (backward compat) ─────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const legacyOut = {
     reputation:    repContractId,
     circleFactory: factoryContractId,
     usdc:          usdcContractId,
     network:       NETWORK,
+<<<<<<< HEAD
     networkPassphraseFingerprint: deploymentOutput.networkPassphraseFingerprint,
     deployedAt:    manifest.deployedAt,
   };
@@ -987,6 +1143,14 @@ async function main() {
   generateServiceConfigs(deploymentOutput, configTargets, false);
 
   // ── 11. Summary ───────────────────────────────────────────────────────────
+=======
+    deployedAt:    manifest.deployedAt,
+  };
+  const legacyPath = path.join(__dirname, "../deployed.json");
+  fs.writeFileSync(legacyPath, JSON.stringify(legacyOut, null, 2) + "\n");
+
+  // ── 9. Summary ────────────────────────────────────────────────────────────
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   console.log("\n✅ All contracts deployed!");
   console.log(`\nManifest  : ${MANIFEST_OUT}`);
@@ -995,8 +1159,11 @@ async function main() {
   console.log(`CIRCLE_FACTORY_ADDRESS=${factoryContractId}`);
   console.log(`REPUTATION_ADDRESS=${repContractId}`);
   console.log(`USDC_ADDRESS=${usdcContractId}`);
+<<<<<<< HEAD
   console.log(`NETWORK=${NETWORK}`);
   console.log(`NETWORK_PASSPHRASE_FINGERPRINT=${deploymentOutput.networkPassphraseFingerprint}`);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 main().catch((err: Error) => {

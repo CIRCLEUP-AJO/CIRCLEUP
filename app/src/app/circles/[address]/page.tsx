@@ -1,5 +1,8 @@
 ﻿import type { Metadata } from "next";
+<<<<<<< HEAD
 import { indexerFetch } from "@/lib/indexerFetch";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import { notFound } from "next/navigation";
 import {
   indexerEndpoint,
@@ -8,7 +11,11 @@ import {
   formatPot,
 } from "@/lib/config";
 import { parseMemberRows } from "@/lib/members";
+<<<<<<< HEAD
 import { getCircleStatusMeta } from "@/lib/circleStatus";
+=======
+import { getStatusMeta } from "@/components/CircleCard";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // Issue #513: use shared parsers ΓÇö eliminates the unsafe `as CircleRound[]`
 // and `as CircleDetailData["circle"]` casts that were previously here.
 import {
@@ -25,6 +32,7 @@ import CircleErrorBody from "./CircleErrorBody";
 // in generateMetadata only, and extends the guard to the page render path so
 // a malformed address never reaches the indexer, CircleHeader, or
 // CircleDetailClient.
+<<<<<<< HEAD
 import { isSorobanContractId, validateAddress } from "@/lib/address";
 // Issue #129: canonical origin + network-aware explorer helpers. The canonical
 // origin comes from configured SITE_URL (never the request Host header), and
@@ -36,6 +44,9 @@ import {
   getNetworkLabel,
   isTestnet,
 } from "@/lib/network";
+=======
+import { isSorobanContractId } from "@/lib/address";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 export async function generateMetadata({
   params,
@@ -44,6 +55,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const rawAddress = typeof params?.address === "string" ? params.address.trim() : "";
   const safeAddress = isSorobanContractId(rawAddress) ? rawAddress : null;
+<<<<<<< HEAD
   const networkLabel = getNetworkLabel();
 
   if (!safeAddress) {
@@ -53,15 +65,28 @@ export async function generateMetadata({
       twitter: {
         card: "summary",
         title: "Circle \u2014 CircleUp",
+=======
+
+  if (!safeAddress) {
+    return {
+      title: "Circle ΓÇö CircleUp",
+      description: "Savings circle on CircleUp.",
+      twitter: {
+        card: "summary",
+        title: "Circle ΓÇö CircleUp",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         description: "Savings circle on CircleUp.",
       },
     };
   }
 
+<<<<<<< HEAD
   // Canonical URL is built from the configured SITE_URL, not the request host.
   const canonical = getCanonicalUrl(`/circles/${safeAddress}`);
   const explorerLink = getExplorerLink("contract", safeAddress);
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   try {
     const result = await getCircleDetail(safeAddress);
     if (result.ok) {
@@ -69,6 +94,7 @@ export async function generateMetadata({
       const status = String(circle.status).replace(/[<>"'&]/g, "");
       const pot = `$${formatPot(circle.round_amount, circle.member_count)}`;
       const roundAmount = `$${formatUsdc(circle.round_amount)}`;
+<<<<<<< HEAD
       const networkSuffix = isTestnet() ? ` (${networkLabel})` : "";
       return {
         title: `${roundAmount}/round Circle (${status})${networkSuffix} \u2014 CircleUp`,
@@ -83,10 +109,26 @@ export async function generateMetadata({
           description:
             `${pot} pot \u00b7 ${circle.member_count} members \u00b7 round ${circle.current_round} of ${circle.total_rounds}.`,
           url: canonical,
+=======
+      return {
+        title: `${roundAmount}/round Circle (${status}) ΓÇö CircleUp`,
+        description:
+          `${pot} pot ┬╖ ${circle.member_count} members ┬╖ round ${circle.current_round} of ${circle.total_rounds}. ` +
+          `Savings circle at ${safeAddress} on CircleUp.`,
+        alternates: {
+          canonical: `/circles/${safeAddress}`,
+        },
+        openGraph: {
+          title: `${roundAmount}/round Circle (${status}) ΓÇö CircleUp`,
+          description:
+            `${pot} pot ┬╖ ${circle.member_count} members ┬╖ round ${circle.current_round} of ${circle.total_rounds}.`,
+          url: `/circles/${safeAddress}`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           type: "website",
         },
         twitter: {
           card: "summary",
+<<<<<<< HEAD
           title: `${roundAmount}/round Circle (${status})${networkSuffix} \u2014 CircleUp`,
           description:
             `${pot} pot ┬╖ ${circle.member_count} members ┬╖ round ${circle.current_round} of ${circle.total_rounds}.`,
@@ -100,6 +142,20 @@ export async function generateMetadata({
         twitter: {
           card: "summary",
           title: "Circle Not Found \u2014 CircleUp",
+=======
+          title: `${roundAmount}/round Circle (${status}) ΓÇö CircleUp`,
+          description:
+            `${pot} pot ┬╖ ${circle.member_count} members ┬╖ round ${circle.current_round} of ${circle.total_rounds}.`,
+        },
+      };
+    } else if (result.error === "not_found") {
+      return {
+        title: "Circle Not Found ΓÇö CircleUp",
+        description: "The requested savings circle address was not found on CircleUp.",
+        twitter: {
+          card: "summary",
+          title: "Circle Not Found ΓÇö CircleUp",
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
           description: "The requested savings circle address was not found on CircleUp.",
         },
       };
@@ -111,16 +167,27 @@ export async function generateMetadata({
   const shortAddr = safeAddress.slice(0, 8);
   return {
     title: `Circle ${shortAddr}ΓÇª ΓÇö CircleUp`,
+<<<<<<< HEAD
     description: `Savings circle at ${safeAddress} on ${networkLabel} via CircleUp. Track rotation order, round progress, and contribution history.`,
     alternates: {
       canonical,
+=======
+    description: `Savings circle at ${safeAddress} on CircleUp. Track rotation order, round progress, and contribution history.`,
+    alternates: {
+      canonical: `/circles/${safeAddress}`,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     },
     twitter: {
       card: "summary",
       title: `Circle ${shortAddr}ΓÇª ΓÇö CircleUp`,
+<<<<<<< HEAD
       description: `Savings circle at ${safeAddress} on ${networkLabel} via CircleUp.`,
     },
     other: explorerLink ? { "stellar:explorer": explorerLink } : {},
+=======
+      description: `Savings circle at ${safeAddress} on CircleUp.`,
+    },
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   };
 }
 
@@ -159,8 +226,13 @@ async function getCircleDetail(address: string): Promise<FetchResult> {
       signal: AbortSignal.timeout(INDEXER_TIMEOUT_MS),
     };
     [circleRes, roundsRes] = await Promise.all([
+<<<<<<< HEAD
       indexerFetch(circleUrl, init),
       indexerFetch(roundsUrl, init),
+=======
+      fetch(circleUrl, init),
+      fetch(roundsUrl, init),
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     ]);
   } catch {
     return { ok: false, error: "network" };
@@ -263,6 +335,7 @@ interface CircleHeaderProps {
 }
 
 function CircleHeader({ address, circle }: CircleHeaderProps) {
+<<<<<<< HEAD
   // Issue #129: only build an explorer link for a validated contract ID, and
   // label it with the active network so testnet pages are not mistaken for
   // mainnet evidence.
@@ -270,11 +343,17 @@ function CircleHeader({ address, circle }: CircleHeaderProps) {
     ? getExplorerLink("contract", address)
     : null;
   const networkLabel = getNetworkLabel();
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const stats: Array<{ label: string; value: React.ReactNode }> = [
     {
       label: "Status",
       value: circle ? (() => {
+<<<<<<< HEAD
         const s = getCircleStatusMeta(circle.status);
+=======
+        const s = getStatusMeta(circle.status);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         return (
           <span
             className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${s.chipClasses}`}
@@ -328,6 +407,7 @@ function CircleHeader({ address, circle }: CircleHeaderProps) {
           <p className="font-mono text-sm text-slate-500 break-all select-all">
             {address}
           </p>
+<<<<<<< HEAD
           {explorerLink ? (
             <a
               href={explorerLink}
@@ -339,6 +419,8 @@ function CircleHeader({ address, circle }: CircleHeaderProps) {
               <span aria-hidden="true">Γåù</span>
             </a>
           ) : null}
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         </div>
       </div>
 
@@ -379,6 +461,7 @@ export default async function CircleDetailPage({
   // getMalformedContractAddresses in config.ts.  A 404 is the correct HTTP
   // signal ΓÇö it matches what the indexer would return for an unknown address,
   // and it keeps the not-found.tsx error UI consistent.
+<<<<<<< HEAD
   // Issue #132: run the shared validator before any indexer or RPC lookup and
   // map each failure category to a distinct route outcome:
   //   invalid address   -> 400 (shared invalid-address UI, not a 404)
@@ -402,6 +485,13 @@ export default async function CircleDetailPage({
   const address = validation.address;
 
   const result = await getCircleDetail(address);
+=======
+  if (!isSorobanContractId(params.address)) {
+    notFound();
+  }
+
+  const result = await getCircleDetail(params.address);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   if (!result.ok) {
     if (result.error === "not_found") {
@@ -410,7 +500,11 @@ export default async function CircleDetailPage({
     // At this point result.error is narrowed to FetchError (never "not_found")
     return (
       <div>
+<<<<<<< HEAD
         <CircleHeader address={address} circle={null} />
+=======
+        <CircleHeader address={params.address} circle={null} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
         <CircleErrorBody error={result.error} />
       </div>
     );
@@ -420,7 +514,11 @@ export default async function CircleDetailPage({
 
   return (
     <div>
+<<<<<<< HEAD
       <CircleHeader address={address} circle={data.circle} />
+=======
+      <CircleHeader address={params.address} circle={data.circle} />
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
       <CircleDetailClient
         circleAddress={address}

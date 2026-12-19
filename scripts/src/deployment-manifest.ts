@@ -14,6 +14,7 @@
  *  - The file is human-readable JSON so it can be diffed in git or reviewed
  *    in a PR without tooling.
  *  - Private keys and passphrases are NEVER included in the manifest.
+<<<<<<< HEAD
  *
  * Issue #1087:
  *  - The manifest carries an explicit network identity: the network name plus a
@@ -22,6 +23,8 @@
  *  - validateDeploymentOutput() is the single gate used by config generation:
  *    it rejects conflicting network identity, malformed contract addresses and
  *    incomplete manifests before any file is touched.
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 
 import fs from "fs";
@@ -30,6 +33,7 @@ import crypto from "crypto";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
+<<<<<<< HEAD
 const MANIFEST_VERSION = "2";
 const SUPPORTED_MANIFEST_VERSIONS = ["1", "2"] as const;
 
@@ -46,6 +50,9 @@ const WRITABLE_MANIFEST_VERSIONS = ["2"] as const;
  * algorithm, but must not be used to drive a new deployment.
  */
 const READ_ONLY_MANIFEST_VERSIONS = ["1"] as const;
+=======
+const MANIFEST_VERSION = "1";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 const KNOWN_NETWORKS: Record<string, string> = {
   testnet:  "Test SDF Network ; September 2015",
@@ -53,6 +60,7 @@ const KNOWN_NETWORKS: Record<string, string> = {
   futurenet: "Test SDF Future Network ; October 2022",
 };
 
+<<<<<<< HEAD
 /** StrKey version bytes for the address types a manifest may reference. */
 const STRKEY_VERSION_BYTES = {
   /** Contract address (C...) */
@@ -61,6 +69,8 @@ const STRKEY_VERSION_BYTES = {
   account: 0x30,
 } as const;
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface ContractEntry {
@@ -76,17 +86,24 @@ export interface ContractEntry {
 
 export interface DeploymentManifest {
   /** Schema version — bump when the shape changes */
+<<<<<<< HEAD
   manifestVersion: typeof SUPPORTED_MANIFEST_VERSIONS[number];
+=======
+  manifestVersion: string;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   /** Network name: "testnet" | "mainnet" | "futurenet" */
   network: string;
   /** Stellar network passphrase (for consumer validation — not a secret) */
   networkPassphrase: string;
+<<<<<<< HEAD
   /**
    * SHA-256 fingerprint of the network passphrase (Issue #1087).
    * Lets consumers compare network identity without handling the raw
    * passphrase string, and makes a passphrase/name mismatch obvious.
    */
   networkPassphraseFingerprint: string;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   /** Build metadata */
   build: {
     /** Rust toolchain channel, e.g. "1.81.0" */
@@ -125,6 +142,7 @@ export interface ManifestInput {
   usdc: string;
 }
 
+<<<<<<< HEAD
 /**
  * Lifecycle state of a single deployment operation.  Persisted alongside the
  * manifest so an interrupted deployment can be diagnosed and resumed without
@@ -224,6 +242,13 @@ export function fingerprintPassphrase(passphrase: string): string {
 /** Schema 1 keeps its historical checksum; schema 2 covers every manifest field. */
 function computeIntegrityHash(manifest: Omit<DeploymentManifest, "integrityHash">): string {
   const legacyPayload = JSON.stringify({
+=======
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Compute an integrity hash over the core fields so tampering is detectable. */
+function computeIntegrityHash(manifest: Omit<DeploymentManifest, "integrityHash">): string {
+  const payload = JSON.stringify({
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     network:           manifest.network,
     networkPassphrase: manifest.networkPassphrase,
     reputation:        manifest.contracts.reputation.contractId,
@@ -232,7 +257,10 @@ function computeIntegrityHash(manifest: Omit<DeploymentManifest, "integrityHash"
     usdc:              manifest.contracts.usdc,
     deployedAt:        manifest.deployedAt,
   });
+<<<<<<< HEAD
   const payload = manifest.manifestVersion === "1" ? legacyPayload : canonicalJson(manifest);
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   return crypto.createHash("sha256").update(payload).digest("hex");
 }
 
@@ -243,6 +271,7 @@ function resolvePassphrase(networkOrPassphrase: string): string {
   return KNOWN_NETWORKS[networkOrPassphrase] ?? networkOrPassphrase;
 }
 
+<<<<<<< HEAD
 function isSha256Hash(value: string): boolean {
   return /^[a-f0-9]{64}$/i.test(value);
 }
@@ -501,6 +530,8 @@ function validateAgainstSchema(manifest: Record<string, unknown>, schema: Versio
   return errors;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 // ── Write ─────────────────────────────────────────────────────────────────────
 
 /**
@@ -510,6 +541,7 @@ function validateAgainstSchema(manifest: Record<string, unknown>, schema: Versio
  * deployments cannot produce a manifest that looks complete.
  */
 export function writeManifest(input: ManifestInput, outputPath: string): DeploymentManifest {
+<<<<<<< HEAD
   if (!Object.prototype.hasOwnProperty.call(KNOWN_NETWORKS, input.network)) {
     throw new Error(`[manifest] Unsupported network "${input.network}". Expected: ${Object.keys(KNOWN_NETWORKS).join(", ")}`);
   }
@@ -521,6 +553,8 @@ export function writeManifest(input: ManifestInput, outputPath: string): Deploym
     );
   }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // Validate required fields — fail loudly before writing anything
   const required: Array<[string, unknown]> = [
     ["network",                        input.network],
@@ -549,6 +583,7 @@ export function writeManifest(input: ManifestInput, outputPath: string): Deploym
     );
   }
 
+<<<<<<< HEAD
   const hashes: Array<[string, string]> = [
     ["reputation.wasmHash", input.reputation.wasmHash],
     ["circleFactory.wasmHash", input.circleFactory.wasmHash],
@@ -588,6 +623,10 @@ export function writeManifest(input: ManifestInput, outputPath: string): Deploym
   }
 
   const networkPassphraseFingerprint = fingerprintPassphrase(networkPassphrase);
+=======
+  const networkPassphrase =
+    input.networkPassphrase ?? resolvePassphrase(input.network);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const deployedAt = new Date().toISOString();
 
@@ -595,7 +634,10 @@ export function writeManifest(input: ManifestInput, outputPath: string): Deploym
     manifestVersion:  MANIFEST_VERSION,
     network:          input.network,
     networkPassphrase,
+<<<<<<< HEAD
     networkPassphraseFingerprint,
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     build: {
       rustToolchain:     input.rustToolchain,
       sorobanSdkVersion: input.sorobanSdkVersion,
@@ -621,12 +663,17 @@ export function writeManifest(input: ManifestInput, outputPath: string): Deploym
   const tmpOut = path.join(dir, `.manifest-${Date.now()}.tmp.json`);
 
   fs.mkdirSync(dir, { recursive: true });
+<<<<<<< HEAD
   try {
     fs.writeFileSync(tmpOut, JSON.stringify(manifest, null, 2) + "\n", { encoding: "utf-8" });
     fs.renameSync(tmpOut, outputPath);
   } finally {
     fs.rmSync(tmpOut, { force: true });
   }
+=======
+  fs.writeFileSync(tmpOut, JSON.stringify(manifest, null, 2) + "\n", { encoding: "utf-8" });
+  fs.renameSync(tmpOut, outputPath);
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   return manifest;
 }
@@ -647,8 +694,12 @@ export interface ManifestValidationResult {
  *  2. All required fields are present and non-empty.
  *  3. Integrity hash matches the stored fields.
  *  4. Network passphrase matches the declared network name (when known).
+<<<<<<< HEAD
  *  5. Passphrase fingerprint matches the declared passphrase (when present).
  *  6. If expectedNetwork is provided, the manifest's network matches.
+=======
+ *  5. If expectedNetwork is provided, the manifest's network matches.
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
  */
 export function validateManifest(
   manifestPath: string,
@@ -664,9 +715,15 @@ export function validateManifest(
     };
   }
 
+<<<<<<< HEAD
   let parsed: unknown;
   try {
     parsed = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+=======
+  let manifest: DeploymentManifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as DeploymentManifest;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   } catch (e) {
     return {
       ok: false,
@@ -674,6 +731,7 @@ export function validateManifest(
     };
   }
 
+<<<<<<< HEAD
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { ok: false, errors: ["Manifest must be a JSON object."] };
   }
@@ -717,17 +775,58 @@ export function validateManifest(
   }
 
   // 5. Integrity hash
+=======
+  // 2. Required fields
+  const required: Array<[string, unknown]> = [
+    ["manifestVersion",                manifest.manifestVersion],
+    ["network",                        manifest.network],
+    ["networkPassphrase",              manifest.networkPassphrase],
+    ["deployerPublicKey",              manifest.deployerPublicKey],
+    ["build.rustToolchain",            manifest.build?.rustToolchain],
+    ["build.sorobanSdkVersion",        manifest.build?.sorobanSdkVersion],
+    ["contracts.reputation.contractId",    manifest.contracts?.reputation?.contractId],
+    ["contracts.reputation.wasmHash",      manifest.contracts?.reputation?.wasmHash],
+    ["contracts.reputation.deployTxHash",  manifest.contracts?.reputation?.deployTxHash],
+    ["contracts.circleFactory.contractId", manifest.contracts?.circleFactory?.contractId],
+    ["contracts.circleFactory.wasmHash",   manifest.contracts?.circleFactory?.wasmHash],
+    ["contracts.circleFactory.deployTxHash", manifest.contracts?.circleFactory?.deployTxHash],
+    ["contracts.circlWasmHash",        manifest.contracts?.circlWasmHash],
+    ["contracts.usdc",                 manifest.contracts?.usdc],
+    ["deployedAt",                     manifest.deployedAt],
+    ["integrityHash",                  manifest.integrityHash],
+  ];
+
+  for (const [field, value] of required) {
+    if (!value || (typeof value === "string" && value.trim() === "")) {
+      errors.push(`Missing or empty field: ${field}`);
+    }
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, manifest, errors };
+  }
+
+  // 3. Integrity hash
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const { integrityHash, ...rest } = manifest;
   const expectedHash = computeIntegrityHash(rest as Omit<DeploymentManifest, "integrityHash">);
   if (integrityHash !== expectedHash) {
     errors.push(
+<<<<<<< HEAD
       `Integrity hash mismatch — manifest content is inconsistent with its stored checksum.\n` +
+=======
+      `Integrity hash mismatch — manifest may have been tampered with.\n` +
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
       `  stored  : ${integrityHash}\n` +
       `  expected: ${expectedHash}`,
     );
   }
 
+<<<<<<< HEAD
   // 6. Network passphrase consistency
+=======
+  // 4. Network passphrase consistency
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const knownPassphrase = KNOWN_NETWORKS[manifest.network];
   if (knownPassphrase && manifest.networkPassphrase !== knownPassphrase) {
     errors.push(
@@ -737,6 +836,7 @@ export function validateManifest(
     );
   }
 
+<<<<<<< HEAD
   // 7. Passphrase fingerprint consistency (Issue #1087)
   const derivedFingerprint = fingerprintPassphrase(manifest.networkPassphrase);
   if (manifest.networkPassphraseFingerprint) {
@@ -752,6 +852,9 @@ export function validateManifest(
   }
 
   // 8. Expected network guard
+=======
+  // 5. Expected network guard
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   if (expectedNetwork && manifest.network !== expectedNetwork) {
     errors.push(
       `Network mismatch: manifest is for "${manifest.network}" but caller expected "${expectedNetwork}".\n` +
@@ -766,6 +869,7 @@ export function validateManifest(
   };
 }
 
+<<<<<<< HEAD
 /**
  * Validate a manifest for use in a NEW deployment.  Historical (read-only)
  * versions are refused with an actionable message so an old manifest is never
@@ -867,3 +971,50 @@ export function validateDeploymentOutput(
     addresses: {
       reputation: manifest.contracts.reputation.contractId,
       circleFactory: manifest.contracts.circleFactory.contractId
+=======
+// ── CLI: print manifest summary ───────────────────────────────────────────────
+
+export function printManifestSummary(manifest: DeploymentManifest): void {
+  console.log("\n[manifest] Deployment manifest");
+  console.log("─".repeat(50));
+  console.log(`  Network          : ${manifest.network}`);
+  console.log(`  Deployed at      : ${manifest.deployedAt}`);
+  console.log(`  Rust toolchain   : ${manifest.build.rustToolchain}`);
+  console.log(`  Soroban SDK      : ${manifest.build.sorobanSdkVersion}`);
+  if (manifest.build.gitCommit) {
+    console.log(`  Git commit       : ${manifest.build.gitCommit}`);
+  }
+  console.log(`  Deployer         : ${manifest.deployerPublicKey}`);
+  console.log("");
+  console.log(`  reputation       : ${manifest.contracts.reputation.contractId}`);
+  console.log(`    wasm hash      : ${manifest.contracts.reputation.wasmHash}`);
+  console.log(`    tx             : ${manifest.contracts.reputation.deployTxHash}`);
+  console.log(`  circleFactory    : ${manifest.contracts.circleFactory.contractId}`);
+  console.log(`    wasm hash      : ${manifest.contracts.circleFactory.wasmHash}`);
+  console.log(`    tx             : ${manifest.contracts.circleFactory.deployTxHash}`);
+  console.log(`  circle wasm hash : ${manifest.contracts.circlWasmHash}`);
+  console.log(`  usdc             : ${manifest.contracts.usdc}`);
+  console.log(`  integrity hash   : ${manifest.integrityHash}`);
+  console.log("─".repeat(50));
+}
+
+// ── Standalone validation CLI ──────────────────────────────────────────────
+
+if (require.main === module) {
+  const manifestPath = process.argv[2] ?? path.join(__dirname, "../deployed-manifest.json");
+  const expectedNetwork = process.argv[3];
+
+  const result = validateManifest(manifestPath, expectedNetwork);
+  if (result.ok && result.manifest) {
+    console.log("✅ Manifest is valid.");
+    printManifestSummary(result.manifest);
+    process.exit(0);
+  } else {
+    console.error("❌ Manifest validation failed:");
+    for (const e of result.errors) {
+      console.error(`   • ${e}`);
+    }
+    process.exit(1);
+  }
+}
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

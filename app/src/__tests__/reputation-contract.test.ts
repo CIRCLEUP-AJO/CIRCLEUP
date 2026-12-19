@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { parseReputationResponse } from "@/lib/circleTypes";
 import { getLevel } from "@/components/ReputationBadge";
+<<<<<<< HEAD
 import {
   REPUTATION_SOURCE_LABELS,
   getReputationFreshness,
   getReputationScoreState,
   getReputationHistoryState,
 } from "@/lib/reputationProvenance";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 describe("Reputation Data Contract & Parser Tests", () => {
   describe("parseReputationResponse", () => {
@@ -87,6 +90,7 @@ describe("Reputation Data Contract & Parser Tests", () => {
     });
   });
 
+<<<<<<< HEAD
   describe("Reputation provenance and freshness states", () => {
     const member = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -211,6 +215,8 @@ describe("Reputation Data Contract & Parser Tests", () => {
     });
   });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   describe("Reputation Badge Level mapping", () => {
     it("maps null or undefined score to Unknown level", () => {
       const nullLevel = getLevel(null);

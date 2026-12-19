@@ -43,6 +43,7 @@ import {
   configureTelemetry,
   startTx,
   emit,
+<<<<<<< HEAD
   emitProduct,
   scrubPayload,
   looksLikeAddress,
@@ -50,6 +51,12 @@ import {
   looksLikeSeedPhrase,
   categorizeError,
   ALLOWED_PRODUCT_EVENTS,
+=======
+  scrubPayload,
+  looksLikeAddress,
+  looksLikeSensitiveString,
+  categorizeError,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   type TxTelemetryEvent,
   type TxStage,
   type TxErrorCategory,
@@ -621,6 +628,7 @@ describe("Privacy integration: scrubPayload on a real TxTelemetryEvent shape", (
     assert.equal(scrubbed.errorCategory, "network");
   });
 });
+<<<<<<< HEAD
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 8. Seed-phrase detection — looksLikeSeedPhrase
@@ -755,3 +763,5 @@ describe("Product events: emitProduct enforces allowlist", () => {
     assert.doesNotThrow(() => emitProduct("page_view"));
   });
 });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

@@ -25,27 +25,49 @@ test("checkDbConnectivity: returns ok when query resolves", async () => {
   // Temporarily monkey-patch the pool module used by health.ts
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [{ "?column?": 1 }];
+=======
+  // @ts-expect-error — intentional stub
+  poolModule.query = async () => [{ "?column?": 1 }];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkDbConnectivity } = await import("./health");
   const result = await checkDbConnectivity();
 
   assert.equal(result.status, "ok");
   assert.ok(typeof result.latencyMs === "number");
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 test("checkDbConnectivity: returns error when query rejects", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => { throw new Error("ECONNREFUSED"); };
+=======
+  // @ts-expect-error — intentional stub
+  poolModule.query = async () => { throw new Error("ECONNREFUSED"); };
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkDbConnectivity } = await import("./health");
   const result = await checkDbConnectivity();
 
   assert.equal(result.status, "error");
   assert.ok(result.error?.includes("ECONNREFUSED"));
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 // ── checkRpcConnectivity ──────────────────────────────────────────────────────
@@ -53,6 +75,10 @@ test("checkDbConnectivity: returns error when query rejects", async () => {
 test("checkRpcConnectivity: returns ok with latestLedger when RPC responds", async () => {
   const { checkRpcConnectivity } = await import("./health");
   const rpc = makeRpc({ getLatestLedger: async () => ({ sequence: 500 }) });
+<<<<<<< HEAD
+=======
+  // @ts-expect-error — partial stub
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await checkRpcConnectivity(rpc);
 
   assert.equal(result.status, "ok");
@@ -65,6 +91,10 @@ test("checkRpcConnectivity: returns error when RPC throws", async () => {
   const rpc = makeRpc({
     getLatestLedger: async () => { throw new Error("RPC unreachable"); },
   });
+<<<<<<< HEAD
+=======
+  // @ts-expect-error — partial stub
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await checkRpcConnectivity(rpc);
 
   assert.equal(result.status, "error");
@@ -76,7 +106,12 @@ test("checkRpcConnectivity: returns error when RPC throws", async () => {
 test("checkIndexerLag: ok when lag is within threshold", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [{ last_ledger: "999500" }];
+=======
+  // @ts-expect-error — stub
+  poolModule.query = async () => [{ last_ledger: "999500" }];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkIndexerLag } = await import("./health");
   // rpcLatest=1_000_000, lastIndexed=999_500 → lag=500, threshold=1000 → ok
@@ -84,13 +119,24 @@ test("checkIndexerLag: ok when lag is within threshold", async () => {
 
   assert.equal(result.status, "ok");
   assert.equal(result.details?.lagLedgers, 500);
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 test("checkIndexerLag: degraded when lag exceeds threshold", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [{ last_ledger: "990000" }];
+=======
+  // @ts-expect-error — stub
+  poolModule.query = async () => [{ last_ledger: "990000" }];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkIndexerLag } = await import("./health");
   // lag=10_000, default threshold=1_000 → degraded
@@ -99,33 +145,61 @@ test("checkIndexerLag: degraded when lag exceeds threshold", async () => {
   assert.equal(result.status, "degraded");
   assert.ok(result.error?.includes("ledger(s) behind"));
   assert.equal(result.details?.lagLedgers, 10_000);
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 test("checkIndexerLag: degraded when rpcLatestLedger is null", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [{ last_ledger: "999000" }];
+=======
+  // @ts-expect-error — stub
+  poolModule.query = async () => [{ last_ledger: "999000" }];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkIndexerLag } = await import("./health");
   const result = await checkIndexerLag(null);
 
   assert.equal(result.status, "degraded");
   assert.ok(result.error?.includes("unavailable"));
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 test("checkIndexerLag: degraded when indexer_state row is missing", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [];
+=======
+  // @ts-expect-error — stub: empty result = no row
+  poolModule.query = async () => [];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkIndexerLag } = await import("./health");
   const result = await checkIndexerLag(1_000_000);
 
   assert.equal(result.status, "degraded");
   assert.ok(result.error?.includes("missing"));
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 // ── checkSchemaHealth ─────────────────────────────────────────────────────────
@@ -134,7 +208,11 @@ test("checkSchemaHealth: ok for clean migration state", async () => {
   const { checkSchemaHealth } = await import("./health");
   const cached = {
     state: "clean" as const,
+<<<<<<< HEAD
     status: { applied: ["001_add.sql"], pending: [], missingOnDisk: [], modified: [], currentVersion: "001_add.sql" },
+=======
+    status: { applied: ["001_add.sql"], pending: [], missingOnDisk: [], currentVersion: "001_add.sql" },
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     summary: "Schema is up to date at version 001_add.sql.",
     canStartSafely: true,
   };
@@ -148,7 +226,11 @@ test("checkSchemaHealth: ok for pending migration state (DB is behind but functi
   const { checkSchemaHealth } = await import("./health");
   const cached = {
     state: "pending" as const,
+<<<<<<< HEAD
     status: { applied: [], pending: ["002_add.sql"], missingOnDisk: [], modified: [], currentVersion: null },
+=======
+    status: { applied: [], pending: ["002_add.sql"], missingOnDisk: [], currentVersion: null },
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     summary: "1 migration(s) pending.",
     canStartSafely: false,
   };
@@ -162,7 +244,11 @@ test("checkSchemaHealth: degraded for drifted migration state", async () => {
   const { checkSchemaHealth } = await import("./health");
   const cached = {
     state: "drifted" as const,
+<<<<<<< HEAD
     status: { applied: [], pending: [], missingOnDisk: ["001_deleted.sql"], modified: [], currentVersion: null },
+=======
+    status: { applied: [], pending: [], missingOnDisk: ["001_deleted.sql"], currentVersion: null },
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     summary: "Schema has drifted: 001_deleted.sql missing from disk.",
     canStartSafely: false,
   };
@@ -176,7 +262,11 @@ test("checkSchemaHealth: degraded for uninitialized state", async () => {
   const { checkSchemaHealth } = await import("./health");
   const cached = {
     state: "uninitialized" as const,
+<<<<<<< HEAD
     status: { applied: [], pending: ["001.sql"], missingOnDisk: [], modified: [], currentVersion: null },
+=======
+    status: { applied: [], pending: ["001.sql"], missingOnDisk: [], currentVersion: null },
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     summary: "Schema has not been initialized.",
     canStartSafely: false,
   };
@@ -189,6 +279,10 @@ test("checkSchemaHealth: degraded for uninitialized state", async () => {
 
 test("checkContractStateDrift: skipped when RPC is not ok", async () => {
   const { checkContractStateDrift } = await import("./health");
+<<<<<<< HEAD
+=======
+  // @ts-expect-error — partial stub, rpc not used when skipped
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await checkContractStateDrift({}, "error");
 
   assert.equal(result.status, "ok");
@@ -199,22 +293,42 @@ test("checkContractStateDrift: skipped when RPC is not ok", async () => {
 test("checkContractStateDrift: skipped when no Active circles in DB", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [];
 
   const { checkContractStateDrift } = await import("./health");
   const rpc = makeRpc();
+=======
+  // @ts-expect-error — stub: no active circles
+  poolModule.query = async () => [];
+
+  const { checkContractStateDrift } = await import("./health");
+  const rpc = makeRpc();
+  // @ts-expect-error — partial stub
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await checkContractStateDrift(rpc, "ok");
 
   assert.equal(result.status, "ok");
   assert.equal(result.details?.skipped, true);
   assert.ok(result.details?.reason?.toString().includes("No Active circles"));
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 test("checkContractStateDrift: ok when on-chain round matches DB", async () => {
   const poolModule = await import("./db/pool");
   const originalQuery = poolModule.query;
+<<<<<<< HEAD
   (poolModule as any).query = async () => [{ address: "CABC", current_round: 3, status: "Active" }];
+=======
+  // @ts-expect-error — stub: one active circle with current_round=3
+  poolModule.query = async () => [{ address: "CABC", current_round: 3, status: "Active" }];
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
   const { checkContractStateDrift } = await import("./health");
 
@@ -223,11 +337,21 @@ test("checkContractStateDrift: ok when on-chain round matches DB", async () => {
   const rpc = makeRpc({
     getAccount: async () => { throw new Error("no account"); },
   });
+<<<<<<< HEAD
+=======
+  // @ts-expect-error — partial stub
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const result = await checkContractStateDrift(rpc, "ok");
 
   // When simulation fails, drift check gracefully reports ok/skipped
   assert.ok(result.status === "ok");
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 // ── runAllHealthChecks ────────────────────────────────────────────────────────
@@ -237,7 +361,12 @@ test("runAllHealthChecks: overall status is ok when all components pass", async 
   const originalQuery = poolModule.query;
 
   // Route queries by their SQL text so all three DB calls get valid responses
+<<<<<<< HEAD
   (poolModule as any).query = async (sql: string) => {
+=======
+  // @ts-expect-error — stub
+  poolModule.query = async (sql: string) => {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     if (sql.includes("indexer_state")) return [{ last_ledger: "999900" }];
     if (sql.includes("circles")) return []; // no active circles → drift check skips
     return [{ "?column?": 1 }]; // SELECT 1
@@ -248,10 +377,19 @@ test("runAllHealthChecks: overall status is ok when all components pass", async 
 
   const cleanHealth = {
     state: "clean" as const,
+<<<<<<< HEAD
     status: { applied: ["001.sql"], pending: [], missingOnDisk: [], modified: [], currentVersion: "001.sql" },
     summary: "up to date",
     canStartSafely: true,
   };
+=======
+    status: { applied: ["001.sql"], pending: [], missingOnDisk: [], currentVersion: "001.sql" },
+    summary: "up to date",
+    canStartSafely: true,
+  };
+
+  // @ts-expect-error — partial rpc stub
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const report = await runAllHealthChecks({ rpc, usdcAddress: "CUSDC", cachedMigrationHealth: cleanHealth });
 
   assert.equal(report.status, "ok");
@@ -261,7 +399,13 @@ test("runAllHealthChecks: overall status is ok when all components pass", async 
   assert.equal(report.schema.status, "ok");
   assert.equal(report.contractDrift.status, "ok");
   assert.equal(report.config.usdcAddress, "CUSDC");
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });
 
 test("runAllHealthChecks: overall status is degraded when any component fails", async () => {
@@ -269,7 +413,12 @@ test("runAllHealthChecks: overall status is degraded when any component fails", 
   const originalQuery = poolModule.query;
 
   // Indexer is far behind → lag check will return degraded
+<<<<<<< HEAD
   (poolModule as any).query = async (sql: string) => {
+=======
+  // @ts-expect-error — stub
+  poolModule.query = async (sql: string) => {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     if (sql.includes("indexer_state")) return [{ last_ledger: "1" }];
     if (sql.includes("circles")) return [];
     return [{ "?column?": 1 }];
@@ -280,14 +429,24 @@ test("runAllHealthChecks: overall status is degraded when any component fails", 
 
   const cleanHealth = {
     state: "clean" as const,
+<<<<<<< HEAD
     status: { applied: [], pending: [], missingOnDisk: [], modified: [], currentVersion: null },
     summary: "up to date",
     canStartSafely: true,
   };
+=======
+    status: { applied: [], pending: [], missingOnDisk: [], currentVersion: null },
+    summary: "up to date",
+    canStartSafely: true,
+  };
+
+  // @ts-expect-error — partial rpc stub
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const report = await runAllHealthChecks({ rpc, usdcAddress: "CUSDC", cachedMigrationHealth: cleanHealth });
 
   assert.equal(report.status, "degraded");
   assert.equal(report.indexerLag.status, "degraded");
+<<<<<<< HEAD
   (poolModule as any).query = originalQuery;
 });
 
@@ -692,4 +851,9 @@ test("checkReadiness: reports not ready (HTTP 503) when indexer is shutting down
   assert.equal(result.status, "error");
   assert.equal(result.ready, false);
   assert.equal(result.reason, "indexer process is shutting down");
+=======
+
+  // @ts-expect-error — restore
+  poolModule.query = originalQuery;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 });

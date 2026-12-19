@@ -14,9 +14,12 @@ vi.mock("@/lib/config", async (importOriginal) => {
 
 import { generateMetadata as generateCircleMetadata } from "@/app/circles/[address]/page";
 import { generateMetadata as generateReputationMetadata } from "@/app/reputation/[member]/page";
+<<<<<<< HEAD
 import { generateMetadata as generateHomeMetadata } from "@/app/page";
 import { getExplorerLink } from "@/lib/explorer";
 import { SITE_URL } from "@/lib/config";
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // Mock global fetch
 const globalFetch = vi.fn();
@@ -38,11 +41,14 @@ describe("Route Metadata Generation & Guard Tests", () => {
       expect(globalFetch).not.toHaveBeenCalled();
     });
 
+<<<<<<< HEAD
     it("rejects malformed circle addresses before any indexer lookup", async () => {
       await generateCircleMetadata({ params: { address: MALFORMED_ADDRESS } });
       expect(globalFetch).not.toHaveBeenCalled();
     });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     it("returns generic fallback metadata when address param is missing or non-string", async () => {
       const meta = await generateCircleMetadata({ params: { address: undefined as any } });
       expect(meta.title).toBe("Circle — CircleUp");
@@ -93,6 +99,7 @@ describe("Route Metadata Generation & Guard Tests", () => {
       expect(meta.title).toBe("Circle Not Found — CircleUp");
       expect(meta.description).toContain("was not found");
     });
+<<<<<<< HEAD
 
     it("returns a stable fallback (not Not Found) when the indexer is unavailable", async () => {
       globalFetch.mockRejectedValueOnce(new Error("ECONNREFUSED"));
@@ -117,6 +124,8 @@ describe("Route Metadata Generation & Guard Tests", () => {
       expect(meta.title).toBe("Circle — CircleUp");
       expect(meta.title).not.toBe("Circle Not Found — CircleUp");
     });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 
   describe("Reputation Page Metadata (/reputation/[member])", () => {
@@ -130,11 +139,14 @@ describe("Route Metadata Generation & Guard Tests", () => {
       expect(globalFetch).not.toHaveBeenCalled();
     });
 
+<<<<<<< HEAD
     it("rejects malformed member addresses before any indexer lookup", async () => {
       await generateReputationMetadata({ params: { member: MALFORMED_MEMBER } });
       expect(globalFetch).not.toHaveBeenCalled();
     });
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     it("returns enriched metadata for valid member addresses", async () => {
       globalFetch.mockResolvedValueOnce({
         ok: true,
@@ -164,6 +176,7 @@ describe("Route Metadata Generation & Guard Tests", () => {
       expect(meta.title).toBe("Member Not Found — CircleUp");
       expect(meta.description).toContain("has no recorded activity");
     });
+<<<<<<< HEAD
 
     it("returns a stable fallback (not Member Not Found) when the indexer is unavailable", async () => {
       globalFetch.mockRejectedValueOnce(new Error("ECONNREFUSED"));
@@ -265,5 +278,7 @@ describe("Route Metadata Generation & Guard Tests", () => {
         expect(label.toLowerCase()).toContain("testnet");
       }
     });
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   });
 });

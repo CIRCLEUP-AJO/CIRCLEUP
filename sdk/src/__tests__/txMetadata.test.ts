@@ -18,7 +18,11 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+<<<<<<< HEAD
 import { rpc as SorobanRpc, xdr } from "@stellar/stellar-sdk";
+=======
+import { SorobanRpc, xdr } from "@stellar/stellar-sdk";
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 import {
   CircleUpClient,
   CircleClient,

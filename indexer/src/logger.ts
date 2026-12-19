@@ -84,11 +84,17 @@ export type LogEventKey =
   | "poll_completed"
   | "poll_failed"
   | "poll_backoff"                  // consecutive failures, backoff applied
+<<<<<<< HEAD
   | "poll_cycle_slow"               // cycle exceeded POLL_CYCLE_WARN_MS threshold
   // Ledger processing
   | "ledger_processed"
   | "ledger_gap_detected"           // ledgers with no events in the range
   | "ledger_contradiction_detected" // sequence regression or contradictory response
+=======
+  // Ledger processing
+  | "ledger_processed"
+  | "ledger_gap_detected"           // ledgers with no events in the range
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   // Soroban event ingest
   | "event_ingested"
   | "event_skipped"                 // duplicate — already in ingested_events
@@ -146,6 +152,7 @@ export interface PollBackoffCtx {
   currentIntervalMs: number;
 }
 
+<<<<<<< HEAD
 export interface PollCycleSlowCtx {
   /**
    * Actual duration of the cycle in milliseconds.
@@ -166,6 +173,8 @@ export interface PollCycleSlowCtx {
   fromLedger?: number;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 export interface LedgerProcessedCtx {
   ledger: number;
   processed: number;
@@ -182,6 +191,7 @@ export interface LedgerGapCtx {
   toLedger: number;
 }
 
+<<<<<<< HEAD
 export interface LedgerContradictionCtx {
   type: string;
   durableLedger: number;
@@ -190,6 +200,8 @@ export interface LedgerContradictionCtx {
   observedId?: string;
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 export interface EventIngestedCtx {
   ledger: number;
   eventType: string;          // e.g. "circle:contributed"
@@ -262,7 +274,10 @@ export interface MigrationCtx {
 }
 
 export interface ApiRequestCtx {
+<<<<<<< HEAD
   requestId?: string;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   method: string;
   path: string;
   statusCode: number;
@@ -270,7 +285,10 @@ export interface ApiRequestCtx {
 }
 
 export interface ApiRequestErrorCtx {
+<<<<<<< HEAD
   requestId?: string;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   method: string;
   path: string;
   statusCode?: number;
@@ -278,14 +296,21 @@ export interface ApiRequestErrorCtx {
 }
 
 export interface ApiCorsRejectedCtx {
+<<<<<<< HEAD
   requestId?: string;
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   method: string;
   path: string;
   origin?: string;
 }
 
 // Generic fallback for events without a specific shape
+<<<<<<< HEAD
 export type LogContext = Record<string, any>;
+=======
+export type LogContext = Record<string, unknown>;
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 // ─── Transport ────────────────────────────────────────────────────────────────
 
@@ -299,6 +324,7 @@ export interface LogEntry {
   [key: string]: unknown;
 }
 
+<<<<<<< HEAD
 // ─── Pino-backed default transport ──────────────────────────────────────────────
 //
 // The indexer uses pino as its structured logging library.  The existing
@@ -335,6 +361,24 @@ function defaultTransport(entry: LogEntry): void {
   data.ts = entry.ts;      // keep our ISO timestamp as a field for backward compat
 
   pinoLogger[entry.level](data, entry.msg);
+=======
+function defaultTransport(entry: LogEntry): void {
+  // JSON-per-line format: compatible with CloudWatch, Loki, Datadog, etc.
+  // eslint-disable-next-line no-console
+  const output = JSON.stringify(entry, (_k, v) =>
+    typeof v === "bigint" ? v.toString() : v,
+  );
+  if (entry.level === "error" || entry.level === "fatal") {
+    // eslint-disable-next-line no-console
+    console.error(output);
+  } else if (entry.level === "warn") {
+    // eslint-disable-next-line no-console
+    console.warn(output);
+  } else {
+    // eslint-disable-next-line no-console
+    console.log(output);
+  }
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 }
 
 // ─── Module state ─────────────────────────────────────────────────────────────
@@ -388,7 +432,11 @@ export function resetLogger(): void {
 export function log(
   level: LogLevel,
   event: LogEventKey,
+<<<<<<< HEAD
   ctx: object = {},
+=======
+  ctx: LogContext = {},
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   msg?: string,
 ): void {
   if (LEVEL_RANK[level] < LEVEL_RANK[_minLevel]) return;
@@ -418,7 +466,11 @@ export function log(
  * `memberAddress`, `creator`, and `recipient`.  Other fields pass through
  * unchanged.
  */
+<<<<<<< HEAD
 function redactContext(ctx: object): LogContext {
+=======
+function redactContext(ctx: LogContext): LogContext {
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   const ADDRESS_KEYS = new Set([
     "contractId", "circleAddress", "memberAddress", "creator", "recipient",
   ]);
@@ -451,7 +503,11 @@ function redactContext(ctx: object): LogContext {
 
 /** Indexer process started. */
 export function logIndexerStarted(ctx: IndexerStartedCtx): void {
+<<<<<<< HEAD
   log("info", "indexer_started", ctx,
+=======
+  log("info", "indexer_started", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `CircleUp indexer started (poll: ${ctx.pollIntervalMs}ms, limit: ${ctx.eventsLimit})`);
 }
 
@@ -470,7 +526,11 @@ export function logPollCompleted(ctx: PollCompletedCtx): void {
   log(
     ctx.eventsFailed > 0 ? "warn" : "info",
     "poll_completed",
+<<<<<<< HEAD
     ctx,
+=======
+    ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Processed ledgers ${ctx.fromLedger}-${ctx.toLedger}: ` +
       `${ctx.eventsProcessed} event(s), ${ctx.eventsFailed} failed, ${ctx.durationMs}ms`,
   );
@@ -478,17 +538,26 @@ export function logPollCompleted(ctx: PollCompletedCtx): void {
 
 /** A poll cycle failed (after retries). */
 export function logPollFailed(ctx: PollFailedCtx): void {
+<<<<<<< HEAD
   log("error", "poll_failed", ctx,
+=======
+  log("error", "poll_failed", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Poll error (consecutive failures: ${ctx.consecutiveFailures}): ${ctx.error}`);
 }
 
 /** Repeated poll failures — backoff is active. */
 export function logPollBackoff(ctx: PollBackoffCtx): void {
+<<<<<<< HEAD
   log("warn", "poll_backoff", ctx,
+=======
+  log("warn", "poll_backoff", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Poll has failed ${ctx.consecutiveFailures} consecutive times. ` +
       `Backoff interval: ${Math.floor(ctx.currentIntervalMs / 1000)}s`);
 }
 
+<<<<<<< HEAD
 /**
  * A single poll cycle exceeded the configured POLL_CYCLE_WARN_MS threshold.
  *
@@ -508,16 +577,23 @@ export function logPollCycleSlow(ctx: PollCycleSlowCtx): void {
   );
 }
 
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** One ledger's event batch was processed. */
 export function logLedgerProcessed(ctx: LedgerProcessedCtx): void {
   const latencyStr = ctx.latencyMs !== undefined ? `, ${ctx.latencyMs}ms` : "";
   const skippedStr = ctx.skipped !== undefined && ctx.skipped > 0 ? `, ${ctx.skipped} skipped` : "";
+<<<<<<< HEAD
   log("debug", "ledger_processed", ctx,
+=======
+  log("debug", "ledger_processed", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Ledger ${ctx.ledger}: ${ctx.processed} processed, ${ctx.failed} failed${skippedStr}${latencyStr}`);
 }
 
 /** Ledger gaps detected in a poll range. */
 export function logLedgerGaps(ctx: LedgerGapCtx): void {
+<<<<<<< HEAD
   log("debug", "ledger_gap_detected", ctx,
     `${ctx.gaps.length} ledger gap(s) in ${ctx.fromLedger}-${ctx.toLedger}`);
 }
@@ -531,12 +607,25 @@ export function logLedgerContradiction(ctx: LedgerContradictionCtx): void {
 /** A Soroban event was successfully ingested. */
 export function logEventIngested(ctx: EventIngestedCtx): void {
   log("debug", "event_ingested", ctx,
+=======
+  log("debug", "ledger_gap_detected", ctx as LogContext,
+    `${ctx.gaps.length} ledger gap(s) in ${ctx.fromLedger}-${ctx.toLedger}`);
+}
+
+/** A Soroban event was successfully ingested. */
+export function logEventIngested(ctx: EventIngestedCtx): void {
+  log("debug", "event_ingested", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Event ingested: ${ctx.eventType} at ledger ${ctx.ledger}`);
 }
 
 /** A Soroban event was skipped as a duplicate. */
 export function logEventSkipped(ctx: EventSkippedCtx): void {
+<<<<<<< HEAD
   log("debug", "event_skipped", ctx,
+=======
+  log("debug", "event_skipped", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Event skipped (duplicate): ${ctx.eventType} at ledger ${ctx.ledger}`);
 }
 
@@ -544,20 +633,32 @@ export function logEventSkipped(ctx: EventSkippedCtx): void {
 export function logEventHandlerError(ctx: EventHandlerErrorCtx): void {
   const outcome =
     ctx.errorClass === "transient" ? " (transient — ledger will be retried)" : "";
+<<<<<<< HEAD
   log("error", "event_handler_error", ctx,
+=======
+  log("error", "event_handler_error", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Failed to process ${ctx.eventType} event at ledger ${ctx.ledger}${outcome}: ${ctx.error}`);
 }
 
 /** A transient RPC call is being retried. */
 export function logRpcRetry(ctx: RpcRetryCtx): void {
+<<<<<<< HEAD
   log("warn", "rpc_retry", ctx,
+=======
+  log("warn", "rpc_retry", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Transient RPC failure during ${ctx.label} ` +
       `(attempt ${ctx.attempt}/${ctx.maxAttempts}): ${ctx.error} — retrying in ${ctx.delayMs}ms`);
 }
 
 /** All RPC retry attempts exhausted. */
 export function logRpcFailed(ctx: RpcFailedCtx): void {
+<<<<<<< HEAD
   log("error", "rpc_failed", ctx,
+=======
+  log("error", "rpc_failed", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Soroban RPC ${ctx.label} failed after ${ctx.attempts} attempt(s): ${ctx.error}`);
 }
 
@@ -566,7 +667,11 @@ export function logHealthCheck(ctx: HealthCheckCompletedCtx): void {
   log(
     ctx.status === "ok" ? "debug" : "warn",
     ctx.status === "ok" ? "health_check_completed" : "health_check_degraded",
+<<<<<<< HEAD
     ctx,
+=======
+    ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Health check: ${ctx.status} (${ctx.durationMs}ms)`,
   );
 }
@@ -579,13 +684,21 @@ export function logConfigMissing(vars: string[]): void {
 
 /** A migration was applied. */
 export function logMigrationApplied(ctx: MigrationCtx): void {
+<<<<<<< HEAD
   log("info", "migration_applied", ctx,
+=======
+  log("info", "migration_applied", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Migration applied: ${ctx.version ?? "unknown"}`);
 }
 
 /** A migration failed. */
 export function logMigrationFailed(ctx: MigrationCtx): void {
+<<<<<<< HEAD
   log("fatal", "migration_failed", ctx,
+=======
+  log("fatal", "migration_failed", ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `Migration failed: ${ctx.error ?? "unknown error"}`);
 }
 
@@ -594,7 +707,11 @@ export function logApiRequest(ctx: ApiRequestCtx): void {
   log(
     ctx.statusCode >= 500 ? "error" : ctx.statusCode >= 400 ? "warn" : "info",
     "api_request",
+<<<<<<< HEAD
     ctx,
+=======
+    ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `${ctx.method} ${ctx.path} -> ${ctx.statusCode} (${ctx.durationMs}ms)`,
   );
 }
@@ -604,7 +721,11 @@ export function logApiRequestError(ctx: ApiRequestErrorCtx): void {
   log(
     "error",
     "api_request_error",
+<<<<<<< HEAD
     ctx,
+=======
+    ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `${ctx.method} ${ctx.path} failed: ${ctx.error}`,
   );
 }
@@ -614,7 +735,11 @@ export function logApiCorsRejected(ctx: ApiCorsRejectedCtx): void {
   log(
     "warn",
     "api_cors_rejected",
+<<<<<<< HEAD
     ctx,
+=======
+    ctx as LogContext,
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     `CORS rejected for ${ctx.method} ${ctx.path}${ctx.origin ? ` from ${ctx.origin}` : ""}`,
   );
 }

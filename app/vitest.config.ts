@@ -10,6 +10,7 @@ export default defineConfig({
     setupFiles: ["./src/__tests__/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     exclude: ["node_modules", ".next", "**/*.mutation.test.ts"],
+<<<<<<< HEAD
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
@@ -20,6 +21,8 @@ export default defineConfig({
         lines: 70,
       },
     },
+=======
+>>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   },
   resolve: {
     alias: {
