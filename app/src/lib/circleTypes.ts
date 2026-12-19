@@ -18,12 +18,23 @@
 // consistently across all fetch call sites (page.tsx, CircleDetailClient,
 // ReputationClient, etc.).
 //
-// INVARIANT: whenever sdk/src/types.ts changes an Api* interface, the
-// corresponding type alias or validator here must be kept in sync. Each alias
-// carries a @see JSDoc tag pointing back to the canonical SDK type.
+// INVARIANT: the canonical definition of every Api* shape lives in
+// sdk/src/apiTypes.ts, published as @circleup/sdk/api-types.  That path is
+// types-only (no runtime values) and safe to import with `import type` in
+// any environment, including browsers and server components.  A compile-time
+// fixture in sdk/src/__tests__/apiTypesContract.test.ts enforces structural
+// equivalence: a field change in sdk/src/types.ts will cause tsc --noEmit to
+// fail in both the SDK fixture and here.
+//
+// HOW TO IMPORT SDK TYPES IN THE APP
+// New code should use the canonical path:
+//   import type { ApiCircleRow } from "@circleup/sdk/api-types";
+//
+// The aliases below (CircleRow, CircleMemberRow, etc.) are retained for
+// backward compatibility with existing app code only.  Each alias carries a
+// @see JSDoc tag pointing to the canonical SDK type.
 //
 // NAMING CONVENTION
-// ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 // App-layer names are kept intentionally close to the SDK names so a grep for
 // "ApiCircleRow" finds both files.  Where the app previously used a shorter
 // alias (e.g. `Circle` instead of `ApiCircleRow`) the legacy alias is

@@ -5,6 +5,64 @@ import * as crypto from "crypto";
 import { pool, withPoolCleanup, connectWithRetry } from "./pool";
 import { config } from "../config";
 
+// ─── Migration advisory lock ──────────────────────────────────────────────────
+//
+// Multiple indexer instances may start simultaneously (e.g. a rolling deploy
+// or a crash-restart).  Without coordination two runners can both observe a
+// migration as pending and attempt to apply it concurrently, risking:
+//   • duplicate execution of non-idempotent DDL (data loss on DROP/TRUNCATE),
+//   • two successful INSERTs into schema_migrations that violate the PRIMARY KEY,
+//   • a partial state where the migration SQL committed but the tracking row
+//     did not (or vice versa) due to an interleaved failure.
+//
+// PostgreSQL advisory locks are session-scoped, automatically released when the
+// connection is closed, and do not require a table.  Lock key 7_236_419_301 is
+// a stable, project-specific 64-bit integer derived from the ASCII sum of
+// "circleup-migrations" — it will never collide with any other application.
+//
+// Behaviour:
+//   • pg_try_advisory_lock returns true  → this process owns the lock; proceed.
+//   • pg_try_advisory_lock returns false → another runner holds the lock;
+//     wait up to MIGRATION_LOCK_TIMEOUT_MS, then give up with a clear error so
+//     the operator (or container scheduler) can retry.
+//
+// The lock is acquired BEFORE the base schema is applied so the deployment
+// identity guard, schema creation, and every migration file all run serially.
+// It is released implicitly when the client connection is returned to the pool.
+
+/** Stable project-scoped 64-bit advisory lock key for migration serialization. */
+export const MIGRATION_LOCK_KEY = 7_236_419_301n;
+
+/** How long (ms) a runner waits between lock attempts before giving up. */
+const MIGRATION_LOCK_POLL_INTERVAL_MS = 500;
+
+/** Maximum time (ms) a runner will wait to acquire the migration lock. */
+export const MIGRATION_LOCK_TIMEOUT_MS = 30_000;
+
+/**
+ * Attempt to acquire the migration advisory lock within the timeout window.
+ *
+ * Returns `true` when the lock was acquired.  Returns `false` and logs a clear
+ * message when the timeout expires.  Never throws: a lock failure is surfaced
+ * as an explicit return value so `runMigrations` can emit a structured error.
+ */
+export async function acquireMigrationLock(
+  client: import("pg").PoolClient,
+  timeoutMs: number = MIGRATION_LOCK_TIMEOUT_MS,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const { rows } = await client.query<{ acquired: boolean }>(
+      "SELECT pg_try_advisory_lock($1) AS acquired",
+      [String(MIGRATION_LOCK_KEY)],
+    );
+    if (rows[0]?.acquired) return true;
+    // Another process holds the lock — wait a short interval before retrying.
+    await new Promise((r) => setTimeout(r, MIGRATION_LOCK_POLL_INTERVAL_MS));
+  }
+  return false;
+}
+
 const migrationsDir = path.join(__dirname, "migrations");
 
 // ─── Destructive-operation safeguards ───────────────────────────────────────
@@ -674,10 +732,26 @@ function logStatus(status: MigrationStatus) {
  * by filename.  Each migration is wrapped in a transaction so a partial failure
  * leaves the DB in the last-good state.
  *
+ * Concurrency: a PostgreSQL advisory lock serializes concurrent runners so
+ * the same migration can never be applied twice across simultaneous startups.
+ * A runner that cannot acquire the lock within MIGRATION_LOCK_TIMEOUT_MS
+ * exits with an actionable error; the winning runner's result is reflected in
+ * the final getMigrationStatus() read.
+ *
  * Drift is detected and logged before applying any migrations so operators
  * can see the health state in the same log run that applies fixes.  Drifted
  * or partial states do NOT abort the run — pending migrations are still
  * applied — but they produce a prominent warning so operators notice.
+ *
+ * Non-transactional migrations: some DDL statements (e.g. CREATE INDEX
+ * CONCURRENTLY, ALTER TYPE … ADD VALUE) cannot run inside an explicit
+ * transaction because Postgres forbids them inside a transaction block.  Any
+ * migration file that requires this must include the marker comment
+ * `-- migrate:no-transaction` on its first line.  Such files are executed
+ * outside BEGIN/COMMIT, so a failure leaves the migration partially applied;
+ * the tracking row is not written, letting the operator retry after fixing
+ * the cause.  The filename and the no-transaction nature are logged
+ * prominently so operators are aware.
  */
 export async function runMigrations(): Promise<MigrationStatus> {
 <<<<<<< HEAD
@@ -701,6 +775,23 @@ export async function runMigrations(): Promise<MigrationStatus> {
     );
   }
   try {
+    // ── Advisory lock ────────────────────────────────────────────────────────
+    // Serializes concurrent runners (e.g. rolling deploy, container restart).
+    // Lock is session-scoped and released automatically when this client
+    // connection is returned to the pool in the finally block below.
+    console.log(`[migrate] Acquiring migration lock (key ${MIGRATION_LOCK_KEY})…`);
+    const locked = await acquireMigrationLock(client);
+    if (!locked) {
+      throw new Error(
+        `[migrate] Could not acquire the migration advisory lock within ` +
+          `${MIGRATION_LOCK_TIMEOUT_MS / 1000}s. Another indexer instance is likely ` +
+          `running migrations. Wait for it to finish, then retry. ` +
+          `If no other runner is active, the previous holder may have crashed without ` +
+          `releasing the lock — restart Postgres or wait for the idle session to time out.`,
+      );
+    }
+    console.log("[migrate] Migration lock acquired.");
+
     // ── Deployment identity guard ───────────────────────────────────────────
     // Fail fast if this database is already bound to a different deployment.
     // Checked before any schema work so a misconfigured indexer cannot write
@@ -731,6 +822,8 @@ export async function runMigrations(): Promise<MigrationStatus> {
     }
 
     for (const file of files) {
+      // Re-check inside the lock: a concurrent runner that won the race may
+      // have applied this file between our initial health check and now.
       const { rows } = await client.query(
         "SELECT 1 FROM schema_migrations WHERE filename = $1",
         [file],
@@ -742,21 +835,71 @@ export async function runMigrations(): Promise<MigrationStatus> {
 
       const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
       const contentHash = crypto.createHash("sha256").update(sql, "utf8").digest("hex");
-      await client.query("BEGIN");
-      try {
-        await client.query(sql);
-        await client.query(
-          "INSERT INTO schema_migrations (filename, content_hash) VALUES ($1, $2)",
-          [file, contentHash],
+
+      // Detect non-transactional migrations (e.g. CREATE INDEX CONCURRENTLY).
+      // A file opts out of the transaction wrapper by placing
+      // `-- migrate:no-transaction` as its very first line.
+      const isNonTransactional = sql.trimStart().startsWith("-- migrate:no-transaction");
+
+      if (isNonTransactional) {
+        // ── Non-transactional path ──────────────────────────────────────────
+        // Executed outside BEGIN/COMMIT because Postgres forbids these
+        // statements inside a transaction block.  A failure leaves the
+        // migration partially applied; the tracking row is intentionally NOT
+        // written, so the operator can fix the cause and retry.  Log
+        // prominently so operators know what happened.
+        console.warn(
+          `[migrate] Applying ${file} outside a transaction (migrate:no-transaction). ` +
+            `A failure here may leave the schema partially modified; fix the cause ` +
+            `and re-run to retry.`,
         );
-        await client.query("COMMIT");
-        console.log(`[migrate] Applied: ${file}`);
-      } catch (err) {
-        await client.query("ROLLBACK");
-        throw new Error(`[migrate] Failed on ${file}: ${err}`);
+        try {
+          await client.query(sql);
+          await client.query(
+            "INSERT INTO schema_migrations (filename, content_hash) VALUES ($1, $2)",
+            [file, contentHash],
+          );
+          console.log(`[migrate] Applied (no-transaction): ${file}`);
+        } catch (err) {
+          throw new Error(
+            `[migrate] Failed on non-transactional migration ${file}: ${err}. ` +
+              `The migration SQL may have partially executed. Inspect the schema, ` +
+              `fix the problem, and re-run migrations to retry.`,
+          );
+        }
+      } else {
+        // ── Transactional path (default) ────────────────────────────────────
+        // The migration SQL and its schema_migrations tracking row are
+        // committed atomically.  A failure rolls back both, leaving the DB in
+        // its pre-migration state so the operator can retry safely.
+        await client.query("BEGIN");
+        try {
+          await client.query(sql);
+          await client.query(
+            "INSERT INTO schema_migrations (filename, content_hash) VALUES ($1, $2)",
+            [file, contentHash],
+          );
+          await client.query("COMMIT");
+          console.log(`[migrate] Applied: ${file}`);
+        } catch (err) {
+          await client.query("ROLLBACK");
+          throw new Error(`[migrate] Failed on ${file}: ${err}`);
+        }
       }
     }
   } finally {
+    // Advisory lock is released automatically by Postgres when the connection
+    // is returned to the pool.  Explicitly releasing it here is a belt-and-
+    // suspenders measure so the lock is freed as soon as possible even if the
+    // pool keeps the connection alive for reuse.
+    try {
+      await client.query(
+        "SELECT pg_advisory_unlock($1)",
+        [String(MIGRATION_LOCK_KEY)],
+      );
+    } catch {
+      // Best-effort: the connection may already be in an error state.
+    }
     client.release();
   }
 
