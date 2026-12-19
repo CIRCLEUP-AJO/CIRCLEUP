@@ -29,6 +29,8 @@ import {
   CIRCLE_ACTIVITY_EMPTY_FIXTURE,
   CIRCLE_ACTIVITY_FIXTURE,
   CIRCLE_DETAIL_FIXTURE,
+  CIRCLES_LIST_CURSOR_FINAL_FIXTURE,
+  CIRCLES_LIST_CURSOR_FIXTURE,
   CIRCLES_LIST_FIXTURE,
   HEALTH_FIXTURE,
   INDEXER_STATE_FIXTURE,
@@ -44,6 +46,8 @@ import {
 
 const FIXTURES: Array<[IndexerEndpointName, string, unknown]> = [
   ["circlesList",          "GET /circles",                              CIRCLES_LIST_FIXTURE],
+  ["circlesListCursor",    "GET /circles?cursor= (middle page)",        CIRCLES_LIST_CURSOR_FIXTURE],
+  ["circlesListCursor",    "GET /circles?cursor= (final page)",         CIRCLES_LIST_CURSOR_FINAL_FIXTURE],
   ["circleDetail",         "GET /circles/:address",                     CIRCLE_DETAIL_FIXTURE],
   ["members",              "GET /circles/:address/members",             MEMBERS_FIXTURE],
   ["rounds",               "GET /circles/:address/rounds",              ROUNDS_FIXTURE],

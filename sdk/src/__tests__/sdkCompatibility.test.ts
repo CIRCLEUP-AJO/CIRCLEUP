@@ -25,6 +25,8 @@ import { describe, it, expect } from "vitest";
 import { validateIndexerResponse, listUnknownFields } from "../indexerSchema";
 import {
   CIRCLES_LIST_FIXTURE,
+  CIRCLES_LIST_CURSOR_FINAL_FIXTURE,
+  CIRCLES_LIST_CURSOR_FIXTURE,
   CIRCLE_DETAIL_FIXTURE,
   MEMBERS_FIXTURE,
   ROUNDS_FIXTURE,
@@ -524,6 +526,32 @@ describe("pagination envelope invariants", () => {
     // Should not have offset-pagination keys
     expect((pag as Record<string, unknown>).page).toBeUndefined();
     expect((pag as Record<string, unknown>).total).toBeUndefined();
+  });
+
+  it("circle list cursor pagination (issue #1051) carries the cursor envelope only", () => {
+    expect(validateIndexerResponse("circlesListCursor", CIRCLES_LIST_CURSOR_FIXTURE)).toEqual([]);
+    const pag = CIRCLES_LIST_CURSOR_FIXTURE.pagination;
+    expect(typeof pag.limit).toBe("number");
+    expect(pag.hasMore).toBe(true);
+    expect(typeof pag.nextCursor).toBe("string");
+    expect((pag as Record<string, unknown>).page).toBeUndefined();
+    expect((pag as Record<string, unknown>).total).toBeUndefined();
+    expect((pag as Record<string, unknown>).totalPages).toBeUndefined();
+  });
+
+  it("circle list final cursor page reports hasMore=false and nextCursor=null (issue #1051)", () => {
+    expect(validateIndexerResponse("circlesListCursor", CIRCLES_LIST_CURSOR_FINAL_FIXTURE)).toEqual([]);
+    const pag = CIRCLES_LIST_CURSOR_FINAL_FIXTURE.pagination;
+    expect(pag.hasMore).toBe(false);
+    expect(pag.nextCursor).toBeNull();
+  });
+
+  it("flags a malformed circle list cursor envelope (issue #1051)", () => {
+    const body = clone(CIRCLES_LIST_CURSOR_FIXTURE) as Record<string, unknown>;
+    delete (body.pagination as Record<string, unknown>).hasMore;
+    expect(validateIndexerResponse("circlesListCursor", body)).toContainEqual(
+      expect.objectContaining({ path: "$.pagination.hasMore", actual: "missing" }),
+    );
   });
 
   it("empty list responses still carry a valid pagination envelope", () => {

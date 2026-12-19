@@ -1028,4 +1028,94 @@ if (hasDb) {
       await cleanCircle(addr);
     }
   });
+
+  // ── GET /circles cursor (keyset) pagination — issue #1051 ──────────────────
+
+  test("GET /circles cursor pages return every matching circle exactly once while rows are inserted", async () => {
+    // Duplicate created_ledger values pin the row id as the unique
+    // tie-breaker; new rows inserted between requests must not shift pages.
+    const addrs = ["cursor-a", "cursor-b", "cursor-c", "cursor-d"].map(fixtureContractAddress);
+    const statuses = ["Pending", "Pending", "Active", "Pending"];
+    const ledgers = [5000, 5000, 5000, 6000];
+    for (let i = 0; i < addrs.length; i++) {
+      await seedCircle(addrs[i], { status: statuses[i], createdLedger: ledgers[i] });
+    }
+
+    try {
+      const seen: string[] = [];
+      let cursor: string | null = "";
+      let guard = 0;
+      while (cursor !== null) {
+        guard += 1;
+        assert.ok(guard <= 10, "cursor walk must terminate");
+        const url = cursor === ""
+          ? "/circles?cursor=&limit=1&status=Pending"
+          : `/circles?cursor=${encodeURIComponent(cursor)}&limit=1&status=Pending`;
+        const page = await request(app).get(url);
+        assert.equal(page.status, 200);
+        assert.ok(Array.isArray(page.body.circles), "circles must be an array");
+        for (const row of page.body.circles as Array<{ address: string; status: string }>) {
+          assert.equal(row.status, "Pending", "cursor pages must respect the status filter");
+          seen.push(row.address);
+        }
+        cursor = page.body.pagination.nextCursor as string | null;
+        // A new Pending circle inserted mid-walk sorts before the descending
+        // cursor, so it never disturbs the in-flight scan.
+        if (seen.length === 1) {
+          await seedCircle(fixtureContractAddress("cursor-inserted-mid-walk"), {
+            status: "Pending",
+            createdLedger: 7000,
+          });
+        }
+      }
+      assert.equal(seen.length, 3, "each matching circle is returned exactly once");
+      assert.equal(new Set(seen).size, 3, "no circle may repeat across cursor pages");
+    } finally {
+      await cleanCircle(fixtureContractAddress("cursor-inserted-mid-walk"));
+      for (const addr of addrs) await cleanCircle(addr);
+    }
+  });
+
+  test("GET /circles duplicate sort values are ordered deterministically by the id tie-breaker", async () => {
+    const addrs = ["tie-a", "tie-b", "tie-c"].map(fixtureContractAddress);
+    for (const addr of addrs) {
+      await seedCircle(addr, { status: "Pending", createdLedger: 4242 });
+    }
+    try {
+      const page = await request(app).get("/circles?cursor=&limit=3&status=Pending&order=asc");
+      assert.equal(page.status, 200);
+      const ids = (page.body.circles as Array<{ id: number }>).map((row) => row.id);
+      const sorted = [...ids].sort((a, b) => a - b);
+      assert.deepEqual(ids, sorted, "rows sharing created_ledger must be ordered by id");
+      assert.equal(page.body.pagination.hasMore, false);
+      assert.equal(page.body.pagination.nextCursor, null);
+    } finally {
+      for (const addr of addrs) await cleanCircle(addr);
+    }
+  });
+
+  test("GET /circles rejects malformed cursors and cursor+page combinations with 400", async () => {
+    assert.equal((await request(app).get("/circles?cursor=not-a-token!")).status, 400);
+    const first = await request(app).get("/circles?cursor=&limit=1");
+    assert.equal(first.status, 200);
+    const token = first.body.pagination.nextCursor;
+    if (token !== null) {
+      assert.equal(
+        (await request(app).get(`/circles?cursor=${encodeURIComponent(token)}&page=2`)).status,
+        400,
+      );
+      const second = await request(app).get(`/circles?cursor=${encodeURIComponent(token)}&limit=1`);
+      assert.equal(second.status, 200);
+      const firstIds = (first.body.circles as Array<{ id: number }>).map((r) => r.id);
+      const secondIds = (second.body.circles as Array<{ id: number }>).map((r) => r.id);
+      for (const id of secondIds) {
+        assert.ok(!firstIds.includes(id), "consecutive cursor pages must not repeat a row");
+      }
+    }
+  });
+
+  test("GET /circles enforces the configured maximum page size in cursor mode", async () => {
+    assert.equal((await request(app).get("/circles?cursor=&limit=101")).status, 400);
+    assert.equal((await request(app).get("/circles?cursor=&limit=0")).status, 400);
+  });
 }

@@ -44,6 +44,24 @@ export const CIRCLES_LIST_FIXTURE = {
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
 
+// ── Keyset (cursor) circle-list pages — issue #1051 ──────────────────────────
+//
+// The registry list accepts `?cursor=`; those pages carry the cursor envelope
+// { limit, hasMore, nextCursor } and no page/total metadata. Tokens are
+// opaque, so the fixture uses a representative base64url-shaped string.
+
+/** GET /circles?cursor=<token> — a middle page. */
+export const CIRCLES_LIST_CURSOR_FIXTURE = {
+  circles: [CIRCLE_LIST_ROW],
+  pagination: { limit: 1, hasMore: true, nextCursor: "eyJ2IjoxLCJzIjoiY2lyY2xlc0xpc3QiLCJmIjoiKnxkZXNjIiwiazpbIjEyMDAwMDAiLCI3Il19" },
+};
+
+/** GET /circles?cursor= — the final page. */
+export const CIRCLES_LIST_CURSOR_FINAL_FIXTURE = {
+  circles: [],
+  pagination: { limit: 1, hasMore: false, nextCursor: null },
+};
+
 /** GET /circles/:address */
 export const CIRCLE_DETAIL_FIXTURE = {
   circle: {

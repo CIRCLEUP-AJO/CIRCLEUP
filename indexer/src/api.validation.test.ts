@@ -443,3 +443,154 @@ test(
     assert.equal(headers.sunset, undefined);
   }),
 );
+
+// ── /circles — cursor (keyset) pagination, issue #1051 ────────────────────────
+//
+// Cursor mode is additive: it answers with { limit, hasMore, nextCursor } and
+// never page/total metadata, rejects malformed tokens with 400, cannot be
+// combined with ?page=, and only continues the default keyset ordering. These
+// tests run offline against the stubbed pool: each page of rows is served from
+// a queue, exactly like the rounds-status test above.
+
+import { circlesCursorFilter, encodeCirclesCursor } from "./circlesCursor";
+
+const CURSOR_FILTER = circlesCursorFilter(undefined, "desc");
+
+function listRow(id: number, ledger: string, address: string) {
+  return {
+    address,
+    creator: VALID_G,
+    round_amount: "100000000",
+    member_count: 2,
+    status: "Active",
+    current_round: 1,
+    total_rounds: 2,
+    created_ledger: ledger,
+    round_deadline_ledgers: null,
+    updated_at: "2026-01-01T00:00:00.000Z",
+    id,
+  };
+}
+
+/** Install a queue-backed stub over the pool module's query helper. */
+async function withRowQueue(
+  pages: Array<Array<Record<string, unknown>>>,
+  fn: () => Promise<void>,
+): Promise<void> {
+  const poolModule = await import("./db/pool");
+  const originalQuery = (poolModule as any).query;
+  const remaining = [...pages];
+  (poolModule as any).query = async () => remaining.shift() ?? [];
+  try {
+    await fn();
+  } finally {
+    (poolModule as any).query = originalQuery;
+  }
+}
+
+test(
+  "GET /circles: malformed cursor returns 400",
+  withServer(async (s) => {
+    const { status, body } = await request(s, "/circles?cursor=not-a-token!");
+    assert.equal(status, 400);
+    assert.match(String(body.error), /cursor/);
+  }),
+);
+
+test(
+  "GET /circles: cursor combined with page returns 400",
+  withServer(async (s) => {
+    const token = encodeCirclesCursor(CURSOR_FILTER, ["1200000", 7]);
+    const { status, body } = await request(s, `/circles?cursor=${token}&page=2`);
+    assert.equal(status, 400);
+    assert.match(String(body.error), /cursor/);
+    assert.match(String(body.error), /page/);
+  }),
+);
+
+test(
+  "GET /circles: cursor combined with a non-keyset sort returns 400",
+  withServer(async (s) => {
+    const token = encodeCirclesCursor(CURSOR_FILTER, ["1200000", 7]);
+    const { status, body } = await request(s, `/circles?cursor=${token}&sort=updated_at`);
+    assert.equal(status, 400);
+    assert.match(String(body.error), /cursor/);
+    assert.match(String(body.error), /sort/);
+  }),
+);
+
+test(
+  "GET /circles: cursor issued for a different status filter returns 400",
+  withServer(async (s) => {
+    const pendingFilter = circlesCursorFilter("Pending", "desc");
+    const token = encodeCirclesCursor(pendingFilter, ["1200000", 7]);
+    const { status } = await request(s, `/circles?cursor=${token}`);
+    assert.equal(status, 400);
+  }),
+);
+
+test(
+  "GET /circles: cursor pages walk every row at most once, including duplicate sort keys",
+  withServer(async (s) => {
+    // Two rows share created_ledger — the row id is the unique tie-breaker.
+    const r1 = listRow(11, "1200000", VALID_C);
+    const r2 = listRow(12, "1200000", "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP2K");
+    const r3 = listRow(13, "1200500", "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP3K");
+
+    await withRowQueue([[r1, r2, r3], [r3]], async () => {
+      const first = await request(s, "/circles?cursor=&limit=2");
+      assert.equal(first.status, 200);
+      assert.ok(Array.isArray(first.body.circles), "circles must be an array");
+      assert.equal(first.body.circles.length, 2, "first cursor page returns the page size");
+      assert.equal(first.body.pagination.hasMore, true);
+      assert.equal(typeof first.body.pagination.nextCursor, "string");
+      // Cursor envelope: no offset-pagination keys.
+      const pag = first.body.pagination as Record<string, unknown>;
+      assert.equal(pag.page, undefined);
+      assert.equal(pag.total, undefined);
+      assert.equal(pag.totalPages, undefined);
+
+      const token = first.body.pagination.nextCursor as string;
+      const second = await request(s, `/circles?cursor=${encodeURIComponent(token)}&limit=2`);
+      assert.equal(second.status, 200);
+      assert.equal(second.body.pagination.hasMore, false);
+      assert.equal(second.body.pagination.nextCursor, null);
+
+      const seen = [
+        ...(first.body.circles as Array<{ address: string }>),
+        ...(second.body.circles as Array<{ address: string }>),
+      ].map((row) => row.address);
+      assert.equal(seen.length, 3);
+      assert.equal(new Set(seen).size, 3, "no circle may be returned twice across cursor pages");
+    });
+  }),
+);
+
+test(
+  "GET /circles: a final page that exactly fills the limit reports no next cursor",
+  withServer(async (s) => {
+    const r1 = listRow(21, "1200000", VALID_C);
+    await withRowQueue([[r1]], async () => {
+      const res = await request(s, "/circles?cursor=&limit=1");
+      assert.equal(res.status, 200);
+      assert.equal(res.body.circles.length, 1);
+      assert.equal(res.body.pagination.hasMore, false);
+      assert.equal(res.body.pagination.nextCursor, null);
+    });
+  }),
+);
+
+test(
+  "GET /circles: deprecated page_size is accepted in cursor mode and still signals sunset",
+  withServer(async (s) => {
+    const r1 = listRow(31, "1200000", VALID_C);
+    await withRowQueue([[r1]], async () => {
+      const { status, headers, body } = await requestWithHeaders(s, "/circles?cursor=&page_size=1");
+      assert.equal(status, 200);
+      assert.ok(Array.isArray(body.circles), "circles must be an array");
+      assert.equal(body.pagination.limit, 1, "page_size aliases the cursor page size");
+      assert.ok(headers.deprecation, "Deprecation header must be present for page_size");
+      assert.ok(headers.sunset, "Sunset header must be present for page_size");
+    });
+  }),
+);
