@@ -372,3 +372,346 @@ test("projection: legacy reputation/increment reads the member from topic[2]", a
   const [upsert] = await project("reputation/increment (legacy)");
   assert.deepEqual(upsert.values, [FIXTURE_ALICE, 6]);
 });
+
+// ─── Schema contract assertions ───────────────────────────────────────────────
+//
+// Each test below pins the exact documented contract for one schema entry:
+// family, name, topicCount, handling, and every field's name and kind.
+// A failing test here means a schema change was made without a corresponding
+// docs/EVENTS.md / docs/EVENT_COMPATIBILITY.md update — which is the breakage
+// these tests are designed to catch.
+
+test("schema contract: factory/circle_created", () => {
+  const s = getEventSchema("factory", "circle_created");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "factory");
+  assert.equal(s.name, "circle_created");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 3);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "creator", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "circle_index", kind: "u32" });
+});
+
+test("schema contract: circle/initialized", () => {
+  const s = getEventSchema("circle", "initialized");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "initialized");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.equal(s.version, 2);
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 4);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "member_count", kind: "u32" });
+  assert.deepEqual(s.data.tuple[2], { name: "round_amount", kind: "i128" });
+  assert.deepEqual(s.data.tuple[3], { name: "members", kind: "address_vec", since: 2 });
+});
+
+test("schema contract: circle/joined", () => {
+  const s = getEventSchema("circle", "joined");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "joined");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 4);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "member", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "join_order", kind: "u32" });
+  assert.deepEqual(s.data.tuple[3], { name: "collateral", kind: "i128" });
+});
+
+test("schema contract: circle/active", () => {
+  const s = getEventSchema("circle", "active");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "active");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 2);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "deadline_ledger", kind: "u64" });
+});
+
+test("schema contract: circle/contributed", () => {
+  const s = getEventSchema("circle", "contributed");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "contributed");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 4);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "member", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "round_index", kind: "u32" });
+  assert.deepEqual(s.data.tuple[3], { name: "amount", kind: "i128" });
+});
+
+test("schema contract: circle/payout", () => {
+  const s = getEventSchema("circle", "payout");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "payout");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 4);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "recipient", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "amount", kind: "i128" });
+  assert.deepEqual(s.data.tuple[3], { name: "round_index", kind: "u32" });
+});
+
+test("schema contract: circle/default", () => {
+  const s = getEventSchema("circle", "default");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "default");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 5);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "member", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "penalty", kind: "i128" });
+  assert.deepEqual(s.data.tuple[3], { name: "round_index", kind: "u32" });
+  assert.deepEqual(s.data.tuple[4], { name: "new_collateral", kind: "i128" });
+});
+
+test("schema contract: circle/round_started", () => {
+  const s = getEventSchema("circle", "round_started");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "round_started");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 4);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "round_index", kind: "u32" });
+  assert.deepEqual(s.data.tuple[2], { name: "recipient", kind: "address" });
+  assert.deepEqual(s.data.tuple[3], { name: "deadline_ledger", kind: "u64" });
+});
+
+test("schema contract: circle/exceptional_settlement", () => {
+  const s = getEventSchema("circle", "exceptional_settlement");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "exceptional_settlement");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 5);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "recipient", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "pot", kind: "i128" });
+  assert.deepEqual(s.data.tuple[3], { name: "round_index", kind: "u32" });
+  assert.deepEqual(s.data.tuple[4], { name: "defaulted_count", kind: "u32" });
+});
+
+test("schema contract: circle/completed", () => {
+  const s = getEventSchema("circle", "completed");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "completed");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 2);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "member_count", kind: "u32" });
+});
+
+test("schema contract: circle/cancelled", () => {
+  const s = getEventSchema("circle", "cancelled");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "cancelled");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 3);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "caller", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "ledger", kind: "u32" });
+});
+
+test("schema contract: circle/collateral_released", () => {
+  const s = getEventSchema("circle", "collateral_released");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "collateral_released");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "ignored");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 3);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "member", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "collateral", kind: "i128" });
+});
+
+test("schema contract: circle/closed", () => {
+  const s = getEventSchema("circle", "closed");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "closed");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 5);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "closer", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "total_released", kind: "i128" });
+  assert.deepEqual(s.data.tuple[3], { name: "total_expected_collateral", kind: "i128" });
+  assert.deepEqual(s.data.tuple[4], { name: "reason", kind: "symbol" });
+});
+
+test("schema contract: circle/paused", () => {
+  const s = getEventSchema("circle", "paused");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "paused");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 3);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "admin", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "ledger", kind: "u32" });
+});
+
+test("schema contract: circle/resumed", () => {
+  const s = getEventSchema("circle", "resumed");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "circle");
+  assert.equal(s.name, "resumed");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(s.firstFieldIsEmitter, "firstFieldIsEmitter must be true");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 3);
+  assert.deepEqual(s.data.tuple[0], { name: "circle_address", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "admin", kind: "address" });
+  assert.deepEqual(s.data.tuple[2], { name: "ledger", kind: "u32" });
+});
+
+test("schema contract: reputation/score_updated", () => {
+  const s = getEventSchema("reputation", "score_updated");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "reputation");
+  assert.equal(s.name, "score_updated");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "projected");
+  assert.ok(!s.firstFieldIsEmitter, "firstFieldIsEmitter must not be set");
+  assert.ok("tuple" in s.data, "data must be a tuple");
+  if (!("tuple" in s.data)) return;
+  assert.equal(s.data.tuple.length, 2);
+  assert.deepEqual(s.data.tuple[0], { name: "member", kind: "address" });
+  assert.deepEqual(s.data.tuple[1], { name: "new_total_score", kind: "u32" });
+});
+
+test("schema contract: reputation/increment (legacy)", () => {
+  const s = getEventSchema("reputation", "increment");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "reputation");
+  assert.equal(s.name, "increment");
+  assert.equal(s.topicCount, 3, "legacy event carries member in topic[2]");
+  assert.equal(s.handling, "projected");
+  assert.ok(!s.firstFieldIsEmitter, "firstFieldIsEmitter must not be set");
+  assert.ok("scalar" in s.data, "data must be a scalar");
+  if (!("scalar" in s.data)) return;
+  assert.deepEqual(s.data.scalar, { name: "score", kind: "u32" });
+});
+
+test("schema contract: reputation/caller_added", () => {
+  const s = getEventSchema("reputation", "caller_added");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "reputation");
+  assert.equal(s.name, "caller_added");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "ignored");
+  assert.ok("scalar" in s.data, "data must be a scalar");
+  if (!("scalar" in s.data)) return;
+  assert.deepEqual(s.data.scalar, { name: "circle", kind: "address" });
+});
+
+test("schema contract: reputation/caller_removed", () => {
+  const s = getEventSchema("reputation", "caller_removed");
+  assert.ok(s, "schema must exist");
+  assert.equal(s.family, "reputation");
+  assert.equal(s.name, "caller_removed");
+  assert.equal(s.topicCount, 2);
+  assert.equal(s.handling, "ignored");
+  assert.ok("scalar" in s.data, "data must be a scalar");
+  if (!("scalar" in s.data)) return;
+  assert.deepEqual(s.data.scalar, { name: "circle", kind: "address" });
+});
+
+test("schema contract: every EVENT_SCHEMAS entry has a schema contract test (completeness guard)", () => {
+  // This test verifies that the per-schema contract tests above cover the full
+  // registry. If a new schema is added to EVENT_SCHEMAS without a corresponding
+  // "schema contract: family/name" test, this test fails with the missing key.
+  const testedKeys = new Set([
+    "factory/circle_created",
+    "circle/initialized",
+    "circle/joined",
+    "circle/active",
+    "circle/contributed",
+    "circle/payout",
+    "circle/default",
+    "circle/round_started",
+    "circle/exceptional_settlement",
+    "circle/completed",
+    "circle/cancelled",
+    "circle/collateral_released",
+    "circle/closed",
+    "circle/paused",
+    "circle/resumed",
+    "reputation/score_updated",
+    "reputation/increment",
+    "reputation/caller_added",
+    "reputation/caller_removed",
+  ]);
+  for (const schema of EVENT_SCHEMAS) {
+    const key = `${schema.family}/${schema.name}`;
+    assert.ok(
+      testedKeys.has(key),
+      `${key} is in EVENT_SCHEMAS but has no "schema contract" test — add one above and add its key to this set`,
+    );
+  }
+});

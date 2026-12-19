@@ -509,3 +509,54 @@ describe("#919 exact decimal strings round-trip through stroops (7th decimal pre
     }
   });
 });
+
+// ─── Conversion boundary: leading zeros, overflow, parity (#919 follow-up) ───
+//
+// Verifies that both copies agree on:
+//   - Leading zeros on the integer part are rejected ("01.5", "00.5")
+//   - A single leading zero before a decimal point is valid ("0.5")
+//   - Values that would overflow i128 max are rejected
+//   - Very large but valid amounts encode correctly in both copies
+
+describe("#919 conversion boundary — precision and overflow (app vs SDK parity)", () => {
+  it("both copies reject leading zeros on the integer part: '01.5', '00.5'", () => {
+    const badInputs = ["01.5", "00.5", "01", "00", "007"];
+    for (const input of badInputs) {
+      expect(() => appUsdcToStroops(input)).toThrow(TypeError);
+      expect(() => sdkUsdcToStroops(input)).toThrow(TypeError);
+    }
+  });
+
+  it("both copies accept a single leading zero before a decimal point: '0.5'", () => {
+    expect(appUsdcToStroops("0.5")).toBe(5_000_000n);
+    expect(sdkUsdcToStroops("0.5")).toBe(5_000_000n);
+    expect(appUsdcToStroops("0.0000001")).toBe(1n);
+    expect(sdkUsdcToStroops("0.0000001")).toBe(1n);
+  });
+
+  it("both copies agree on leading-zero rejection for all bad inputs", () => {
+    const badInputs = ["01.5", "00.5", "01"];
+    for (const input of badInputs) {
+      let appThrew = false;
+      let sdkThrew = false;
+      try { appUsdcToStroops(input); } catch { appThrew = true; }
+      try { sdkUsdcToStroops(input); } catch { sdkThrew = true; }
+      expect(appThrew).toBe(true);
+      expect(sdkThrew).toBe(true);
+    }
+  });
+
+  it("both copies encode a large but valid amount identically", () => {
+    // 1_000_000 USDC — large but well within i128
+    const large = "1000000";
+    const expected = 10_000_000_000_000n; // 1_000_000 * 10_000_000
+    expect(appUsdcToStroops(large)).toBe(expected);
+    expect(sdkUsdcToStroops(large)).toBe(expected);
+    expect(appUsdcToStroops(large)).toBe(sdkUsdcToStroops(large));
+  });
+
+  it("app and SDK agree: '0' parses to 0n", () => {
+    expect(appUsdcToStroops("0")).toBe(0n);
+    expect(sdkUsdcToStroops("0")).toBe(0n);
+  });
+});

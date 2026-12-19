@@ -816,8 +816,18 @@ export const USDC_DECIMALS = 7;
 /** Stroops per whole USDC. */
 export const STROOPS_PER_USDC = 10_000_000n;
 
-/** Exact decimal USDC string: optional sign, digits, optional fraction of ≤7 places. */
-const EXACT_USDC_STRING_RE = /^(\d+)(?:\.(\d{1,7}))?$/;
+/**
+ * Exact decimal USDC string: a non-negative decimal with at most 7 fractional digits.
+ *
+ * The whole part must be `0` or start with `1-9` — leading zeros on the integer part
+ * (e.g. `"01.5"`, `"00.5"`) are ambiguous and are rejected. A single `"0"` before the
+ * decimal point is always valid (`"0.5"` is fine; `"00.5"` is not).
+ */
+const EXACT_USDC_STRING_RE = /^(0|[1-9]\d*)(?:\.(\d{1,7}))?$/;
+
+/** Maximum value an on-chain i128 can hold. Amounts that convert to a stroop value
+ *  above this cannot be encoded for the Soroban contract and are rejected. */
+const I128_MAX_STROOPS = (2n ** 127n) - 1n;
 
 /**
  * Parse an exact decimal USDC string into stroops (base units).
@@ -826,6 +836,14 @@ const EXACT_USDC_STRING_RE = /^(\d+)(?:\.(\d{1,7}))?$/;
  * precision of a single stroop. Anything that would require rounding (e.g.
  * `"1.23456789"`), scientific notation, thousands separators, or a leading
  * `+`/`-` is rejected, so a value can never be silently truncated.
+ *
+ * Leading zeros on the integer part (e.g. `"01.5"`, `"00.5"`) are also rejected
+ * because they are ambiguous (octal-like appearance) and not produced by any
+ * canonical formatter.  `"0.5"` (a single zero before the decimal) is valid.
+ *
+ * The resulting stroop value must fit within a Soroban `i128`
+ * (`(2^127) - 1` = `170141183460469231731687303715884105727n`). Amounts above
+ * this limit are rejected because they cannot be encoded for the contract.
  *
  * @throws `TypeError` when `value` is not an exact decimal USDC string.
  */
@@ -838,15 +856,31 @@ export function usdcStringToStroops(value: string): bigint {
   const trimmed = value.trim();
   const match = EXACT_USDC_STRING_RE.exec(trimmed);
   if (!match) {
+    // Give a targeted message for the leading-zero case so callers understand
+    // exactly what was wrong rather than seeing the generic format error.
+    if (/^0\d/.test(trimmed)) {
+      throw new TypeError(
+        `usdcStringToStroops: "${value}" has a leading zero on the integer part. ` +
+          `Use "0.5" (not "00.5" or "01.5") — leading zeros on the whole-number part are not accepted.`,
+      );
+    }
     throw new TypeError(
       `usdcStringToStroops: "${value}" is not an exact decimal USDC amount. ` +
         `Expected a plain decimal string with at most ${USDC_DECIMALS} decimal places ` +
-        `(e.g. "12.5"). Display-formatted labels and floating-point numbers are not accepted.`,
+        `(e.g. "12.5"). Display-formatted labels, leading zeros ("01.5"), and ` +
+        `floating-point numbers are not accepted.`,
     );
   }
   const whole = BigInt(match[1]);
   const fraction = (match[2] ?? "").padEnd(USDC_DECIMALS, "0");
-  return whole * STROOPS_PER_USDC + BigInt(fraction);
+  const stroops = whole * STROOPS_PER_USDC + BigInt(fraction);
+  if (stroops > I128_MAX_STROOPS) {
+    throw new TypeError(
+      `usdcStringToStroops: "${value}" converts to ${stroops} stroops, which exceeds the ` +
+        `maximum i128 value (${I128_MAX_STROOPS}). The amount cannot be encoded for the contract.`,
+    );
+  }
+  return stroops;
 }
 
 /**
@@ -862,6 +896,15 @@ export function usdcStringToStroops(value: string): bigint {
  *     exactly; callers must pass a `bigint` or an exact decimal string.
  *   - Any string that is not a plain decimal with ≤7 fractional digits
  *     (including two-decimal display labels that would lose precision).
+ *   - Strings with leading zeros on the integer part (`"01.5"`, `"00.5"`).
+ *   - Values whose stroop representation exceeds i128 max.
+ *
+ * **⚠ Do not feed display-formatted strings into this function.**
+ * Strings like `"1.23"` produced by `formatUsdc` or similar two-decimal
+ * formatters are *lossy* — they have already dropped up to 5 decimal places.
+ * Passing such a string to a write path silently changes the amount. Only
+ * strings from `stroopsToUsdc` / `toExactUsdc` or directly from user input
+ * that has not been through a display formatter are safe to pass here.
  *
  * @param value The candidate amount.
  * @param name  Parameter name used in error messages.
@@ -875,6 +918,11 @@ export function validateExactAmount(
 ): bigint {
   let stroops: bigint;
   if (typeof value === "bigint") {
+    if (value > I128_MAX_STROOPS) {
+      throw new TypeError(
+        `"${name}" (${value}) exceeds the maximum i128 value (${I128_MAX_STROOPS}) and cannot be encoded for the contract.`,
+      );
+    }
     stroops = value;
   } else if (typeof value === "string") {
     stroops = usdcStringToStroops(value);
@@ -896,6 +944,33 @@ export function validateExactAmount(
   if (options.min !== undefined && stroops < options.min) {
     throw new TypeError(
       `"${name}" must be at least ${options.min} stroops, got ${stroops}.`,
+    );
+  }
+  return stroops;
+}
+
+/**
+ * Like {@link validateExactAmount} but additionally rejects zero.
+ *
+ * Use this for parameters that must be strictly positive — for example a round
+ * amount, which the contract requires to be `> 0`. Zero stroops is never a
+ * valid round amount and passing one would be caught by the contract anyway; this
+ * surfaces the error earlier, at input validation time, with a clearer message.
+ *
+ * @param value The candidate amount.
+ * @param name  Parameter name used in error messages.
+ * @param options.min Minimum allowed value in stroops (inclusive, must be ≥ 1n if provided).
+ * @throws `TypeError` when the value is not an exact, validated, non-zero amount.
+ */
+export function validateExactAmountNonZero(
+  value: unknown,
+  name: string,
+  options: { min?: bigint } = {},
+): bigint {
+  const stroops = validateExactAmount(value, name, options);
+  if (stroops === 0n) {
+    throw new TypeError(
+      `"${name}" must be strictly positive (non-zero), got 0 stroops.`,
     );
   }
   return stroops;

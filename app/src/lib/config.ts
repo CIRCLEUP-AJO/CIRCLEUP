@@ -750,6 +750,14 @@ export function usdcToStroops(usdc: number | string): bigint {
     );
   }
   const [whole, fracRaw = ""] = str.split(".");
+  // Reject leading zeros on the integer part: "01.5" and "00.5" are ambiguous.
+  // A single "0" before the decimal point is always valid ("0.5" is fine).
+  if (whole.length > 1 && whole.startsWith("0")) {
+    throw new TypeError(
+      `usdcToStroops: "${str}" has a leading zero on the integer part. ` +
+        `Use "0.5" (not "00.5" or "01.5") — leading zeros on the whole-number part are not accepted.`,
+    );
+  }
   // Trailing fractional zeros carry no value; drop them before counting places.
   const frac = fracRaw.replace(/0+$/, "");
   if (frac.length > USDC_DECIMALS) {

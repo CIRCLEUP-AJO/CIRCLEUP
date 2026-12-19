@@ -359,6 +359,39 @@ npm run test:incidents --workspace=indexer
 npm test --workspace=indexer
 ```
 
+### Event Schema Review
+
+Any PR that adds a new contract event or changes an existing one (topics,
+payload fields, field order, field types, or handling) requires a coordinated
+update across three files in the **same PR**:
+
+| File | What to update |
+|---|---|
+| `docs/EVENTS.md` | Event section: payload table, invariants, indexer handler reference |
+| `indexer/src/eventSchemas.ts` | Registry entry: bump `version`, add `since` on new trailing fields |
+| `indexer/src/fixtures/event-fixtures.ts` | New supported fixture at the new version; old shape moved to `COMPATIBLE_VARIANT_FIXTURES` |
+
+The test suite enforces this mechanically — `eventSchemas.test.ts` fails if a
+registry entry has no supported fixture — but human review is still required to
+confirm that the documentation matches the code.
+
+**Classification decision required.** The PR description must state whether
+the change is backwards-compatible (a trailing field append) or breaking (a new
+event name). If it is breaking, the old event name must remain in the registry
+and in fixtures for as long as the indexer may replay ledgers that contain it.
+
+For the full review checklist and version rules, see
+[docs/EVENT_COMPATIBILITY.md](./docs/EVENT_COMPATIBILITY.md), specifically
+sections 3 (versioning rules), 5 (fixtures), and 6 (schema review process).
+
+Verify after updating:
+```bash
+npm test --workspace=indexer
+npm run test:incidents --workspace=indexer
+```
+
+---
+
 ### Contract method added, removed, or signature changed
 
 - [ ] `docs/CONTRACT_REFERENCE.md` — add/update/remove the method entry.

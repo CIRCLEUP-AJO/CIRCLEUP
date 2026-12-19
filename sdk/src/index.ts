@@ -55,7 +55,6 @@
 // when invoked in an unsupported environment.
 //
 // Internal modules (test files, and any module not re-exported below) are
-=======
 // private: they are excluded from the published build and carry no stability
 // guarantee. See examples/public-api.ts for a root-only usage sample.
 //
