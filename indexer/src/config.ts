@@ -26,6 +26,87 @@ const CONTRACT_ADDRESS_VARS = [
   "USDC_ADDRESS",
 ] as const;
 
+/**
+ * Canonical deployment identity for this indexer process.
+ *
+ * Isolation model: one database per deployment. The schema does not carry a
+ * network/deployment namespace, so a shared database would silently mix rows
+ * from distinct networks or contract sets. To make that invariant explicit,
+ * the indexer derives a stable identity from the configured network and
+ * contract addresses and records it in the database at startup; a mismatch
+ * against an already-initialized database aborts boot instead of combining
+ * records from different deployments.
+ */
+export interface DeploymentIdentity {
+  /** Network name (e.g. "testnet", "mainnet", "futurenet"). */
+  network: string;
+  /** Soroban RPC endpoint the indexer polls. */
+  rpcUrl: string;
+  /** Contract addresses that define the deployment's event sources. */
+  contracts: {
+    circleFactory: string;
+    reputation: string;
+    usdc: string;
+  };
+  /** Stable, order-independent fingerprint of the identity. */
+  fingerprint: string;
+}
+
+/** Default network name when STELLAR_NETWORK is unset. */
+export const DEFAULT_STELLAR_NETWORK = "testnet";
+
+/**
+ * Parse STELLAR_NETWORK. Returns the trimmed value, or the default when unset.
+ * Exported for unit testing.
+ */
+export function parseStellarNetwork(raw: string | undefined): string {
+  const value = raw?.trim();
+  return value ? value : DEFAULT_STELLAR_NETWORK;
+}
+
+/**
+ * Compute a stable fingerprint for a deployment identity. The fingerprint is
+ * derived from the network, RPC URL, and contract set so any change to the
+ * deployment configuration produces a different value. Exported for unit
+ * testing.
+ */
+export function computeDeploymentFingerprint(
+  identity: Omit<DeploymentIdentity, "fingerprint">,
+): string {
+  const canonical = [
+    identity.network,
+    identity.rpcUrl,
+    identity.contracts.circleFactory,
+    identity.contracts.reputation,
+    identity.contracts.usdc,
+  ].join("|");
+  // FNV-1a 64-bit hash rendered as hex; deterministic and dependency-free.
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  for (let i = 0; i < canonical.length; i++) {
+    hash ^= BigInt(canonical.charCodeAt(i));
+    hash = (hash * prime) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+/**
+ * Build the canonical deployment identity from an env map. Exported for unit
+ * testing.
+ */
+export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentity {
+  const base = {
+    network: parseStellarNetwork(env.STELLAR_NETWORK),
+    rpcUrl: (env.STELLAR_RPC_URL ?? "").trim(),
+    contracts: {
+      circleFactory: (env.CIRCLE_FACTORY_ADDRESS ?? "").trim(),
+      reputation: (env.REPUTATION_ADDRESS ?? "").trim(),
+      usdc: (env.USDC_ADDRESS ?? "").trim(),
+    },
+  };
+  return { ...base, fingerprint: computeDeploymentFingerprint(base) };
+}
+
 /** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
 const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
 
@@ -358,6 +439,8 @@ export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
 export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
 export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
 export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
+export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
+export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
 
 // Network identity shared with deployment output. Optional for backwards
 // compatibility, but when present it is validated against the contract
@@ -510,3 +593,69 @@ export const POLL_BACKOFF_MULTIPLIER = parsePollBackoffMultiplier(
 export const BACKFILL_MAX_LEDGERS = boundedInteger("BACKFILL_MAX_LEDGERS", process.env.BACKFILL_MAX_LEDGERS, 100, 10000);
 export const BACKFILL_MAX_EVENTS = boundedInteger("BACKFILL_MAX_EVENTS", process.env.BACKFILL_MAX_EVENTS, 10000, 100000);
 export const BACKFILL_MAX_PAGES = boundedInteger("BACKFILL_MAX_PAGES", process.env.BACKFILL_MAX_PAGES, 100, 1000);
+
+// ── Poll-cycle watchdog ───────────────────────────────────────────────────────
+// POLL_CYCLE_WARN_MS: when a single poll cycle (RPC fetch + DB write) exceeds
+// this duration a structured warning is emitted at the "warn" level so
+// operators can observe and alert on slow or stuck cycles before they delay
+// shutdown or cascade into the backoff state.
+//
+// A cycle that hangs without rejecting is the primary risk: exponential
+// backoff only fires after a failure, so a cycle that just takes a very long
+// time (e.g. an RPC call that never returns, or a DB write waiting on a lock)
+// is invisible without a watchdog.
+//
+// Setting this below POLL_INTERVAL_MS would fire on nearly every healthy
+// cycle; we default to 4× the default poll interval (20 s) which covers
+// several RPC retries + a DB commit while still giving operators an early
+// signal before the SHUTDOWN_GRACE_PERIOD_MS is reached.
+//
+// 0 disables the watchdog warning.  Range: [0, 300_000].  Default: 20_000 ms.
+export function parsePollCycleWarnMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 20_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 300_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be at most 300000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+// ── RPC call timeout ──────────────────────────────────────────────────────────
+// POLL_RPC_TIMEOUT_MS bounds each individual Soroban RPC call (getLatestLedger
+// and each getEvents page) so a call that connects but never receives a
+// response does not hold the poll cycle open indefinitely.
+//
+// This is applied as an AbortSignal.timeout() on the underlying fetch inside
+// withRpcRetry.  It caps one attempt, not the total retry budget; each retry
+// starts a fresh timeout.  Set to 0 to rely on the OS/network stack's own
+// connection timeout instead.
+//
+// The value must be large enough to accommodate slow Soroban RPCs under load
+// (observed p99 ~8 s) while still allowing a failed attempt to be retried
+// within the poll interval.  Default: 30_000 ms (covers RPC_RETRY_MAX_ATTEMPTS
+// retries of 4× before the poll cycle gives up).  Range: [0, 120_000].
+export function parsePollRpcTimeoutMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 30_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 120_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be at most 120000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+export const POLL_CYCLE_WARN_MS = parsePollCycleWarnMs(process.env.POLL_CYCLE_WARN_MS);
+export const POLL_RPC_TIMEOUT_MS = parsePollRpcTimeoutMs(process.env.POLL_RPC_TIMEOUT_MS);

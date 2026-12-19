@@ -2,8 +2,126 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { pool, withPoolCleanup, connectWithRetry } from "./pool";
+import { config } from "../config";
 
 const migrationsDir = path.join(__dirname, "migrations");
+
+// ─── Destructive-operation safeguards ───────────────────────────────────────
+//
+// Migration/reset entry points can alter or clear database contents.  Before
+// any connection is opened we classify the configured target and refuse to
+// proceed against ambiguous or non-local databases unless the operator has
+// explicitly signalled a disposable environment.
+//
+// Classification of the actions in this module:
+//   read-only   — `--status`, `--check` (no writes; no guard required)
+//   additive    — `runMigrations()` (CREATE TABLE IF NOT EXISTS + new files)
+//   destructive — any reset/rewind/recreate entry point (guarded below)
+
+const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0", "db", "postgres"]);
+
+export interface DestructiveGuardResult {
+  allowed: boolean;
+  reason: string;
+  target: string;
+}
+
+function describeTarget(connectionString: string | undefined): string {
+  if (!connectionString) return "(DATABASE_URL not set)";
+  try {
+    const url = new URL(connectionString);
+    const dbName = url.pathname.replace(/^\//, "") || "(default)";
+    return `${url.hostname || "(no host)"}:${url.port || "5432"}/${dbName}`;
+  } catch {
+    return "(unparseable DATABASE_URL)";
+  }
+}
+
+/**
+ * Decides whether a destructive local database operation may proceed.
+ *
+ * Refuses by default when:
+ *   - DATABASE_URL is missing or unparseable (ambiguous target), or
+ *   - the target host is not a recognised local/disposable host, or
+ *   - the explicit disposable-environment confirmation flag is absent.
+ *
+ * The confirmation flag is `--confirm-disposable` on the CLI, or the
+ * `ALLOW_DISPOSABLE_DB_RESET=1` environment variable.  Both must be paired
+ * with a local target; the flag alone never authorises a remote database.
+ */
+export function checkDestructiveGuard(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): DestructiveGuardResult {
+  const target = describeTarget(connectionString);
+
+  if (!connectionString) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        "DATABASE_URL is not set — refusing to run a destructive operation against an ambiguous target.",
+    };
+  }
+
+  let hostname: string;
+  try {
+    hostname = new URL(connectionString).hostname.toLowerCase();
+  } catch {
+    return {
+      allowed: false,
+      target,
+      reason: "DATABASE_URL could not be parsed — refusing to run a destructive operation.",
+    };
+  }
+
+  if (!LOCAL_DB_HOSTS.has(hostname)) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        `Target host "${hostname}" is not a recognised local/disposable database host. ` +
+        `Destructive operations are only permitted against local databases.`,
+    };
+  }
+
+  const confirmed =
+    argv.includes("--confirm-disposable") || env.ALLOW_DISPOSABLE_DB_RESET === "1";
+  if (!confirmed) {
+    return {
+      allowed: false,
+      target,
+      reason:
+        "Missing explicit confirmation. Re-run with --confirm-disposable " +
+        "(or ALLOW_DISPOSABLE_DB_RESET=1) after verifying the target is disposable.",
+    };
+  }
+
+  return {
+    allowed: true,
+    target,
+    reason: "Target is local and disposable-environment confirmation was supplied.",
+  };
+}
+
+/**
+ * Throws when the destructive guard refuses the configured target.  Call this
+ * before opening any connection so refused commands never touch the database.
+ */
+export function assertDestructiveGuard(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const result = checkDestructiveGuard(connectionString, argv, env);
+  if (!result.allowed) {
+    throw new Error(
+      `[migrate] Refusing destructive database operation against ${result.target}: ${result.reason}`,
+    );
+  }
+  console.log(`[migrate] Destructive guard passed for target ${result.target}`);
+}
 
 function sha256File(filePath: string): string {
   const content = fs.readFileSync(filePath, "utf-8");
@@ -335,6 +453,12 @@ export async function runMigrations(): Promise<MigrationStatus> {
     );
   }
   try {
+    // ── Deployment identity guard ───────────────────────────────────────────
+    // Fail fast if this database is already bound to a different deployment.
+    // Checked before any schema work so a misconfigured indexer cannot write
+    // a single row into another deployment's database.
+    await assertDeploymentIdentity(client);
+
     // ── Base schema ─────────────────────────────────────────────────────────
     const schemaPath = path.join(__dirname, "schema.sql");
     const schemaSql = fs.readFileSync(schemaPath, "utf-8");
@@ -394,7 +518,7 @@ export async function runMigrations(): Promise<MigrationStatus> {
   return status;
 }
 
-// Run directly: npx ts-node src/db/migrate.ts [--status] [--check] [--evidence]
+// Run directly: npx ts-node src/db/migrate.ts [--status] [--check] [--confirm-disposable]
 if (require.main === module) {
   const statusOnly = process.argv.includes("--status");
   const checkOnly = process.argv.includes("--check");
@@ -425,7 +549,12 @@ if (require.main === module) {
       return 0;
     }
 
+    // Guard before connecting: a refused run must never open a connection to
+    // the configured (possibly remote) database.
+    assertDestructiveGuard();
+
     await runMigrations();
+    await ensureDeploymentIdentity();
     return 0;
   }
 

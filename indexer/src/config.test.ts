@@ -15,6 +15,9 @@ import {
   parsePollBackoffInitialMs,
   parsePollBackoffMaxMs,
   parsePollBackoffMultiplier,
+  parseDeploymentIdentity,
+  computeDeploymentFingerprint,
+  assertDeploymentIdentityMatches,
 } from "./config";
 
 const VALID_CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
@@ -374,4 +377,92 @@ test("parsePollBackoffMultiplier rejects non-numeric and non-finite values", () 
   assert.throws(() => parsePollBackoffMultiplier("abc"), /greater than 1/);
   assert.throws(() => parsePollBackoffMultiplier("Infinity"), /greater than 1/);
   assert.throws(() => parsePollBackoffMultiplier("NaN"), /greater than 1/);
+});
+
+// ─── parseDeploymentIdentity ──────────────────────────────────────────────────
+
+const OTHER_CONTRACT = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+
+test("parseDeploymentIdentity derives network and contract set from config", () => {
+  const identity = parseDeploymentIdentity(VALID_ENV);
+  assert.equal(identity.network, "testnet");
+  assert.equal(identity.circleFactoryAddress, VALID_CONTRACT);
+  assert.equal(identity.reputationAddress, VALID_CONTRACT);
+  assert.equal(identity.usdcAddress, VALID_CONTRACT);
+});
+
+test("parseDeploymentIdentity rejects an unknown network", () => {
+  const env = { ...VALID_ENV, STELLAR_RPC_URL: "https://example.com/rpc" };
+  assert.throws(() => parseDeploymentIdentity(env), /network/i);
+});
+
+test("parseDeploymentIdentity rejects malformed contract addresses", () => {
+  const env = { ...VALID_ENV, USDC_ADDRESS: "not-a-contract" };
+  assert.throws(() => parseDeploymentIdentity(env), /USDC_ADDRESS/);
+});
+
+// ─── computeDeploymentFingerprint ─────────────────────────────────────────────
+
+test("computeDeploymentFingerprint is stable for identical identities", () => {
+  const a = computeDeploymentFingerprint(parseDeploymentIdentity(VALID_ENV));
+  const b = computeDeploymentFingerprint(parseDeploymentIdentity({ ...VALID_ENV }));
+  assert.equal(a, b);
+});
+
+test("computeDeploymentFingerprint changes when the network changes", () => {
+  const testnet = computeDeploymentFingerprint(parseDeploymentIdentity(VALID_ENV));
+  const mainnet = computeDeploymentFingerprint(
+    parseDeploymentIdentity({
+      ...VALID_ENV,
+      STELLAR_RPC_URL: "https://soroban-mainnet.stellar.org",
+    }),
+  );
+  assert.notEqual(testnet, mainnet);
+});
+
+test("computeDeploymentFingerprint changes when any contract address changes", () => {
+  const base = computeDeploymentFingerprint(parseDeploymentIdentity(VALID_ENV));
+  for (const key of [
+    "CIRCLE_FACTORY_ADDRESS",
+    "REPUTATION_ADDRESS",
+    "USDC_ADDRESS",
+  ] as const) {
+    const changed = computeDeploymentFingerprint(
+      parseDeploymentIdentity({ ...VALID_ENV, [key]: OTHER_CONTRACT }),
+    );
+    assert.notEqual(base, changed, `fingerprint should change for ${key}`);
+  }
+});
+
+// ─── assertDeploymentIdentityMatches ──────────────────────────────────────────
+
+test("assertDeploymentIdentityMatches does not throw when identity matches", () => {
+  const identity = parseDeploymentIdentity(VALID_ENV);
+  const fingerprint = computeDeploymentFingerprint(identity);
+  assert.doesNotThrow(() =>
+    assertDeploymentIdentityMatches(identity, fingerprint),
+  );
+});
+
+test("assertDeploymentIdentityMatches throws when the stored fingerprint differs", () => {
+  const identity = parseDeploymentIdentity(VALID_ENV);
+  const other = computeDeploymentFingerprint(
+    parseDeploymentIdentity({ ...VALID_ENV, USDC_ADDRESS: OTHER_CONTRACT }),
+  );
+  assert.throws(
+    () => assertDeploymentIdentityMatches(identity, other),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.match(err.message, /deployment/i);
+      return true;
+    },
+  );
+});
+
+test("assertDeploymentIdentityMatches throws when the stored fingerprint is missing", () => {
+  const identity = parseDeploymentIdentity(VALID_ENV);
+  assert.throws(
+    () => assertDeploymentIdentityMatches(identity, null),
+    /deployment/i,
+  );
 });

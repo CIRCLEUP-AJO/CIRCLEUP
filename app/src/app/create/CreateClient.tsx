@@ -12,6 +12,7 @@ import {
   usdcToStroops,
   shortAddress,
   daysToLedgers,
+  validateDurationDays,
   getExplorerLink,
   ACTIVE_NETWORK,
   formatUsdc,
@@ -129,8 +130,13 @@ export function fieldLabel(key: FieldKey): string {
 export interface ValidatedCreateForm {
   name: string;
   validMembers: string[];
+  /** Exact base-unit amount (stroops) derived from the validated decimal string. */
   amountStroops: bigint;
+  /** The exact decimal string the user entered (never a formatted/truncated label). */
+  amountDecimal: string;
   roundDays: number;
+  /** Exact ledger count derived from roundDays via the centralized duration policy. */
+  deadlineLedgers: number;
 }
 
 // ─── Pure helpers (exported for tests) ───────────────────────────────────────
@@ -338,24 +344,25 @@ export function validateCreateForm(
   }
 
   // ── Round duration ────────────────────────────────────────────────────────
+  //
+  // Duration validation is delegated to the centralized policy in
+  // `validateDurationDays`, which rejects non-finite, fractional, sub-ledger,
+  // and overflow values and returns the exact ledger count that will be
+  // submitted. The form never computes its own ledger math, so the displayed
+  // schedule and the on-chain deadline can never disagree.
   const daysStr = roundDays.trim();
   let daysNum: number | undefined;
+  let deadlineLedgers: number | undefined;
 
   if (daysStr === "") {
     errors.days = "Round duration is required.";
   } else {
-    // Reject any fractional input — ledger math only makes sense for whole days
-    if (daysStr.includes(".")) {
-      errors.days = "Round duration must be a whole number of days.";
+    const duration = validateDurationDays(daysStr, { maxDays: MAX_ROUND_DAYS });
+    if (!duration.ok) {
+      errors.days = duration.error;
     } else {
-      const parsed = parseInt(daysStr, 10);
-      if (isNaN(parsed) || parsed < 1) {
-        errors.days = "Round duration must be at least 1 day.";
-      } else if (parsed > MAX_ROUND_DAYS) {
-        errors.days = `Round duration cannot exceed ${MAX_ROUND_DAYS} days (≈10 years).`;
-      } else {
-        daysNum = parsed;
-      }
+      daysNum = duration.days;
+      deadlineLedgers = duration.ledgers;
     }
   }
 
@@ -421,7 +428,12 @@ export function validateCreateForm(
     hasPerMemberErrors ||
     errors.membersGeneral !== undefined;
 
-  if (hasErrors || amountStroops === undefined || daysNum === undefined) {
+  if (
+    hasErrors ||
+    amountStroops === undefined ||
+    daysNum === undefined ||
+    deadlineLedgers === undefined
+  ) {
     return { ok: false, errors };
   }
 
@@ -431,7 +443,9 @@ export function validateCreateForm(
       name: trimmedName,
       validMembers,
       amountStroops,
+      amountDecimal: amountStr,
       roundDays: daysNum,
+      deadlineLedgers,
     },
   };
 }
@@ -575,6 +589,14 @@ export default function CreateClient() {
   const potDisplay = formatPot(roundStroops, filledCount);
   const memberAmountDisplay = formatUsdc(roundStroops);
 
+  // Exact ledger count for the currently-typed duration, derived from the same
+  // centralized policy used at submit time. Display-only: the authoritative
+  // value is recomputed and validated in handleSubmit before signing.
+  const previewLedgers = (() => {
+    const duration = validateDurationDays(roundDays.trim(), { maxDays: MAX_ROUND_DAYS });
+    return duration.ok ? duration.ledgers : null;
+  })();
+
   // Live-validate after first submit attempt so errors update as user types.
   // Only the fields that actually changed are re-evaluated, so correcting one
   // input clears its own message without touching unrelated ones.
@@ -695,7 +717,7 @@ export default function CreateClient() {
       // mistaken for a form error on this attempt.
       setSubmitError("");
 
-      const { validMembers, amountStroops, roundDays: days } = validation.values;
+      const { validMembers, amountStroops, deadlineLedgers } = validation.values;
 
       // ── Step 2: wallet check ──────────────────────────────────────────────
       let walletAddress: string | null;
@@ -750,7 +772,7 @@ export default function CreateClient() {
           creator: walletAddress,
           members: validMembers,
           amountStroops,
-          deadlineLedgers: daysToLedgers(days),
+          deadlineLedgers,
         }),
         walletAddress,
         actionCtrl.signal,
@@ -917,12 +939,16 @@ export default function CreateClient() {
             </label>
             <div className="flex items-center gap-2">
               <span className="text-slate-400 text-lg" aria-hidden="true">$</span>
+              {/* Text input, not type="number": the browser's number control
+                  coerces through floating point and can silently alter or
+                  reject exact decimal strings. The value stays a string end to
+                  end and is converted to stroops with bigint arithmetic. */}
               <input
                 id={amountId}
                 ref={amountRef}
-                type="number"
-                min={MIN_AMOUNT_USDC}
-                step="0.0000001"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
                 value={roundUSDC}
                 onChange={(e) => setRoundUSDC(e.target.value)}
                 className={`flex-1 min-w-0 border rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 ${
@@ -1144,7 +1170,15 @@ export default function CreateClient() {
             </li>
             <li>💰 ${memberAmountDisplay} USDC / member / round</li>
             <li>🎯 Pot per round: ${potDisplay}</li>
-            <li>📅 Round duration: {roundDays} days</li>
+            <li>
+              📅 Round duration: {roundDays} days
+              {previewLedgers !== null && (
+                <span className="text-slate-500">
+                  {" "}({previewLedgers.toLocaleString()} ledger
+                  {previewLedgers === 1 ? "" : "s"})
+                </span>
+              )}
+            </li>
             <li>
               🔒 Collateral required: ${memberAmountDisplay} per member (1× round amount)
             </li>

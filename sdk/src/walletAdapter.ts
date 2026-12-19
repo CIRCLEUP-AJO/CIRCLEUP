@@ -113,7 +113,10 @@ export function requireWalletCapability(
   capability: WalletCapability,
 ): WalletFailure | null {
   if (!report.available) {
-    return walletFailure("not_available", "No wallet provider is available in this environment.");
+    return walletFailure(
+      "not_available",
+      "No wallet provider is available in this environment. Wallet signing requires a browser runtime with a wallet extension; server and Node runtimes cannot sign through a wallet adapter.",
+    );
   }
   if (!report.supports[capability]) {
     return walletFailure(
@@ -171,6 +174,13 @@ export async function signWithWalletAdapter(
   const cannotSign = requireWalletCapability(report, "signTransaction");
   if (cannotSign) return cannotSign;
 
+  if (typeof globalThis === "undefined" || typeof (globalThis as { window?: unknown }).window === "undefined") {
+    return walletFailure(
+      "not_available",
+      "Wallet signing is only supported in a browser runtime. This environment has no `window`; run signing in the browser app and keep server-side code to transaction building and simulation.",
+    );
+  }
+
   if (report.supports.getAddress) {
     const address = await guard(() => adapter.getAddress());
     if (!address.ok) return address;
@@ -214,6 +224,14 @@ async function guard<T>(op: () => Promise<WalletResult<T>>): Promise<WalletResul
   } catch (err) {
     return walletFailure("provider_error", `Wallet provider error: ${errorMessage(err)}`);
   }
+}
+
+/**
+ * Whether the current runtime can host a browser wallet provider.
+ * Pure check — never touches provider extensions or opens a connection.
+ */
+export function isWalletRuntimeSupported(): boolean {
+  return typeof globalThis !== "undefined" && typeof (globalThis as { window?: unknown }).window !== "undefined";
 }
 
 function errorMessage(err: unknown): string {
