@@ -8,71 +8,38 @@
 // is malformed — the caller (indexer.ts event handlers) catches and quarantines
 // the event.  They have no dependencies on the indexer's database, RPC, or
 // logger modules.
-//
-// --- Event catalog alignment (issue 82) --------------------------------------
-//
-// The documented contract event catalog (docs/EVENTS.md, contracts/circle and
-// contracts/circle_factory) is the source of truth for the shapes parsed here.
-// The parsers below are intentionally tolerant of *historical* shapes (e.g.
-// `circle/initialized` emitted without the trailing `members` array, or
-// integer fields arriving as plain `number` instead of `bigint`), but they are
-// strict about *malformed* payloads: a bad payload always throws rather than
-// producing an object with default/zeroed fields.
-//
-// Unknown event variants are never routed through these parsers.  The
-// indexer's event dispatcher must classify an unrecognised topic as an
-// explicit `unknown` result (see `classifyEventTopic` below) so that a newly
-// added contract event variant is preserved and surfaced rather than silently
-// dropped or coerced into a known event.
-//
-// Versioning rule: the event *topic* strings and the positional data tuple
-// layout are the versioned boundary.  Adding a new variant is a non-breaking
-// change (it decodes as `unknown` on older SDKs); changing the arity or field
-// order of an existing variant is a breaking change and requires a new topic
-// suffix (e.g. `circle/joined_v2`).
-
-/** Version of the event decoding boundary implemented by this module. */
-export const EVENT_DECODER_VERSION = 1 as const;
 
 /**
- * Canonical list of event topics this decoder understands.  Any topic not in
- * this list must be surfaced as an `unknown` event, never dropped.
+ * Stable decoder failure categories.  These are persisted with quarantined
+ * failed-event records so operators can group, query, and triage malformed
+ * payloads without scanning unrestricted logs.  Values are part of the
+ * on-disk diagnostic contract — do not rename without a migration.
  */
-export const KNOWN_EVENT_TOPICS = [
-  "circle/initialized",
-  "circle/joined",
-  "circle/active",
-  "circle/contributed",
-  "circle/payout",
-  "circle/completed",
-  "circle/cancelled",
-  "factory/circle_created",
-] as const;
+export const DecoderFailureCategory = {
+  /** Payload was not a tuple/array of the expected arity. */
+  INVALID_SHAPE: "invalid_shape",
+  /** A field had an unexpected type or an out-of-range value. */
+  INVALID_FIELD: "invalid_field",
+  /** Cross-field invariant violated (e.g. members length vs member_count). */
+  INVARIANT_VIOLATION: "invariant_violation",
+} as const;
 
-export type KnownEventTopic = (typeof KNOWN_EVENT_TOPICS)[number];
-
-export type EventTopicClassification =
-  | { kind: "known"; topic: KnownEventTopic }
-  | { kind: "unknown"; topic: string };
+export type DecoderFailureCategory =
+  (typeof DecoderFailureCategory)[keyof typeof DecoderFailureCategory];
 
 /**
- * Classify a raw event topic string against the documented catalog.
- *
- * Unknown topics are returned as `{ kind: "unknown", topic }` so callers can
- * persist/forward them without guessing at a payload shape.  This is the
- * guard that prevents a new contract event variant from being silently
- * dropped or mistaken for a known event.
+ * Error thrown by the event parsers.  Carries a stable `category` so the
+ * caller can quarantine the event with a machine-readable classification
+ * while preserving the human-readable message for operator inspection.
  */
-export function classifyEventTopic(topic: unknown): EventTopicClassification {
-  if (typeof topic !== "string" || topic.length === 0) {
-    throw new Error(
-      `event topic must be a non-empty string, got ${JSON.stringify(topic)}`,
-    );
+export class EventParseError extends Error {
+  readonly category: DecoderFailureCategory;
+
+  constructor(category: DecoderFailureCategory, message: string) {
+    super(message);
+    this.name = "EventParseError";
+    this.category = category;
   }
-  if ((KNOWN_EVENT_TOPICS as readonly string[]).includes(topic)) {
-    return { kind: "known", topic: topic as KnownEventTopic };
-  }
-  return { kind: "unknown", topic };
 }
 
 export function parseInitializedEvent(value: unknown): {
@@ -82,7 +49,8 @@ export function parseInitializedEvent(value: unknown): {
   members: string[] | null;
 } {
   if (!Array.isArray(value) || value.length < 3) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_SHAPE,
       `circle/initialized: expected data tuple [circle_address, member_count, round_amount] ` +
         `but received ${JSON.stringify(value)}`,
     );
@@ -94,7 +62,8 @@ export function parseInitializedEvent(value: unknown): {
   ];
 
   if (typeof circleAddress !== "string" || circleAddress.length === 0) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/initialized: circle_address must be a non-empty string, got ${JSON.stringify(circleAddress)}`,
     );
   }
@@ -104,7 +73,8 @@ export function parseInitializedEvent(value: unknown): {
     memberCount < 2 ||
     memberCount > 256
   ) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/initialized: member_count must be an integer in [2, 256], got ${JSON.stringify(memberCount)}`,
     );
   }
@@ -115,12 +85,14 @@ export function parseInitializedEvent(value: unknown): {
   } else if (typeof roundAmount === "number" && Number.isInteger(roundAmount) && roundAmount > 0) {
     roundAmountBig = BigInt(roundAmount);
   } else {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/initialized: round_amount must be a positive bigint or integer, got ${JSON.stringify(roundAmount)}`,
     );
   }
   if (roundAmountBig <= 0n) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/initialized: round_amount must be a positive bigint, round_amount must be > 0, got ${roundAmountBig}`,
     );
   }
@@ -135,17 +107,22 @@ export function parseInitializedEvent(value: unknown): {
       !Array.isArray(rawMembers) ||
       !rawMembers.every((m) => typeof m === "string" && m.length > 0)
     ) {
-      throw new Error(
+      throw new EventParseError(
+        DecoderFailureCategory.INVALID_FIELD,
         `circle/initialized: members must be an array of addresses, got ${JSON.stringify(rawMembers)}`,
       );
     }
     if (rawMembers.length !== memberCount) {
-      throw new Error(
+      throw new EventParseError(
+        DecoderFailureCategory.INVARIANT_VIOLATION,
         `circle/initialized: members length ${rawMembers.length} does not match member_count ${memberCount}`,
       );
     }
     if (new Set(rawMembers).size !== rawMembers.length) {
-      throw new Error("circle/initialized: members must not contain duplicates");
+      throw new EventParseError(
+        DecoderFailureCategory.INVARIANT_VIOLATION,
+        "circle/initialized: members must not contain duplicates",
+      );
     }
     members = rawMembers as string[];
   }
@@ -175,7 +152,8 @@ export function parseJoinedEvent(value: unknown): {
   collateral: bigint;
 } {
   if (!Array.isArray(value) || value.length < 4) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_SHAPE,
       `circle/joined: expected data tuple [circle_address, member, join_order, collateral] ` +
         `but received ${JSON.stringify(value)}`,
     );
@@ -188,17 +166,20 @@ export function parseJoinedEvent(value: unknown): {
   ];
 
   if (typeof circleAddress !== "string" || circleAddress.length === 0) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/joined: circle_address must be a non-empty string, got ${JSON.stringify(circleAddress)}`,
     );
   }
   if (typeof member !== "string" || member.length === 0) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/joined: member must be a non-empty string, got ${JSON.stringify(member)}`,
     );
   }
   if (typeof joinOrder !== "number" || !Number.isInteger(joinOrder) || joinOrder < 1) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/joined: join_order must be a positive integer (â‰¥ 1), got ${JSON.stringify(joinOrder)}`,
     );
   }
@@ -207,7 +188,8 @@ export function parseJoinedEvent(value: unknown): {
   let collateralBig: bigint;
   if (typeof collateral === "bigint") {
     if (collateral < 0n) {
-      throw new Error(
+      throw new EventParseError(
+        DecoderFailureCategory.INVALID_FIELD,
         `circle/joined: collateral must be a non-negative bigint or integer, got ${JSON.stringify(collateral.toString())}`,
       );
     }
@@ -215,7 +197,8 @@ export function parseJoinedEvent(value: unknown): {
   } else if (typeof collateral === "number" && Number.isInteger(collateral) && collateral >= 0) {
     collateralBig = BigInt(collateral);
   } else {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `circle/joined: collateral must be a non-negative bigint or integer, got ${JSON.stringify(collateral)}`,
     );
   }
@@ -235,24 +218,28 @@ export function parseCircleCreatedEvent(value: unknown): {
   circleIndex: number;
 } {
   if (!Array.isArray(value) || value.length < 3) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_SHAPE,
       `factory/circle_created: expected data tuple [address, creator, circle_index] ` +
         `but received ${JSON.stringify(value)}`,
     );
   }
   const [circleAddress, creator, circleIndex] = value as [string, string, number];
   if (typeof circleAddress !== "string" || circleAddress.length === 0) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `factory/circle_created: circle_address must be a non-empty string, got ${JSON.stringify(circleAddress)}`,
     );
   }
   if (typeof creator !== "string" || creator.length === 0) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `factory/circle_created: creator must be a non-empty string, got ${JSON.stringify(creator)}`,
     );
   }
   if (typeof circleIndex !== "number" || !Number.isInteger(circleIndex) || circleIndex < 0) {
-    throw new Error(
+    throw new EventParseError(
+      DecoderFailureCategory.INVALID_FIELD,
       `factory/circle_created: circle_index must be a non-negative integer, got ${JSON.stringify(circleIndex)}`,
     );
   }

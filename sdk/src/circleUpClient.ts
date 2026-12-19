@@ -117,6 +117,7 @@ export {
 } from './rpcRetry';
 export { RETRY_POLICY, classifyRpcFailure } from './rpcRetry';
 export type { ReadOptions, RpcReadCancelReason, RetryStage, RetryPolicy, RpcFailureClass } from './rpcRetry';
+export type { RecoverTransactionInput, RecoverTransactionResult } from './circleUpClient';
 
 /**
  * `[read]` when options were given, otherwise `[]`, so a read without options
@@ -475,10 +476,29 @@ export function scAddressVec(addresses: string[]): xdr.ScVal {
  * Per-call options accepted by every mutation method (`join`, `contribute`,
  * `payout`, `markDefault`, `close`, `createCircle`).
  *
- * Amounts are **not** carried here: they are positional arguments to the
- * mutation methods and must be exact base units or exact decimal USDC strings
- * (see {@link exactUsdcToStroops}). Display-formatted labels are never valid
- * write inputs.
+ * **Retry / idempotency guidance (issue #921).** Contract calls are protected
+ * against duplicate actions, but a client failure can occur *after* a wallet
+ * signs or an RPC accepts a transaction. Never automatically re-invoke a
+ * mutation on `"timeout"`, `"stale_rpc"`, `"outcome_unknown"`, or
+ * `"try_again_later"`; instead call
+ * {@link CircleUpClient.recoverTransaction} with the original `txHash` and a
+ * read-refresh callback, then inspect the returned status and contract state.
+ *
+ * Contract-level duplicate guards by write:
+ *
+ * - `createCircle` — **not idempotent** (each call deploys a new circle).
+ *   Requires caller state inspection before any retry.
+ * - `join` — on-chain idempotent (a member cannot join twice; duplicates are
+ *   rejected by the contract).
+ * - `contribute` — **requires caller state inspection** (round/amount
+ *   accounting); look up the hash and refresh state before retrying.
+ * - `payout` — on-chain idempotent (a round can only be paid out once).
+ * - `markDefault` — on-chain idempotent (a member can only be marked once per
+ *   round).
+ * - `close` — on-chain idempotent (a circle can only be closed once).
+ *
+ * Even for on-chain idempotent writes, prefer lookup + state refresh over a
+ * blind retry: the duplicate rejection is a safety net, not a recovery plan.
  */
 export interface WriteOptions {
   /**
@@ -1407,6 +1427,112 @@ export class CircleUpClient {
   }
 
   /**
+   * Safe recovery for a write whose outcome is unknown — **never** constructs,
+   * signs, or submits a transaction.
+   *
+   * Contract calls are protected against duplicate actions, but a client
+   * failure can still occur *after* a wallet signs or an RPC accepts a
+   * transaction. When a write returns `"timeout"`, `"stale_rpc"`,
+   * `"outcome_unknown"`, or `"try_again_later"`, do **not** automatically call
+   * the mutation again. Instead call this helper with the original
+   * `result.txHash` (or `result.diagnostics.txHash`) and, optionally, a
+   * read-refresh callback that reloads the relevant contract state.
+   *
+   * The helper only uses read paths: {@link lookupTransaction} (a single
+   * `getTransaction` read) and, when supplied, the caller's `refresh` callback
+   * (which should call a read method such as `getFullState`). It never builds
+   * a transaction, never signs, and never calls `sendTransaction`.
+   *
+   * Returned `status` values:
+   *
+   * - `"confirmed"` — the transaction is in a ledger and succeeded. The
+   *   `refresh` value (if a callback was supplied) reflects post-write state.
+   * - `"failed"` — the transaction is in a ledger but failed. Inspect contract
+   *   state before deciding whether a new write is appropriate.
+   * - `"not_found"` — the hash is not (yet) in a ledger. The write may still
+   *   confirm; it is only safe to rebuild once `validUntil` has passed (see
+   *   `expired`).
+   * - `"status_unavailable"` — the status endpoint could not be read (RPC
+   *   error, timeout, or cancellation). This says nothing about the
+   *   transaction: it may still be applied. Look it up again later; do not
+   *   resubmit on the strength of this result.
+   *
+   * @param input.txHash   The hash of the transaction to look up.
+   * @param input.refresh  Optional read-only callback that reloads the
+   *   relevant contract state (e.g. `() => client.getFullState()`). Its
+   *   resolved value is returned as `refresh` on the result.
+   * @param input.validUntil The envelope's upper time bound
+   *   (`SubmissionDiagnostics.validUntil`); when supplied and the RPC's
+   *   `latestLedgerCloseTime` is past it, a `"not_found"` result is marked
+   *   `expired: true`, which is the only case where the write is proven never
+   *   applied.
+   * @param input.read     Read deadline / cancellation options for the lookup.
+   */
+  async recoverTransaction<T = unknown>(
+    input: RecoverTransactionInput<T>,
+  ): Promise<RecoverTransactionResult<T>> {
+    const { txHash, refresh, validUntil, read } = input ?? ({} as RecoverTransactionInput<T>);
+    const lookup = await this.lookupTransaction(txHash, read);
+
+    if (!lookup.ok) {
+      return {
+        status: "status_unavailable",
+        txHash: typeof txHash === "string" ? txHash : "",
+        ...(lookup.cancelled !== undefined ? { cancelled: lookup.cancelled } : {}),
+        error: lookup.error,
+        guidance:
+          "The status endpoint could not be read. This does not mean the transaction failed — " +
+          "it may still be applied. Look the hash up again before deciding to resubmit.",
+      };
+    }
+
+    const value = lookup.value;
+    const observed = {
+      ...(value.latestLedger !== undefined ? { latestLedger: value.latestLedger } : {}),
+      ...(value.latestLedgerCloseTime !== undefined
+        ? { latestLedgerCloseTime: value.latestLedgerCloseTime }
+        : {}),
+    };
+
+    if (value.status === "success" || value.status === "failed") {
+      const refreshed = refresh ? await refresh() : undefined;
+      return {
+        status: value.status === "success" ? "confirmed" : "failed",
+        txHash: value.txHash,
+        ledger: value.ledger,
+        ...(value.returnValue !== undefined ? { returnValue: value.returnValue } : {}),
+        ...(refresh ? { refresh: refreshed as T } : {}),
+        ...observed,
+        guidance:
+          value.status === "success"
+            ? "The transaction is confirmed in a ledger. Refresh your read state; do not resubmit."
+            : "The transaction was included in a ledger but failed. Inspect contract state before " +
+              "deciding whether a new write is appropriate.",
+      };
+    }
+
+    // NOT_FOUND — the write may still confirm. Only an expired envelope proves
+    // it was never applied.
+    const expired =
+      validUntil !== undefined &&
+      value.latestLedgerCloseTime !== undefined &&
+      value.latestLedgerCloseTime > validUntil;
+    const refreshed = refresh ? await refresh() : undefined;
+    return {
+      status: "not_found",
+      txHash: value.txHash,
+      expired,
+      ...(refresh ? { refresh: refreshed as T } : {}),
+      ...observed,
+      guidance: expired
+        ? "The transaction expired without being included in a ledger, so it was never applied. " +
+          "Inspect contract state, then rebuild and resubmit if still needed."
+        : "The transaction is not in a ledger yet and may still confirm. Do not resubmit; " +
+          "look the hash up again or wait for confirmation.",
+    };
+  }
+
+  /**
    * Look a transaction up by hash, without submitting anything.
    *
    * This is the recovery step for a write that came back as
@@ -1955,6 +2081,90 @@ export class CircleUpClient {
     return { ok: checks.every((c) => c.status === "ok"), checks };
   }
 }
+
+// ─── Transaction recovery (issue #921) ────────────────────────────────────────
+//
+// Contract calls are protected against duplicate actions, but client failures
+// can occur *after* a wallet signs or an RPC accepts a transaction. The safe
+// recovery path is always: look up the original hash, refresh the relevant read
+// state, and only resubmit when the transaction is proven never applied.
+//
+// Write-operation classification (contract-level duplicate guard / retry
+// implications):
+//
+// | Write operation | Duplicate guard | Retry implications |
+// |-----------------|-----------------|--------------------|
+// | `createCircle`  | None at the contract level — each call deploys a new circle. | **Not idempotent.** Never auto-retry; inspect the factory's circle list / your own records to see whether the circle was created. |
+// | `join`          | Membership check — a member cannot join twice. | On-chain idempotent: a duplicate attempt is rejected by the contract. Still prefer lookup + state refresh over blind retry. |
+// | `contribute`    | Round/amount accounting — a duplicate contribution is rejected or double-counted depending on contract rules. | **Requires caller state inspection.** Look up the hash and refresh `getFullState` before retrying. |
+// | `payout`        | Round payout flag — a round can only be paid out once. | On-chain idempotent: a duplicate attempt is rejected. Prefer lookup + state refresh. |
+// | `markDefault`   | Member/round default flag — a member can only be marked once per round. | On-chain idempotent: a duplicate attempt is rejected. Prefer lookup + state refresh. |
+// | `close`         | Circle status transition — a circle can only be closed once. | On-chain idempotent: a duplicate attempt is rejected. Prefer lookup + state refresh. |
+//
+// In every case the recovery procedure is the same: call
+// `CircleUpClient.recoverTransaction({ txHash, refresh })` (or
+// `lookupTransaction`) and inspect the returned status and refreshed state
+// before deciding whether a new write is needed. The helper never constructs,
+// signs, or submits a transaction.
+
+/** Input to {@link CircleUpClient.recoverTransaction}. */
+export interface RecoverTransactionInput<T = unknown> {
+  /** Hash of the transaction to look up (64 hex characters). */
+  txHash: string;
+  /**
+   * Optional read-only callback that reloads the relevant contract state
+   * (e.g. `() => client.getFullState()`). Its resolved value is returned as
+   * `refresh` on the result. Must not submit a transaction.
+   */
+  refresh?: () => Promise<T>;
+  /**
+   * The envelope's upper time bound (`SubmissionDiagnostics.validUntil`).
+   * When supplied and the RPC's `latestLedgerCloseTime` is past it, a
+   * `"not_found"` result is marked `expired: true`.
+   */
+  validUntil?: number;
+  /** Read deadline / cancellation options for the status lookup. */
+  read?: ReadOptions;
+}
+
+/** Discriminated result of {@link CircleUpClient.recoverTransaction}. */
+export type RecoverTransactionResult<T = unknown> =
+  | {
+      status: "confirmed";
+      txHash: string;
+      ledger: number;
+      returnValue?: unknown;
+      refresh?: T;
+      latestLedger?: number;
+      latestLedgerCloseTime?: number;
+      guidance: string;
+    }
+  | {
+      status: "failed";
+      txHash: string;
+      ledger: number;
+      refresh?: T;
+      latestLedger?: number;
+      latestLedgerCloseTime?: number;
+      guidance: string;
+    }
+  | {
+      status: "not_found";
+      txHash: string;
+      /** `true` only when `validUntil` has passed — the write was never applied. */
+      expired: boolean;
+      refresh?: T;
+      latestLedger?: number;
+      latestLedgerCloseTime?: number;
+      guidance: string;
+    }
+  | {
+      status: "status_unavailable";
+      txHash: string;
+      cancelled?: "timeout" | "aborted";
+      error: string;
+      guidance: string;
+    };
 
 // ─── Factory client ───────────────────────────────────────────────────────────
 

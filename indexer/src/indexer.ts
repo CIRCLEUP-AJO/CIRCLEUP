@@ -61,6 +61,7 @@ import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db/pool";
 import {
   STELLAR_RPC_URL,
+  STELLAR_NETWORK,
   CIRCLE_FACTORY_ADDRESS,
   REPUTATION_ADDRESS,
   USDC_ADDRESS,
@@ -122,6 +123,121 @@ export const rpc = new SorobanRpc.Server(STELLAR_RPC_URL, {
 const FACTORY = CIRCLE_FACTORY_ADDRESS;
 const REPUTATION = REPUTATION_ADDRESS;
 export const USDC = USDC_ADDRESS;
+
+// ─── Deployment identity guard (Issue 86) ────────────────────────────────────
+// Isolation model: one database per deployment.  The schema does not carry a
+// network/deployment namespace, so a database must never be shared between
+// distinct networks or contract sets.  At startup we persist the configured
+// identity in `indexer_deployment` and refuse to run if the database was
+// initialized for a different network or contract set.
+
+export interface DeploymentIdentity {
+  network: string;
+  factoryAddress: string;
+  reputationAddress: string;
+  usdcAddress: string;
+}
+
+export function getConfiguredDeploymentIdentity(): DeploymentIdentity {
+  return {
+    network: STELLAR_NETWORK,
+    factoryAddress: FACTORY,
+    reputationAddress: REPUTATION,
+    usdcAddress: USDC,
+  };
+}
+
+export class DeploymentIdentityMismatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeploymentIdentityMismatchError";
+  }
+}
+
+/**
+ * Verify (or record) the deployment identity of this database.
+ *
+ * - If no identity row exists yet, the configured identity is persisted.
+ * - If a row exists and matches, startup proceeds.
+ * - If a row exists and differs, throws DeploymentIdentityMismatchError so the
+ *   indexer never silently mixes records from distinct deployments.
+ *
+ * Exported for startup and database tests.
+ */
+export async function assertDeploymentIdentity(
+  identity: DeploymentIdentity = getConfiguredDeploymentIdentity(),
+): Promise<void> {
+  const rows = await query<{
+    network: string;
+    factory_address: string;
+    reputation_address: string;
+    usdc_address: string;
+  }>(
+    `SELECT network, factory_address, reputation_address, usdc_address
+       FROM indexer_deployment WHERE id = 1`,
+  );
+
+  if (rows.length === 0) {
+    await query(
+      `INSERT INTO indexer_deployment
+         (id, network, factory_address, reputation_address, usdc_address, initialized_at)
+       VALUES (1, $1, $2, $3, $4, NOW())
+       ON CONFLICT (id) DO NOTHING`,
+      [identity.network, identity.factoryAddress, identity.reputationAddress, identity.usdcAddress],
+    );
+    // Re-read to guard against a concurrent initializer winning the race.
+    const after = await query<{
+      network: string;
+      factory_address: string;
+      reputation_address: string;
+      usdc_address: string;
+    }>(
+      `SELECT network, factory_address, reputation_address, usdc_address
+         FROM indexer_deployment WHERE id = 1`,
+    );
+    if (after.length > 0) {
+      verifyIdentityMatches(identity, after[0]);
+    }
+    return;
+  }
+
+  verifyIdentityMatches(identity, rows[0]);
+}
+
+function verifyIdentityMatches(
+  expected: DeploymentIdentity,
+  actual: {
+    network: string;
+    factory_address: string;
+    reputation_address: string;
+    usdc_address: string;
+  },
+): void {
+  const mismatches: string[] = [];
+  if (actual.network !== expected.network) {
+    mismatches.push(`network: db=${actual.network} config=${expected.network}`);
+  }
+  if (actual.factory_address !== expected.factoryAddress) {
+    mismatches.push(
+      `factory: db=${actual.factory_address} config=${expected.factoryAddress}`,
+    );
+  }
+  if (actual.reputation_address !== expected.reputationAddress) {
+    mismatches.push(
+      `reputation: db=${actual.reputation_address} config=${expected.reputationAddress}`,
+    );
+  }
+  if (actual.usdc_address !== expected.usdcAddress) {
+    mismatches.push(`usdc: db=${actual.usdc_address} config=${expected.usdcAddress}`);
+  }
+  if (mismatches.length > 0) {
+    throw new DeploymentIdentityMismatchError(
+      `[indexer] Database is bound to a different deployment (${mismatches.join("; ")}). ` +
+        `Each database supports exactly one network/contract set — use a separate database ` +
+        `for each deployment.`,
+    );
+  }
+}
 
 function categorizeEvent(topic0: string, contractId?: string | null): EventCategory {
   if (topic0 === "circle") return "circle";
@@ -1269,8 +1385,17 @@ export async function fetchAllEventsWithPagination(
   let cursor: string | undefined = undefined;
   let pageCount = 0;
   let previousCursor: string | undefined = undefined;
+  // Issue 87: a successful getEvents response is NOT proof of complete
+  // delivery.  We only stop when the provider proves the requested interval
+  // is exhausted: an empty page, a short page (< limit), or a page that
+  // crosses past toLedger.  A page exactly at `limit` always triggers another
+  // request using the provider cursor.
+  let rangeComplete = false;
 
-  while (pageCount < maxPages) {
+  while (!rangeComplete) {
+    if (pageCount >= maxPages) {
+      throw new BatchLimitError("Page budget exhausted before range completion");
+    }
     if (shouldStop()) throw new Error("Backfill interrupted before checkpoint");
     pageCount++;
     const currentCursor = cursor;
@@ -1287,35 +1412,54 @@ export async function fetchAllEventsWithPagination(
       rpcClient.getEvents(queryParams),
     );
 
-    if (Number.isSafeInteger(response.latestLedger) && response.latestLedger < toLedger) throw new Error("RPC has not retained the complete requested range");
+    if (Number.isSafeInteger(response.latestLedger) && response.latestLedger < toLedger) {
+      throw new Error("RPC has not retained the complete requested range");
+    }
     const events = response.events || [];
     for (let i = 0; i < events.length; i++) {
-      if (!Number.isSafeInteger(events[i].ledger) || events[i].ledger < fromLedger || (i > 0 && events[i].ledger < events[i - 1].ledger)) throw new Error("RPC returned an invalid or unordered ledger range");
+      if (
+        !Number.isSafeInteger(events[i].ledger) ||
+        events[i].ledger < fromLedger ||
+        (i > 0 && events[i].ledger < events[i - 1].ledger)
+      ) {
+        throw new Error("RPC returned an invalid or unordered ledger range");
+      }
     }
+
+    // Empty page: provider has no more events for the range.
     if (events.length === 0) {
-      return allEvents;
+      rangeComplete = true;
+      break;
     }
 
     let reachedBeyondWindow = false;
     for (const ev of events) {
       if (ev.ledger <= toLedger) {
-        if (allEvents.length >= maxEvents) throw new BatchLimitError("Event budget exceeded; reduce ledger batch size");
+        if (allEvents.length >= maxEvents) {
+          throw new BatchLimitError("Event budget exceeded; reduce ledger batch size");
+        }
         allEvents.push(ev);
       } else {
         reachedBeyondWindow = true;
       }
     }
 
+    // A page that crosses past toLedger proves the interval is fully covered.
     if (reachedBeyondWindow) {
-      return allEvents;
+      rangeComplete = true;
+      break;
     }
 
+    // A short page proves the provider has no more events in the range.
     if (events.length < limit) {
-      return allEvents;
+      rangeComplete = true;
+      break;
     }
 
+    // Page was exactly at `limit`: must continue with the provider cursor.
     const lastEvent = events[events.length - 1];
-    const nextCursor = (response as any).cursor || (lastEvent as any).pagingToken || lastEvent.id;
+    const nextCursor =
+      (response as any).cursor || (lastEvent as any).pagingToken || lastEvent.id;
 
     if (!nextCursor || nextCursor === previousCursor) {
       throw new Error("RPC pagination cursor did not advance");
@@ -1325,7 +1469,7 @@ export async function fetchAllEventsWithPagination(
     cursor = nextCursor;
   }
 
-  throw new BatchLimitError("Page budget exhausted before range completion");
+  return allEvents;
 }
 
 /**
@@ -1383,6 +1527,9 @@ export async function processEvents(fromLedger: number, toLedger: number, should
   }
 
   // ── 3. Merge known + newly-discovered circle addresses ───────────────────
+  // Issue 86: the database is bound to one deployment (enforced at startup by
+  // assertDeploymentIdentity), so every circle row belongs to this network and
+  // contract set.  No cross-deployment rows can be present.
   const existingCircles = await query<{ address: string }>("SELECT address FROM circles");
   const allCircleAddrs = [
     ...new Set([...existingCircles.map((c) => c.address), ...newCircleAddrs]),
@@ -1431,6 +1578,11 @@ export async function processEvents(fromLedger: number, toLedger: number, should
   const sortedLedgers = [...byLedger.keys()].sort((a, b) => a - b);
 
   // ── 8. Process each ledger atomically, checkpointing per ledger ──────────
+  // Issue 87: all pages for [fromLedger, toLedger] were fetched and proven
+  // complete above before any durable cursor advance.  Each ledger commits
+  // atomically with its checkpoint, so a restart between ledgers resumes at
+  // the last durable boundary; duplicate delivery is a no-op via
+  // ingested_events dedup.
   let totalSeen = 0;
   let totalFailed = 0;
 
@@ -1601,6 +1753,9 @@ export async function startIndexer() {
   if (indexerStarted) {
     throw new Error("[indexer] Event poller is already running");
   }
+
+  // Issue 86: refuse to start against a database bound to another deployment.
+  await assertDeploymentIdentity();
 
   logIndexerStarted({
     pollIntervalMs: POLL_INTERVAL_MS,

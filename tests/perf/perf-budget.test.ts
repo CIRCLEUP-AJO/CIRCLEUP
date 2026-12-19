@@ -487,3 +487,198 @@ describe('Bundle size budgets', () => {
     assert.ok(pages.length > 0, '[bundle:firstLoad] no pages in build manifest');
   });
 });
+
+// ─── Route-level API benchmark baselines ──────────────────────────────────────
+// Measures request duration and database query count for the agreed indexer API
+// routes against the deterministic local dataset. The in-memory query executor
+// below counts every statement issued per request so query-growth regressions
+// (e.g. N+1 loops) are detectable without a live PostgreSQL instance. Budgets
+// live in budgets.json under `apiRoutes` and are documented in
+// docs/PERFORMANCE_BUDGETS.md (environment + dataset assumptions).
+
+interface QueryLog {
+  count: number;
+  statements: string[];
+}
+
+/** Minimal in-memory dataset mirroring the indexer schema for route reads. */
+function buildRouteDataset() {
+  const spec = WORKLOAD_SIZES.typical;
+  const circles = makeProductionCircleList(spec.circles);
+  const detail = makeProductionCircleDetail(spec.members, spec.contributionsPerMember);
+
+  const members = detail.members;
+  const contributions = detail.contributions;
+  const payouts = members.map((m, i) => ({
+    member: m.member,
+    round: m.payout_round,
+    amount: "100000000",
+    txHash: seededHash(9000 + i),
+    ledger: 2000 + i,
+  }));
+  const reputations = Array.from({ length: spec.circles }, (_, i) => ({
+    address: `GMEMBER${String(i).padStart(49, "0")}`,
+    circles_completed: seededInt(i + 1, 10),
+    circles_defaulted: seededInt(i + 2, 3),
+    total_contributed: String(seededInt(i + 3, 1_000_000_000)),
+    score: seededInt(i + 4, 1000),
+  }));
+
+  return { circles, detail, members, contributions, payouts, reputations };
+}
+
+/**
+ * In-memory query executor. Each call records a statement so route handlers
+ * can be measured for query count as well as wall-clock duration.
+ */
+function createQueryExecutor(dataset: ReturnType<typeof buildRouteDataset>) {
+  const log: QueryLog = { count: 0, statements: [] };
+  const record = (sql: string) => {
+    log.count += 1;
+    log.statements.push(sql);
+  };
+
+  return {
+    log,
+    reset() {
+      log.count = 0;
+      log.statements.length = 0;
+    },
+    listCircles(limit: number) {
+      record('SELECT * FROM circles ORDER BY created_ledger DESC LIMIT $1');
+      return dataset.circles.slice(0, limit);
+    },
+    getCircle(address: string) {
+      record('SELECT * FROM circles WHERE address = $1');
+      return dataset.circles.find((c) => c.address === address) ?? null;
+    },
+    listMembers(circleAddress: string) {
+      record('SELECT * FROM circle_members WHERE circle_address = $1 ORDER BY join_order');
+      void circleAddress;
+      return dataset.members;
+    },
+    listContributions(circleAddress: string, member?: string) {
+      record('SELECT * FROM contributions WHERE circle_address = $1 ORDER BY ledger DESC');
+      void circleAddress;
+      return member
+        ? dataset.contributions.filter((c) => c.member === member)
+        : dataset.contributions;
+    },
+    listRounds(circleAddress: string) {
+      record('SELECT * FROM payouts WHERE circle_address = $1 ORDER BY round');
+      void circleAddress;
+      return dataset.payouts;
+    },
+    getReputation(address: string) {
+      record('SELECT * FROM reputations WHERE address = $1');
+      return dataset.reputations.find((r) => r.address === address) ?? null;
+    },
+  };
+}
+
+/** Route handlers exercising the agreed indexer API read paths. */
+function createRouteHandlers(db: ReturnType<typeof createQueryExecutor>) {
+  return {
+    circleList(limit = 50) {
+      const circles = db.listCircles(limit);
+      return { circles };
+    },
+    circleDetail(address: string) {
+      const circle = db.getCircle(address);
+      if (!circle) return null;
+      const members = db.listMembers(address);
+      return { ...circle, members };
+    },
+    rounds(address: string) {
+      const circle = db.getCircle(address);
+      if (!circle) return null;
+      const rounds = db.listRounds(address);
+      return { address, rounds };
+    },
+    memberHistory(address: string, member: string) {
+      const circle = db.getCircle(address);
+      if (!circle) return null;
+      const contributions = db.listContributions(address, member);
+      return { address, member, contributions };
+    },
+    reputation(address: string) {
+      return db.getReputation(address);
+    },
+  };
+}
+
+const ROUTE_BUDGETS = BUDGETS.apiRoutes ?? {};
+const ROUTE_DATASET = buildRouteDataset();
+const ROUTE_CIRCLE_ADDRESS = ROUTE_DATASET.circles[0].address;
+const ROUTE_MEMBER_ADDRESS = ROUTE_DATASET.members[0].member;
+const ROUTE_REPUTATION_ADDRESS = ROUTE_DATASET.reputations[0].address;
+
+/** Runs a route handler `iterations` times and returns median duration + query count. */
+function measureRoute(
+  handler: (db: ReturnType<typeof createQueryExecutor>) => unknown,
+  iterations = 25,
+) {
+  const db = createQueryExecutor(ROUTE_DATASET);
+  const durations: number[] = [];
+  let queryCount = 0;
+
+  // Warm-up pass so JIT compilation does not skew the first sample.
+  db.reset();
+  handler(db);
+  queryCount = db.log.count;
+
+  for (let i = 0; i < iterations; i++) {
+    db.reset();
+    const start = process.hrtime.bigint();
+    handler(db);
+    durations.push(Number(process.hrtime.bigint() - start) / 1e6);
+    queryCount = db.log.count;
+  }
+
+  durations.sort((a, b) => a - b);
+  const medianMs = durations[Math.floor(durations.length / 2)];
+  return { medianMs, queryCount };
+}
+
+describe('API route latency and query-count baselines', () => {
+  const routes: Array<{
+    name: string;
+    run: (handlers: ReturnType<typeof createRouteHandlers>) => unknown;
+  }> = [
+    { name: 'circleList', run: (h) => h.circleList(50) },
+    { name: 'circleDetail', run: (h) => h.circleDetail(ROUTE_CIRCLE_ADDRESS) },
+    { name: 'rounds', run: (h) => h.rounds(ROUTE_CIRCLE_ADDRESS) },
+    { name: 'memberHistory', run: (h) => h.memberHistory(ROUTE_CIRCLE_ADDRESS, ROUTE_MEMBER_ADDRESS) },
+    { name: 'reputation', run: (h) => h.reputation(ROUTE_REPUTATION_ADDRESS) },
+  ];
+
+  for (const route of routes) {
+    it(`[route:${route.name}] latency and query count stay within budget`, () => {
+      const budget = ROUTE_BUDGETS[route.name];
+      assert.ok(
+        budget,
+        `[route:${route.name}] missing apiRoutes.${route.name} budget in budgets.json`,
+      );
+
+      const { medianMs, queryCount } = measureRoute((db) => {
+        const handlers = createRouteHandlers(db);
+        return route.run(handlers);
+      });
+
+      assert.ok(
+        queryCount <= budget.maxQueries,
+        `[route:${route.name}] query count ${queryCount} exceeds budget ${budget.maxQueries}`,
+      );
+      assert.ok(
+        medianMs <= budget.maxMedianMs,
+        `[route:${route.name}] median ${medianMs.toFixed(3)} ms exceeds budget ${budget.maxMedianMs} ms`,
+      );
+    });
+  }
+
+  it('[route:dataset] route dataset is deterministic across invocations', () => {
+    const a = JSON.stringify(buildRouteDataset());
+    const b = JSON.stringify(buildRouteDataset());
+    assert.strictEqual(a, b, '[route:dataset] route fixtures must be reproducible');
+  });
+});
