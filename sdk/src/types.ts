@@ -404,6 +404,7 @@ export interface TxSuccess {
  * | `"timeout"` | Confirmation polling exceeded the timeout window. | Check the hash before retrying. |
  * | `"outcome_unknown"` | The write may or may not have been applied: the submission got no answer, or connectivity was lost while confirming. `diagnostics` says what is known. | No — look up `txHash` first. |
  * | `"tx_expired"` | The RPC closed a ledger past the transaction's time bound without including it, so it was never applied. | Yes, after rebuilding. |
+ * | `"poll_cancelled"` | The caller aborted the confirmation poll via `AbortSignal`. The transaction may still confirm on-chain — look up `txHash` before resubmitting. | No — look up `txHash` first. |
  * | `"unknown"` | An unclassified error (should not normally occur). | Unknown. |
  *
  * Use this field to branch on the error type without parsing `errorMessage`
@@ -431,6 +432,7 @@ export type TxErrorCode =
   | "stale_state"
   | "timeout"
   | "outcome_unknown"
+  | "poll_cancelled"
   | "unknown";
 
 /**

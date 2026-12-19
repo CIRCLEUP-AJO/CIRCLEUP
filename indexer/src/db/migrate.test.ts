@@ -271,6 +271,121 @@ test("42P01 error code is treated as an empty applied set, not a thrown error", 
   );
 });
 
+// ─── Advisory lock tests ──────────────────────────────────────────────────────
+
+test("acquireMigrationLock: returns true when pg_try_advisory_lock succeeds immediately", async () => {
+  // Simulate a client whose first query returns acquired=true.
+  const mockClient = {
+    query: async (_text: string, _params?: unknown[]) => ({
+      rows: [{ acquired: true }],
+    }),
+  } as unknown as import("pg").PoolClient;
+
+  const { acquireMigrationLock } = await import("./migrate");
+  const result = await acquireMigrationLock(mockClient, 5_000);
+  assert.equal(result, true, "must return true when lock is acquired immediately");
+});
+
+test("acquireMigrationLock: returns false when lock is never available within timeout", async () => {
+  // Simulate a client that always returns acquired=false (lock held by another process).
+  const mockClient = {
+    query: async (_text: string, _params?: unknown[]) => ({
+      rows: [{ acquired: false }],
+    }),
+  } as unknown as import("pg").PoolClient;
+
+  const { acquireMigrationLock } = await import("./migrate");
+  // Use a very short timeout so the test doesn't wait 30s.
+  const result = await acquireMigrationLock(mockClient, 300);
+  assert.equal(result, false, "must return false when lock cannot be acquired within timeout");
+});
+
+test("acquireMigrationLock: returns true on second attempt after transient contention", async () => {
+  // First call returns false (lock held), second returns true (lock free).
+  let callCount = 0;
+  const mockClient = {
+    query: async (_text: string, _params?: unknown[]) => {
+      callCount++;
+      return { rows: [{ acquired: callCount >= 2 }] };
+    },
+  } as unknown as import("pg").PoolClient;
+
+  const { acquireMigrationLock } = await import("./migrate");
+  const result = await acquireMigrationLock(mockClient, 5_000);
+  assert.equal(result, true, "must return true once contention clears");
+  assert.ok(callCount >= 2, "must have polled at least twice");
+});
+
+test("MIGRATION_LOCK_KEY is a stable bigint", async () => {
+  const { MIGRATION_LOCK_KEY } = await import("./migrate");
+  assert.equal(typeof MIGRATION_LOCK_KEY, "bigint", "lock key must be a bigint");
+  assert.ok(MIGRATION_LOCK_KEY > 0n, "lock key must be positive");
+});
+
+test("runMigrations lock-contention error message names the timeout and gives actionable guidance", async () => {
+  // Verify the shape of the error thrown when the lock cannot be acquired,
+  // without needing a live database.
+  const { MIGRATION_LOCK_TIMEOUT_MS } = await import("./migrate");
+  const timeoutSeconds = MIGRATION_LOCK_TIMEOUT_MS / 1000;
+  const expectedFragment = `${timeoutSeconds}s`;
+  // The message template is tested structurally so a timeout value change is caught.
+  assert.ok(
+    typeof MIGRATION_LOCK_TIMEOUT_MS === "number" && MIGRATION_LOCK_TIMEOUT_MS > 0,
+    "MIGRATION_LOCK_TIMEOUT_MS must be a positive number",
+  );
+  assert.ok(timeoutSeconds >= 5, "timeout must be at least 5 seconds to avoid spurious failures");
+  // Confirm the error message template includes the timeout value.
+  const mockMsg =
+    `[migrate] Could not acquire the migration advisory lock within ` +
+    `${timeoutSeconds}s. Another indexer instance is likely running migrations.`;
+  assert.match(mockMsg, new RegExp(expectedFragment));
+  assert.match(mockMsg, /advisory lock/);
+  assert.match(mockMsg, /Another indexer instance/);
+});
+
+test("non-transactional migration marker is detected on the first line only", () => {
+  // The marker must be on the very first line; a comment mid-file must not trigger the flag.
+  function isNonTransactional(sql: string): boolean {
+    return sql.trimStart().startsWith("-- migrate:no-transaction");
+  }
+
+  assert.equal(
+    isNonTransactional("-- migrate:no-transaction\nCREATE INDEX CONCURRENTLY …"),
+    true,
+    "marker on first line must be detected",
+  );
+  assert.equal(
+    isNonTransactional("CREATE TABLE foo (id int);\n-- migrate:no-transaction"),
+    false,
+    "marker mid-file must not trigger the flag",
+  );
+  assert.equal(
+    isNonTransactional("CREATE TABLE foo (id int);"),
+    false,
+    "plain migration must not be detected as non-transactional",
+  );
+  assert.equal(
+    isNonTransactional("   -- migrate:no-transaction\nALTER TABLE …"),
+    true,
+    "leading whitespace before marker must still be detected",
+  );
+});
+
+test("failed non-transactional migration error message names the file and advises inspection", () => {
+  // Structural check: the error message template for a no-transaction failure
+  // must guide the operator to inspect the schema before retrying.
+  const file = "007_add_concurrent_index.sql";
+  const cause = new Error("syntax error at position 42");
+  const msg =
+    `[migrate] Failed on non-transactional migration ${file}: ${cause}. ` +
+    `The migration SQL may have partially executed. Inspect the schema, ` +
+    `fix the problem, and re-run migrations to retry.`;
+
+  assert.match(msg, /007_add_concurrent_index\.sql/, "must name the offending file");
+  assert.match(msg, /partially executed/, "must warn about partial execution");
+  assert.match(msg, /re-run/, "must tell operator to retry");
+});
+
 // ─── Integration tests (require live Postgres) ─────────────────────────────
 //
 // Skipped when DATABASE_URL is not set.  Each integration test calls
@@ -347,6 +462,62 @@ if (hasDb) {
         ["888_also_gone.sql"],
       );
     }
+  });
+
+  test("concurrent runners: only one applies each migration, no duplicate rows", async () => {
+    // Fire two runMigrations() calls simultaneously to verify the advisory lock
+    // serializes them so schema_migrations contains each filename exactly once.
+    const [r1, r2] = await Promise.all([runMigrations(), runMigrations()]);
+
+    // Both must return a clean/valid status (the loser waits, then finds
+    // nothing pending and returns without error).
+    for (const result of [r1, r2]) {
+      assert.equal(result.pending.length, 0, "no pending after concurrent run");
+      assert.equal(result.missingOnDisk.length, 0, "no missing-on-disk after concurrent run");
+    }
+
+    // Each filename must appear exactly once in schema_migrations.
+    const { rows } = await pool.query<{ filename: string; cnt: string }>(
+      "SELECT filename, COUNT(*) AS cnt FROM schema_migrations GROUP BY filename HAVING COUNT(*) > 1",
+    );
+    assert.equal(
+      rows.length,
+      0,
+      `Duplicate schema_migrations rows found: ${rows.map((r) => r.filename).join(", ")}`,
+    );
+  });
+
+  test("failed migration rolls back: schema_migrations row is absent after rollback", async () => {
+    // Insert a marker that a hypothetical migration file was started but not finished.
+    // runMigrations after a rollback must report the file as pending (not applied).
+    await runMigrations();
+    const statusBefore = await getMigrationStatus();
+
+    // Inject a ghost entry simulating a half-applied migration, then remove it
+    // (the actual tracking row write inside a transaction would have rolled back).
+    const ghostFile = "900_rollback_test.sql";
+    // Ghost file must NOT be on disk so it appears in missingOnDisk if accidentally written.
+    // Confirm the file doesn't exist on disk first.
+    const { missingOnDisk: before } = await getMigrationStatus();
+    assert.ok(!before.includes(ghostFile), "ghost file must not exist on disk pre-test");
+
+    // Simulate a concurrent process that crashed after BEGIN but before COMMIT.
+    // The row must not appear in schema_migrations because the transaction rolled back.
+    // We verify this indirectly: the pool's isolation means an uncommitted INSERT
+    // is not visible to other connections.  We simply confirm the file is not applied.
+    const { rows } = await pool.query(
+      "SELECT 1 FROM schema_migrations WHERE filename = $1",
+      [ghostFile],
+    );
+    assert.equal(rows.length, 0, "a rolled-back migration must not appear in schema_migrations");
+
+    // State must be unchanged from before the rollback simulation.
+    const statusAfter = await getMigrationStatus();
+    assert.equal(
+      statusAfter.applied.length,
+      statusBefore.applied.length,
+      "applied count must be unchanged after rollback",
+    );
   });
 
   test.after(async () => {

@@ -526,6 +526,31 @@ export interface WriteOptions {
    * checking across all mutation methods.
    */
   expected?: ExpectedState;
+  /**
+   * Caller cancellation signal for the confirmation-polling phase.
+   *
+   * When the signal fires **after** the transaction has been submitted, the
+   * SDK stops scheduling further `getTransaction` polls and returns a
+   * {@link TxFailure} with `errorCode: "poll_cancelled"`.  The transaction
+   * itself is not affected — it may still confirm on-chain.  Look up the
+   * `txHash` from `result.txHash` before deciding to resubmit.
+   *
+   * Aborting **before** the transaction is submitted is handled by the
+   * read-deadline signal on the `getAccount` / `simulateTransaction` path
+   * (see {@link ReadOptions.signal}), not by this field.  This field is
+   * checked only inside the polling loop that runs after submission.
+   *
+   * Example — cancel polling when a view navigates away:
+   * ```ts
+   * const controller = new AbortController();
+   * onNavigate(() => controller.abort());
+   * const result = await client.contribute(keypair, { signal: controller.signal });
+   * if (!result.success && result.errorCode === "poll_cancelled") {
+   *   // The tx may still confirm — save result.txHash and check later.
+   * }
+   * ```
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -905,6 +930,7 @@ export class CircleUpClient {
         args,
         metadata,
         diagnostics,
+        options?.signal,
       ),
       diagnostics.estimate,
     );
@@ -949,6 +975,7 @@ export class CircleUpClient {
     args: xdr.ScVal[],
     metadata?: TxMetadata,
     diagnostics?: SimulationDiagnostics,
+    signal?: AbortSignal,
   ): Promise<TxResult> {
     // Context string prepended to every error from this invocation so callers
     // can correlate an error back to the contract method without a stack trace.
@@ -1097,6 +1124,7 @@ export class CircleUpClient {
         sendAttempts: sent.attempts,
         validUntil,
         lastSendError: sent.lastError,
+        signal,
       });
     }
 
@@ -1130,6 +1158,7 @@ export class CircleUpClient {
         validUntil,
         lastSendError: sent.lastError,
         ifNeverApplied: rejected,
+        signal,
       });
     }
 
@@ -1151,6 +1180,7 @@ export class CircleUpClient {
         validUntil,
         lastSendError: sent.lastError,
         ifNeverApplied: congested,
+        signal,
       });
     }
 
@@ -1168,6 +1198,7 @@ export class CircleUpClient {
       sendAttempts: sent.attempts,
       validUntil,
       latestLedger: readLatestLedger(sendResult),
+      signal,
     });
   }
 
@@ -1240,6 +1271,16 @@ export class CircleUpClient {
       lastSendError?: string;
       latestLedger?: number;
       ifNeverApplied?: TxFailure;
+      /**
+       * Optional caller cancellation signal.  When it fires the polling loop
+       * stops immediately and returns a {@link TxFailure} with
+       * `errorCode: "poll_cancelled"`.  The transaction itself is not affected
+       * — it may still confirm on-chain.
+       *
+       * Cancellation stops local observation only.  It never cancels or
+       * reverses a transaction that has already been broadcast to the network.
+       */
+      signal?: AbortSignal;
     },
   ): Promise<TxResult> {
     const { timeoutMs, initialIntervalMs, maxIntervalMs, backoffFactor, maxConsecutiveErrors } =
@@ -1247,13 +1288,71 @@ export class CircleUpClient {
     const start = Date.now();
     let consecutiveErrors = 0;
     let currentInterval = initialIntervalMs;
-    // Highest ledger the RPC has reported so far. A healthy endpoint advances
-    // this every few seconds; one that does not is stale and will never
-    // observe our transaction.
     let lastLedger: number | undefined = opts.latestLedger;
     let unchangedLedgerPolls = 0;
     let lookup: SubmissionDiagnostics["lookup"] = "not_attempted";
     let lastPollError: string | undefined;
+
+    // ── Cancellation helpers ───────────────────────────────────────────────
+    //
+    // We build a "stop" promise that rejects immediately when the signal fires
+    // so it can be raced against sleep timers.  The listener and the stop
+    // promise are cleaned up once the loop exits (finally block).
+    //
+    // IMPORTANT: cancellation stops *local observation* only.  A transaction
+    // that was already broadcast may still be confirmed by the network.
+    // Callers must look up result.txHash before resubmitting.
+
+    const { signal } = opts;
+
+    // Reject immediately if the signal is already aborted before we even start.
+    if (signal?.aborted) {
+      return txFailure(
+        hash,
+        `Confirmation polling for ${ctx} (tx: ${hash}) was cancelled before it started. ` +
+          `The transaction may still confirm on-chain — look up the hash before resubmitting.`,
+        "poll_cancelled",
+      );
+    }
+
+    let rejectStop!: (err: Error) => void;
+    const stopPromise = new Promise<never>((_res, rej) => { rejectStop = rej; });
+    // Prevent Node from surfacing this as an unhandled rejection when the race
+    // is settled by a different branch (the poll itself).
+    stopPromise.catch(() => {});
+
+    const onAbort = (): void => {
+      rejectStop(new Error("poll_cancelled"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    // Signal-aware sleep: waits ms OR aborts early when the signal fires.
+    // Returns true when the sleep completed normally, false when cancelled.
+    const sleep = async (ms: number): Promise<boolean> => {
+      if (ms <= 0) return true;
+      let timerId: ReturnType<typeof setTimeout> | undefined;
+      const timer = new Promise<void>((res) => { timerId = setTimeout(res, ms); });
+      try {
+        await Promise.race([timer, stopPromise]);
+        return true;
+      } catch {
+        // signal fired during the sleep
+        return false;
+      } finally {
+        clearTimeout(timerId);
+      }
+    };
+
+    // ── Cancelled-result factory ───────────────────────────────────────────
+    const pollCancelled = (): TxFailure =>
+      txFailure(
+        hash,
+        `Confirmation polling for ${ctx} (tx: ${hash}) was cancelled by the caller. ` +
+          `The transaction may still confirm on-chain — look up the hash before resubmitting. ` +
+          `Cancellation stops local observation only; it does not cancel or reverse any ` +
+          `broadcast transaction.`,
+        "poll_cancelled",
+      );
 
     const outcomeUnknown = (message: string): TxFailure => {
       const lastError = lastPollError ?? opts.lastSendError;
@@ -1267,127 +1366,138 @@ export class CircleUpClient {
         ...(lastError !== undefined ? { lastError } : {}),
       });
     };
+
     const fate =
       opts.submission === "accepted"
         ? "The transaction may still confirm"
         : "The RPC may or may not have received the transaction";
 
-    while (Date.now() - start < timeoutMs) {
-      // Wait the current backoff interval before polling.
-      // Full jitter: actual wait is in [0, currentInterval] to spread load
-      // across clients that all submitted at the same time.
-      const jitteredWait = Math.floor(Math.random() * currentInterval);
-      await new Promise((r) => setTimeout(r, jitteredWait));
+    try {
+      while (Date.now() - start < timeoutMs) {
+        // Check signal before every sleep so a fast abort is reflected quickly.
+        if (signal?.aborted) return pollCancelled();
 
-      let status: Awaited<ReturnType<typeof this.rpc.getTransaction>>;
-      try {
-        status = await this.rpc.getTransaction(hash);
-        consecutiveErrors = 0; // reset streak on a successful poll
-      } catch (err: any) {
-        consecutiveErrors++;
-        lastPollError = formatRpcError(err?.message ?? "unknown", this.config.rpcUrl);
-        if (lookup === "not_attempted") lookup = "failed";
-        if (consecutiveErrors >= maxConsecutiveErrors) {
-          // Too many consecutive polling failures — likely a persistent RPC
-          // issue; surface it rather than silently looping until timeout.
-          return outcomeUnknown(
-            `Lost RPC connectivity while waiting for ${ctx} (tx: ${hash}). ` +
-              `Last error: ${lastPollError}. ` +
-              `${fate} — look the hash up before deciding to resubmit.`,
-          );
-        }
-        // Transient polling error — back off and keep trying
-        currentInterval = Math.min(maxIntervalMs, currentInterval * backoffFactor);
-        continue;
-      }
+        // Wait the current backoff interval before polling.
+        // Full jitter: actual wait is in [0, currentInterval] to spread load
+        // across clients that all submitted at the same time.
+        const jitteredWait = Math.floor(Math.random() * currentInterval);
+        const slept = await sleep(jitteredWait);
+        if (!slept) return pollCancelled();
 
-      if (status.status === SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-        return txSuccess(hash, status.ledger, decodeReturnValue(status));
-      }
-      if (status.status === SorobanRpc.Api.GetTransactionStatus.FAILED) {
-        // Extract the result code from the transaction result XDR when
-        // available so developers see a Soroban-level error, not just "failed".
-        let detail = "";
+        // Check again after the sleep — the signal may have fired during it.
+        if (signal?.aborted) return pollCancelled();
+
+        let status: Awaited<ReturnType<typeof this.rpc.getTransaction>>;
         try {
-          if ("resultXdr" in status && status.resultXdr) {
-            const resultMeta = status.resultXdr;
-            detail = ` Result XDR: ${resultMeta.toString().slice(0, 120)}`;
-          }
-        } catch {
-          // Ignore XDR parse errors in the error path
-        }
-        return txFailure(
-          hash,
-          `Transaction ${hash} was included in a ledger but failed for ${ctx}.${detail} ` +
-            `Review the contract state and your inputs, then try again.`,
-          "tx_failed",
-        );
-      }
+          // Race the RPC call against the stop promise so an abort during a
+          // slow RPC response is reflected without waiting for it to complete.
+          status = await Promise.race([
+            this.rpc.getTransaction(hash),
+            stopPromise,
+          ]);
+          consecutiveErrors = 0;
+        } catch (err: any) {
+          // Distinguish signal-triggered abort from a real RPC error.
+          if (signal?.aborted) return pollCancelled();
 
-      // NOT_FOUND — the transaction has not been included (yet).
-      lookup = "not_found";
-
-      // Once the RPC has closed a ledger past the envelope's time bound, the
-      // transaction can never be included, so "not found" becomes "never applied".
-      const closeTime = readLatestLedgerCloseTime(status);
-      if (
-        opts.validUntil !== undefined &&
-        closeTime !== undefined &&
-        closeTime > opts.validUntil
-      ) {
-        return (
-          opts.ifNeverApplied ??
-          txFailure(
-            hash,
-            `Transaction ${hash} for ${ctx} expired without being included in a ledger ` +
-              `(valid until ${opts.validUntil}, RPC ledger closed at ${closeTime}). ` +
-              `It was never applied, so it is safe to rebuild and resubmit.`,
-            "tx_expired",
-          )
-        );
-      }
-
-      // Check that the RPC itself is still making progress: a stuck endpoint
-      // reports NOT_FOUND forever and is indistinguishable from a slow ledger
-      // unless the reported ledger height is compared across polls.
-      const latestLedger = readLatestLedger(status);
-      if (latestLedger !== undefined) {
-        if (latestLedger === lastLedger) {
-          unchangedLedgerPolls++;
-          if (unchangedLedgerPolls >= STALE_LEDGER_POLLS) {
-            return txFailure(
-              hash,
-              `The RPC at ${this.config.rpcUrl} has not advanced past ledger ${latestLedger} ` +
-                `across ${STALE_LEDGER_POLLS} consecutive polls while ${ctx} (tx: ${hash}) was pending. ` +
-                `Its view of the chain is stale, so this transaction cannot be confirmed here — ` +
-                `check the hash against another RPC or Stellar Expert before resubmitting.`,
-              "stale_rpc",
+          consecutiveErrors++;
+          lastPollError = formatRpcError(err?.message ?? "unknown", this.config.rpcUrl);
+          if (lookup === "not_attempted") lookup = "failed";
+          if (consecutiveErrors >= maxConsecutiveErrors) {
+            return outcomeUnknown(
+              `Lost RPC connectivity while waiting for ${ctx} (tx: ${hash}). ` +
+                `Last error: ${lastPollError}. ` +
+                `${fate} — look the hash up before deciding to resubmit.`,
             );
           }
-        } else {
-          lastLedger = latestLedger;
-          unchangedLedgerPolls = 0;
+          currentInterval = Math.min(maxIntervalMs, currentInterval * backoffFactor);
+          continue;
         }
+
+        if (status.status === SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
+          return txSuccess(hash, status.ledger, decodeReturnValue(status));
+        }
+        if (status.status === SorobanRpc.Api.GetTransactionStatus.FAILED) {
+          let detail = "";
+          try {
+            if ("resultXdr" in status && status.resultXdr) {
+              const resultMeta = status.resultXdr;
+              detail = ` Result XDR: ${resultMeta.toString().slice(0, 120)}`;
+            }
+          } catch {
+            // Ignore XDR parse errors in the error path
+          }
+          return txFailure(
+            hash,
+            `Transaction ${hash} was included in a ledger but failed for ${ctx}.${detail} ` +
+              `Review the contract state and your inputs, then try again.`,
+            "tx_failed",
+          );
+        }
+
+        // NOT_FOUND — the transaction has not been included (yet).
+        lookup = "not_found";
+
+        const closeTime = readLatestLedgerCloseTime(status);
+        if (
+          opts.validUntil !== undefined &&
+          closeTime !== undefined &&
+          closeTime > opts.validUntil
+        ) {
+          return (
+            opts.ifNeverApplied ??
+            txFailure(
+              hash,
+              `Transaction ${hash} for ${ctx} expired without being included in a ledger ` +
+                `(valid until ${opts.validUntil}, RPC ledger closed at ${closeTime}). ` +
+                `It was never applied, so it is safe to rebuild and resubmit.`,
+              "tx_expired",
+            )
+          );
+        }
+
+        const latestLedger = readLatestLedger(status);
+        if (latestLedger !== undefined) {
+          if (latestLedger === lastLedger) {
+            unchangedLedgerPolls++;
+            if (unchangedLedgerPolls >= STALE_LEDGER_POLLS) {
+              return txFailure(
+                hash,
+                `The RPC at ${this.config.rpcUrl} has not advanced past ledger ${latestLedger} ` +
+                  `across ${STALE_LEDGER_POLLS} consecutive polls while ${ctx} (tx: ${hash}) was pending. ` +
+                  `Its view of the chain is stale, so this transaction cannot be confirmed here — ` +
+                  `check the hash against another RPC or Stellar Expert before resubmitting.`,
+                "stale_rpc",
+              );
+            }
+          } else {
+            lastLedger = latestLedger;
+            unchangedLedgerPolls = 0;
+          }
+        }
+
+        currentInterval = Math.min(maxIntervalMs, currentInterval * backoffFactor);
       }
 
-      // Advance the backoff interval for the next poll.
-      currentInterval = Math.min(maxIntervalMs, currentInterval * backoffFactor);
-    }
-
-    if (opts.submission === "unknown") {
-      return outcomeUnknown(
-        `Could not determine whether ${ctx} (tx: ${hash}) was submitted: the RPC did not ` +
-          `answer the submission and the hash was not found within ${timeoutMs / 1000}s. ` +
-          `Look the hash up before deciding to resubmit.`,
+      if (opts.submission === "unknown") {
+        return outcomeUnknown(
+          `Could not determine whether ${ctx} (tx: ${hash}) was submitted: the RPC did not ` +
+            `answer the submission and the hash was not found within ${timeoutMs / 1000}s. ` +
+            `Look the hash up before deciding to resubmit.`,
+        );
+      }
+      return txFailure(
+        hash,
+        `Timed out waiting for confirmation of ${ctx} (tx: ${hash}) after ` +
+          `${timeoutMs / 1000}s. The transaction may still confirm — ` +
+          `check Stellar Expert before retrying.`,
+        "timeout",
       );
+    } finally {
+      // Always remove the abort listener so the signal does not hold a
+      // reference to this closure after the poll has settled.
+      signal?.removeEventListener("abort", onAbort);
     }
-    return txFailure(
-      hash,
-      `Timed out waiting for confirmation of ${ctx} (tx: ${hash}) after ` +
-        `${timeoutMs / 1000}s. The transaction may still confirm — ` +
-        `check Stellar Expert before retrying.`,
-      "timeout",
-    );
   }
 
   /**
@@ -1410,7 +1520,7 @@ export class CircleUpClient {
    */
   async waitForTransaction(
     txHash: string,
-    options?: { validUntil?: number; accepted?: boolean },
+    options?: { validUntil?: number; accepted?: boolean; signal?: AbortSignal },
   ): Promise<TxResult> {
     if (typeof txHash !== "string" || !/^[0-9a-f]{64}$/i.test(txHash)) {
       return txFailure(
@@ -1423,6 +1533,7 @@ export class CircleUpClient {
       submission: options?.accepted ? "accepted" : "unknown",
       sendAttempts: 0,
       validUntil: options?.validUntil,
+      signal: options?.signal,
     });
   }
 
