@@ -6,10 +6,22 @@ dotenv.config();
 // and throws a single clear error listing what's missing if any are unset —
 // deliberately before ./db/migrate and ./indexer run so a misconfigured
 // deploy fails on boot instead of partway through migrations or polling.
-import { PORT, SHUTDOWN_GRACE_PERIOD_MS, DB_CONNECT_MAX_RETRIES, DB_CONNECT_BASE_DELAY_MS } from "./config";
+import {
+  PORT,
+  SHUTDOWN_GRACE_PERIOD_MS,
+  DB_CONNECT_MAX_RETRIES,
+  DB_CONNECT_BASE_DELAY_MS,
+  POLLER_ID,
+  POLLER_LEASE_TTL_MS,
+  POLLER_LEASE_RENEW_INTERVAL_MS,
+  FINALITY_MODE,
+  CONFIRMATION_BUFFER_LEDGERS,
+  deploymentIdentity,
+} from "./config";
 import { connectWithRetry, pool, closePool } from "./db/pool";
 import { runMigrations, checkMigrationHealth } from "./db/migrate";
-import { startIndexer, stopIndexer } from "./indexer";
+import { ensureDeploymentIdentity, DeploymentIdentityMismatchError } from "./db/deploymentIdentity";
+import { startIndexer, stopIndexer, releasePollerLease } from "./indexer";
 import { createApp } from "./api";
 import { log } from "./logger";
 import type { Server } from "http";
@@ -113,8 +125,11 @@ class ShutdownCoordinator {
       // 1. Stop the poller first: refuse new ticks and wait for any in-flight
       //    ledger ingest to finish so we never exit mid-transaction.  Pass the
       //    AbortSignal so a stuck RPC call does not block past the grace period.
+      //    Once the poller has drained, release the poller lease so another
+      //    replica can take over immediately instead of waiting for TTL expiry.
       this.phase = "poller";
       await stopIndexer(abortController.signal);
+      await releasePollerLease();
 
       // 2. Stop accepting new HTTP requests.  server.close() prevents new
       //    connections but does not terminate existing keep-alive sockets —
@@ -220,6 +235,45 @@ async function main() {
     console.log(`[circleup-indexer] Schema health: ${health.summary}`);
   }
 
+  // Enforce deployment identity before any cursor is read or advanced.  The
+  // indexer database's circles and checkpoints are derived from a specific
+  // network, factory, reputation contract and token configuration; silently
+  // reusing the database with a different configuration would make the old
+  // cursor appear valid while watching a different source.  On mismatch we
+  // refuse to start the poller and exit non-zero with an actionable message.
+  const identity = deploymentIdentity();
+  try {
+    await ensureDeploymentIdentity(identity);
+  } catch (err) {
+    if (err instanceof DeploymentIdentityMismatchError) {
+      log("fatal", "indexer_stopped", {
+        identityHash: identity.hash,
+        reason: "deployment_identity_mismatch",
+        detail: err.message,
+      }, `[circleup-indexer] DEPLOYMENT IDENTITY MISMATCH — refusing to start. ${err.message}`);
+      console.error(
+        "[circleup-indexer] To intentionally migrate to a new deployment, run the documented " +
+          "reset/reindex procedure (see docs/DEPLOYMENT.md) before restarting.",
+      );
+      process.exit(1);
+    }
+    throw err;
+  }
+
+  // Log the deployment identity and replica/lease settings so operators can
+  // verify that every replica is pointed at the same source and that the
+  // poller lease configuration is consistent across the deployment.
+  console.log(
+    `[circleup-indexer] Deployment identity: ${identity.hash} ` +
+      `(network=${identity.networkPassphrase}, factory=${identity.circleFactoryAddress}, ` +
+      `reputation=${identity.reputationAddress}, usdc=${identity.usdcAddress})`,
+  );
+  console.log(
+    `[circleup-indexer] Poller settings: id=${POLLER_ID}, leaseTtlMs=${POLLER_LEASE_TTL_MS}, ` +
+      `leaseRenewIntervalMs=${POLLER_LEASE_RENEW_INTERVAL_MS}, finalityMode=${FINALITY_MODE}, ` +
+      `confirmationBufferLedgers=${CONFIRMATION_BUFFER_LEDGERS}`,
+  );
+
   // Start REST API — pass the migration health result so the /health endpoint
   // can surface schema drift without re-running the migration scan on every
   // health poll request.
@@ -247,8 +301,14 @@ async function main() {
     void shutdownCoordinator.shutdown("SIGINT");
   });
 
-  // Start event indexer after signal handlers are in place.
-  await startIndexer();
+  // Start event indexer after signal handlers are in place.  Pass the poller
+  // identity and lease settings so horizontally scaled replicas serialize
+  // cursor advancement through a database-backed lease.
+  await startIndexer({
+    pollerId: POLLER_ID,
+    leaseTtlMs: POLLER_LEASE_TTL_MS,
+    leaseRenewIntervalMs: POLLER_LEASE_RENEW_INTERVAL_MS,
+  });
 }
 
 // ── Unhandled error capture ────────────────────────────────────────────────────

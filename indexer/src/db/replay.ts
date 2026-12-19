@@ -41,10 +41,23 @@
  *     and reports a value it cannot determine as `null` plus an entry in
  *     `unknowns`, never as 0.
  *   - Idempotent: calling prepareReplay(N) twice has the same effect as once.
+ *   - Deployment identity: the database records which deployment (network,
+ *     factory, reputation contract, token) its derived state belongs to.  A
+ *     replay refuses to run when the configured identity conflicts with the
+ *     stored one, unless the operator explicitly passes `resetIdentity` (CLI:
+ *     `--reset-identity`), which clears the stored identity so the next
+ *     startup records the new one.  See docs/RUNBOOK.md → "Deployment
+ *     migration".
+ *   - Finality: `indexer_state.last_ledger` is the *finalized* cursor — the
+ *     highest ledger the indexer considers sufficiently confirmed (see
+ *     FINALITY_CONFIRMATION_LEDGERS).  Replay targets are interpreted in the
+ *     same terms: `fromLedger` is the first finalized ledger to re-ingest.
  */
 
 import { pool, withTransaction, closePool } from "./pool";
 import { assertLocalDatabase } from "./dbGuard";
+import { getDeploymentIdentity, describeIdentityMismatch } from "./deploymentIdentity";
+import { FINALITY_CONFIRMATION_LEDGERS } from "../finality";
 import type { PoolClient } from "pg";
 
 /**
@@ -83,6 +96,12 @@ export interface ReplayOptions {
   log?: (msg: string) => void;
   /** Transaction runner; defaults to the shared pool. Injected in tests. */
   transaction?: typeof withTransaction;
+  /**
+   * Explicitly clear the stored deployment identity so the next startup
+   * records the currently configured one.  Required when the configured
+   * identity conflicts with the database's recorded identity.
+   */
+  resetIdentity?: boolean;
 }
 
 export interface ReplayResult {
@@ -191,6 +210,87 @@ export function assertReplayConfirmed(
   }
 }
 
+/**
+ * Thrown when the configured deployment identity conflicts with the identity
+ * recorded in the database and the operator did not pass `resetIdentity`.
+ */
+export class DeploymentIdentityMismatchError extends Error {
+  constructor(readonly detail: string) {
+    super(
+      `[replay] Deployment identity mismatch — refusing to continue.\n${detail}\n` +
+        `If this is an intentional migration to a new deployment, re-run with ` +
+        `--reset-identity (prepareReplay({ resetIdentity: true })). That clears the ` +
+        `stored identity so the next startup records the new one; combine it with a ` +
+        `full replay from ledger 0 so no state from the old deployment survives.`,
+    );
+    this.name = "DeploymentIdentityMismatchError";
+  }
+}
+
+/**
+ * Verify the database's recorded deployment identity against the configured
+ * one.  When `resetIdentity` is true the stored identity is cleared instead
+ * (the next startup records the new one).  Returns a log line describing what
+ * happened, or null when nothing needed doing.
+ */
+async function enforceDeploymentIdentity(
+  client: PoolClient,
+  resetIdentity: boolean,
+  log: (msg: string) => void,
+): Promise<void> {
+  const configured = getDeploymentIdentity();
+  const { rows } = await client.query<{ identity_hash: string | null; identity_json: string | null }>(
+    "SELECT identity_hash, identity_json FROM deployment_identity WHERE id = 1",
+  );
+  const stored = rows[0];
+
+  if (resetIdentity) {
+    if (stored) {
+      await client.query("DELETE FROM deployment_identity WHERE id = 1");
+      log(
+        "[replay] Cleared stored deployment identity (--reset-identity). " +
+          "The next startup will record the currently configured identity.",
+      );
+    } else {
+      log("[replay] --reset-identity given but no deployment identity was stored.");
+    }
+    return;
+  }
+
+  if (!stored) {
+    // No identity recorded yet (fresh database or pre-identity schema): the
+    // next startup will record it.  Nothing to conflict with.
+    log("[replay] No deployment identity recorded yet — nothing to verify.");
+    return;
+  }
+
+  if (stored.identity_hash !== configured.hash) {
+    throw new DeploymentIdentityMismatchError(
+      describeIdentityMismatch(stored.identity_json, configured),
+    );
+  }
+  log(`[replay] Deployment identity verified (${configured.summary}).`);
+}
+
+/**
+ * The cursor value to write for a replay target.  `fromLedger` is the first
+ * finalized ledger to re-ingest; the poller fetches from cursor + 1, so the
+ * cursor is set to fromLedger - 1.  Because `last_ledger` is a *finalized*
+ * cursor (finalized = observed - FINALITY_CONFIRMATION_LEDGERS), a replay
+ * target is likewise interpreted as a finalized ledger: the poller will
+ * re-ingest from `fromLedger` once the chain head reaches
+ * `fromLedger + FINALITY_CONFIRMATION_LEDGERS`.
+ */
+export function finalizedReplayTarget(fromLedger: number): {
+  fromLedger: number;
+  requiredObservedLedger: number;
+} {
+  return {
+    fromLedger,
+    requiredObservedLedger: fromLedger + FINALITY_CONFIRMATION_LEDGERS,
+  };
+}
+
 // ─── Core implementation ──────────────────────────────────────────────────────
 
 /** Whether a table exists, without aborting the surrounding transaction. */
@@ -286,6 +386,7 @@ export async function prepareReplay(opts: ReplayOptions): Promise<ReplayResult> 
     fullWipe = true,
     log = console.log,
     transaction = withTransaction,
+    resetIdentity = false,
   } = opts;
 
   assertValidFromLedger(fromLedger);
@@ -298,6 +399,9 @@ export async function prepareReplay(opts: ReplayOptions): Promise<ReplayResult> 
   log(`[replay] Preparing ${mode} replay from ledger ${fromLedger}...`);
 
   return transaction(async (client) => {
+    // ── 0. Deployment identity ──────────────────────────────────────────────
+    await enforceDeploymentIdentity(client, resetIdentity, log);
+
     // ── 1. Wipe derived tables ──────────────────────────────────────────────
     const rowsRemovedByTable: Partial<Record<string, number>> =
       mode === "full"
@@ -326,15 +430,23 @@ export async function prepareReplay(opts: ReplayOptions): Promise<ReplayResult> 
     // Set to (fromLedger - 1) so the first poll tick fetches events starting
     // at exactly fromLedger.  For a genesis replay (fromLedger = 0), set to 0
     // which the poller treats as "start from START_LEDGER config value".
+    // last_ledger is the finalized cursor, so fromLedger is the first
+    // finalized ledger to re-ingest; the poller resumes once the observed
+    // chain head reaches fromLedger + FINALITY_CONFIRMATION_LEDGERS.
     const newCursor = cursorAfterReplay(fromLedger);
     await client.query(
       "UPDATE indexer_state SET last_ledger = $1, updated_at = NOW() WHERE id = 1",
       [newCursor],
     );
-    log(`[replay] Reset indexer_state.last_ledger to ${newCursor}`);
+    const target = finalizedReplayTarget(fromLedger);
+    log(
+      `[replay] Reset indexer_state.last_ledger (finalized cursor) to ${newCursor}; ` +
+        `re-ingestion of finalized ledger ${fromLedger} begins once the observed head reaches ` +
+        `${target.requiredObservedLedger} (finality buffer ${FINALITY_CONFIRMATION_LEDGERS}).`,
+    );
 
     log(
-      `[replay] Replay prepared — indexer will re-ingest from ledger ${fromLedger} on next poll cycle.`,
+      `[replay] Replay prepared — indexer will re-ingest from finalized ledger ${fromLedger} on next poll cycle.`,
     );
 
     return {
@@ -358,6 +470,12 @@ export interface FailedEventRetryOptions {
   confirm?: string;
   log?: (msg: string) => void;
   transaction?: typeof withTransaction;
+  /**
+   * Explicitly clear the stored deployment identity so the next startup
+   * records the currently configured one.  Required when the configured
+   * identity conflicts with the database's recorded identity.
+   */
+  resetIdentity?: boolean;
 }
 
 // ─── Quarantined failed events (stable identity replay) ───────────────────────
@@ -700,6 +818,9 @@ export async function prepareFailedEventRetry(
   }
 
   return transaction(async (client) => {
+    // ── 0. Deployment identity ──────────────────────────────────────────────
+    await enforceDeploymentIdentity(client, resetIdentity, log);
+
     const [state] = (
       await client.query<{ last_ledger: string }>(
         "SELECT last_ledger FROM indexer_state WHERE id = 1 FOR UPDATE",
@@ -746,9 +867,12 @@ export async function prepareFailedEventRetry(
       "UPDATE indexer_state SET last_ledger = $1, updated_at = NOW() WHERE id = 1",
       [newCursor],
     );
+    const target = finalizedReplayTarget(fromLedger);
     log(
-      `[replay] Rewound indexer_state.last_ledger ${previousCursor} → ${newCursor}; ` +
-        `${openFailures} open failure(s) will be retried. No rows were deleted.`,
+      `[replay] Rewound indexer_state.last_ledger (finalized cursor) ${previousCursor} → ${newCursor}; ` +
+        `${openFailures} open failure(s) will be retried once the observed head reaches ` +
+        `${target.requiredObservedLedger} (finality buffer ${FINALITY_CONFIRMATION_LEDGERS}). ` +
+        `No rows were deleted.`,
     );
     return { fromLedger, openFailures, previousCursor, newCursor };
   });
@@ -1201,24 +1325,38 @@ export function formatPreflightReport(p: ReplayPreflightResult): string[] {
 // ─── CLI entry point ──────────────────────────────────────────────────────────
 //
 // Run directly: npx ts-node src/db/replay.ts --from=<ledger> [--partial | --retry-failed]
-//               [--dry-run] [--confirm=<token>] [--json]
+//               [--dry-run] [--confirm=<token>] [--reset-identity] [--json]
 //
 // Flags:
 //   --from=<n>         Ledger number to replay from (0 = genesis).  The last
 //                      occurrence wins, so `npm run replay:dry-run -- --from=N`
 //                      overrides the script's default --from=0.  Optional with
 //                      --retry-failed (defaults to the oldest open failure).
+//                      Interpreted as a *finalized* ledger: the poller resumes
+//                      once the observed head reaches
+//                      fromLedger + FINALITY_CONFIRMATION_LEDGERS.
 //   --partial          Keep rows from ledgers < fromLedger in derived tables.
 //   --retry-failed     Non-destructive: only rewind the cursor so failed
 //                      events are re-attempted.
 //   --dry-run          Print the impact report without touching the database.
 //   --confirm=<token>  Execute without prompting (automation).  Must equal the
 //                      token printed by the preflight for this exact plan.
+//   --reset-identity   Intentional deployment migration: clear the stored
+//                      deployment identity so the next startup records the
+//                      currently configured one.  Combine with --from=0 to
+//                      discard all state from the old deployment.
 //   --json             Print the preflight report as JSON.
 //
 // Without --confirm the CLI prompts on an interactive terminal and refuses to
 // run on a non-interactive one.  A cancelled or mismatched confirmation exits
 // with code 2 and changes nothing.
+//
+// Deployment migration procedure (docs/RUNBOOK.md → "Deployment migration"):
+//   1. Stop the indexer.
+//   2. Take a pg_dump backup.
+//   3. Run `npm run replay:dry-run -- --from=0 --reset-identity` to review.
+//   4. Run `npm run replay -- --from=0 --reset-identity --confirm=replay-full-from-0`.
+//   5. Start the indexer; it records the new deployment identity on startup.
 
 if (require.main === module) {
   (async () => {
@@ -1395,14 +1533,24 @@ if (require.main === module) {
         const result = await prepareFailedEventRetry({
           fromLedger: preflight.fromLedger,
           confirm,
+          resetIdentity,
         });
         console.log(`[replay] Done. Open failures to retry: ${result.openFailures}`);
       } else {
-        const result = await prepareReplay({ fromLedger, fullWipe: !partial, confirm });
+        const result = await prepareReplay({
+          fromLedger,
+          fullWipe: !partial,
+          confirm,
+          resetIdentity,
+        });
         console.log(`[replay] Done. Events cleared: ${result.eventsCleared}`);
       }
       return finish(0);
     } catch (err) {
+      if (err instanceof DeploymentIdentityMismatchError) {
+        console.error(err.message);
+        return finish(3);
+      }
       console.error("[replay] Error:", err);
       return finish(1);
     }

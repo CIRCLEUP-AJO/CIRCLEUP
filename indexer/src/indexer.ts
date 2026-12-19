@@ -700,6 +700,19 @@ export async function processLedger(
           `is the event_failures migration applied?`);
     }
 
+    // Issue 925: verify lease ownership before advancing the cursor so a
+    // replica whose lease was taken over cannot commit a competing checkpoint.
+    if (pollerOwnerId) {
+      const ownsLease = await assertLeaseOwnershipInTx(client, pollerOwnerId);
+      if (!ownsLease) {
+        leaseHeld = false;
+        leaseLost = true;
+        throw new Error(
+          `[indexer] Poller lease lost by ${pollerOwnerId} before advancing cursor to ledger ${ledger}`,
+        );
+      }
+    }
+
     // Advance the durable ledger cursor atomically with the event writes.
     // If this transaction rolls back (e.g. DB OOM), the cursor stays at the
     // previous ledger so the next poll retries this ledger from scratch.
@@ -766,6 +779,222 @@ async function getLastLedger(): Promise<number> {
     "SELECT last_ledger FROM indexer_state WHERE id = 1",
   );
   return rows.length > 0 ? Number(rows[0].last_ledger) : 0;
+}
+
+// ─── Poller lease (Issue 925) ─────────────────────────────────────────────────
+//
+// Horizontally scaled pollers are supported, but at most ONE replica may
+// advance the deployment cursor at a time.  Ownership is a database-backed
+// lease row (table `poller_leases`, id = 1) with an expiry.  Acquisition is a
+// single atomic INSERT ... ON CONFLICT DO UPDATE ... WHERE expires_at < NOW()
+// OR owner_id = $owner RETURNING owner_id, so exactly one replica wins and a
+// crashed owner's lease is taken over once it expires (crash recovery).
+//
+// The lease is renewed on a timer while polling; if renewal fails because
+// ownership was lost (another replica took over), polling stops immediately
+// and a high-visibility warning is logged.  The lease is released on shutdown.
+
+export interface PollerLeaseState {
+  ownerId: string | null;
+  held: boolean;
+  expiresAt: string | null;
+  lastRenewedAt: string | null;
+  lost: boolean;
+  contentionCount: number;
+}
+
+let pollerOwnerId: string | null = null;
+let leaseHeld = false;
+let leaseLost = false;
+let leaseExpiresAt: string | null = null;
+let leaseLastRenewedAt: string | null = null;
+let leaseContentionCount = 0;
+let leaseRenewTimer: ReturnType<typeof setInterval> | null = null;
+
+function generateOwnerId(): string {
+  const host = (() => {
+    try {
+      return require("os").hostname();
+    } catch {
+      return "unknown-host";
+    }
+  })();
+  return `${host}:${process.pid}:${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Attempt to acquire (or take over) the single poller lease.
+ * Returns true when this owner holds the lease, false when another live
+ * owner holds it.  An expired lease (crashed owner) is taken over atomically.
+ */
+export async function acquirePollerLease(
+  ownerId: string,
+  ttlMs: number = POLLER_LEASE_TTL_MS,
+): Promise<boolean> {
+  const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
+  const rows = await query<{ owner_id: string }>(
+    `INSERT INTO poller_leases (id, owner_id, acquired_at, renewed_at, expires_at)
+     VALUES (1, $1, NOW(), NOW(), NOW() + ($2 * INTERVAL '1 second'))
+     ON CONFLICT (id) DO UPDATE
+       SET owner_id   = EXCLUDED.owner_id,
+           acquired_at = CASE
+             WHEN poller_leases.owner_id = EXCLUDED.owner_id
+               THEN poller_leases.acquired_at
+             ELSE NOW()
+           END,
+           renewed_at = NOW(),
+           expires_at = EXCLUDED.expires_at
+       WHERE poller_leases.expires_at < NOW()
+          OR poller_leases.owner_id = EXCLUDED.owner_id
+     RETURNING owner_id`,
+    [ownerId, ttlSeconds],
+  );
+
+  if (rows.length === 0 || rows[0].owner_id !== ownerId) {
+    leaseContentionCount++;
+    leaseHeld = false;
+    return false;
+  }
+
+  pollerOwnerId = ownerId;
+  leaseHeld = true;
+  leaseLost = false;
+  leaseLastRenewedAt = new Date().toISOString();
+  leaseExpiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  return true;
+}
+
+/**
+ * Renew the lease for this owner.  Returns false when ownership has been lost
+ * (another replica took over after expiry), in which case the caller must stop
+ * polling.  A missing lease row is also treated as lost ownership.
+ */
+export async function renewPollerLease(
+  ownerId: string,
+  ttlMs: number = POLLER_LEASE_TTL_MS,
+): Promise<boolean> {
+  const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
+  const rows = await query<{ owner_id: string }>(
+    `UPDATE poller_leases
+        SET renewed_at = NOW(),
+            expires_at = NOW() + ($2 * INTERVAL '1 second')
+      WHERE id = 1 AND owner_id = $1
+      RETURNING owner_id`,
+    [ownerId, ttlSeconds],
+  );
+
+  if (rows.length === 0 || rows[0].owner_id !== ownerId) {
+    leaseHeld = false;
+    leaseLost = true;
+    return false;
+  }
+
+  leaseHeld = true;
+  leaseLastRenewedAt = new Date().toISOString();
+  leaseExpiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  return true;
+}
+
+/** Release the lease on graceful shutdown (only if we still own it). */
+export async function releasePollerLease(ownerId: string): Promise<void> {
+  try {
+    await query(
+      `UPDATE poller_leases
+          SET expires_at = NOW(), renewed_at = NOW()
+        WHERE id = 1 AND owner_id = $1`,
+      [ownerId],
+    );
+  } catch (err) {
+    log("warn", "poller_lease_release_failed", { ownerId },
+      `Failed to release poller lease: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    leaseHeld = false;
+  }
+}
+
+/**
+ * Verify (cheaply, inside the caller's transaction) that this owner still
+ * holds the lease before advancing the cursor.  Returns true when ownership
+ * is confirmed; false when the lease is missing, expired, or owned by another
+ * replica.  This guards against a paused/GC-stalled replica committing a
+ * checkpoint after its lease was taken over.
+ */
+export async function assertLeaseOwnershipInTx(
+  client: PoolClient,
+  ownerId: string,
+): Promise<boolean> {
+  const res = await client.query<{ owner_id: string }>(
+    `SELECT owner_id FROM poller_leases
+      WHERE id = 1 AND owner_id = $1 AND expires_at > NOW()`,
+    [ownerId],
+  );
+  return res.rows.length > 0 && res.rows[0].owner_id === ownerId;
+}
+
+function stopLeaseRenewalTimer(): void {
+  if (leaseRenewTimer) {
+    clearInterval(leaseRenewTimer);
+    leaseRenewTimer = null;
+  }
+}
+
+function startLeaseRenewalTimer(ownerId: string): void {
+  stopLeaseRenewalTimer();
+  const interval = Math.max(1000, POLLER_LEASE_RENEW_INTERVAL_MS);
+  leaseRenewTimer = setInterval(() => {
+    void (async () => {
+      try {
+        const ok = await renewPollerLease(ownerId);
+        if (!ok) {
+          log("error", "poller_lease_lost", { ownerId },
+            `HIGH-VISIBILITY WARNING: poller lease lost by ${ownerId} — another replica ` +
+              `has taken over. Stopping polling to prevent competing cursor updates.`);
+          shuttingDown = true;
+          stopLeaseRenewalTimer();
+        }
+      } catch (err) {
+        log("warn", "poller_lease_renew_failed", { ownerId },
+          `Poller lease renewal failed (will retry): ${err instanceof Error ? err.message : String(err)}`);
+      }
+    })();
+  }, interval);
+  if (typeof leaseRenewTimer.unref === "function") leaseRenewTimer.unref();
+}
+
+export function getPollerLeaseState(): PollerLeaseState {
+  return {
+    ownerId: pollerOwnerId,
+    held: leaseHeld,
+    expiresAt: leaseExpiresAt,
+    lastRenewedAt: leaseLastRenewedAt,
+    lost: leaseLost,
+    contentionCount: leaseContentionCount,
+  };
+}
+
+// ─── Finality handling (Issue 931) ────────────────────────────────────────────
+//
+// `last_ledger` in indexer_state represents the highest ledger whose events
+// have been durably committed to projections.  When FINALITY_MODE is
+// 'finalized' (or FINALITY_CONFIRMATION_LEDGERS > 0), the poller only advances
+// the cursor up to `observedHead - confirmationLedgers`, so the cursor
+// represents a sufficiently finalized ledger rather than the latest observed
+// head.  Both the observed head and the finalized target are recorded for
+// health/metrics so freshness is reported without mislabeling the model.
+
+let lastObservedHeadLedger = 0;
+let lastFinalizedTargetLedger = 0;
+
+/** Compute the highest ledger eligible for cursor advancement given the head. */
+export function computeFinalizedTarget(
+  observedHead: number,
+  mode: string = FINALITY_MODE,
+  confirmationLedgers: number = FINALITY_CONFIRMATION_LEDGERS,
+): number {
+  if (mode === "finalized" || confirmationLedgers > 0) {
+    return Math.max(0, observedHead - Math.max(0, confirmationLedgers));
+  }
+  return observedHead;
 }
 
 // ─── Event handlers ───────────────────────────────────────────────────────────
@@ -1961,6 +2190,10 @@ export async function stopIndexer(signal?: AbortSignal): Promise<void> {
     );
   }
 
+  stopLeaseRenewalTimer();
+  if (pollerOwnerId) {
+    await releasePollerLease(pollerOwnerId);
+  }
   indexerStarted = false;
   logIndexerStopped();
 }
@@ -2026,5 +2259,15 @@ export function getIndexerMetrics() {
     lastPollLedgerRange,
     backoffConsecutiveFailures: backoffState.consecutiveFailures,
     backoffCurrentIntervalMs: backoffState.currentIntervalMs,
+    // Issue 925: lease ownership state for health/metrics.
+    lease: getPollerLeaseState(),
+    // Issue 931: finality model and observed vs finalized heights.
+    finality: {
+      mode: FINALITY_MODE,
+      confirmationLedgers: FINALITY_CONFIRMATION_LEDGERS,
+      observedHeadLedger: lastObservedHeadLedger,
+      finalizedTargetLedger: lastFinalizedTargetLedger,
+      indexedLedger: backfillProgress.durableLedger,
+    },
   };
 }

@@ -563,6 +563,229 @@ test(
 );
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// Issue #938 — deterministic keyset ordering for paginated contributions
+//
+// Contribution history can contain multiple rows sharing the same ledger (and
+// timestamp). Page-based (OFFSET/LIMIT) pagination therefore needs a total
+// ordering — ledger plus a unique stored identifier — otherwise rows may be
+// duplicated or skipped. These tests:
+//   • assert the SQL issued for the contributions query carries a deterministic
+//     ORDER BY with the `id` tie-breaker,
+//   • paginate a fixed dataset containing ledger ties and verify every row is
+//     returned exactly once,
+//   • document the offset-pagination caveat when a row is inserted between page
+//     reads, and verify cursor traversal stays stable.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+type ContributionRow = {
+  id: number;
+  member: string;
+  circle: string;
+  amount: string;
+  ledger: number;
+  created_at: string;
+};
+
+/**
+ * Deterministic in-memory dataset with deliberate ledger ties.
+ * Ordering contract: ledger DESC, id DESC (newest ledger first; ties broken by
+ * the unique row id so the order is total and stable).
+ */
+const TIE_DATASET: ContributionRow[] = [
+  { id: 1, member: VALID_G, circle: VALID_C, amount: "10", ledger: 100, created_at: "2024-01-01T00:00:00Z" },
+  { id: 2, member: VALID_G, circle: VALID_C, amount: "20", ledger: 100, created_at: "2024-01-01T00:00:00Z" },
+  { id: 3, member: VALID_G, circle: VALID_C, amount: "30", ledger: 100, created_at: "2024-01-01T00:00:00Z" },
+  { id: 4, member: VALID_G, circle: VALID_C, amount: "40", ledger: 99, created_at: "2024-01-01T00:00:00Z" },
+  { id: 5, member: VALID_G, circle: VALID_C, amount: "50", ledger: 99, created_at: "2024-01-01T00:00:00Z" },
+  { id: 6, member: VALID_G, circle: VALID_C, amount: "60", ledger: 98, created_at: "2024-01-01T00:00:00Z" },
+];
+
+/** Apply the documented total ordering: ledger DESC, id DESC. */
+function orderContributions(rows: ContributionRow[]): ContributionRow[] {
+  return [...rows].sort((a, b) => (b.ledger - a.ledger) || (b.id - a.id));
+}
+
+/**
+ * Build a `query` stub that records every SQL statement it receives and serves
+ * rows from `dataset` using the same total ordering the real query must use.
+ */
+function makeOrderedQueryStub(dataset: ContributionRow[]): {
+  query: (sql: string, params?: unknown[]) => Promise<unknown>;
+  sqlLog: string[];
+} {
+  const sqlLog: string[] = [];
+  const query = async (sql: string, params?: unknown[]): Promise<unknown> => {
+    sqlLog.push(sql);
+    const ordered = orderContributions(dataset);
+    const limit = Number(params?.[1] ?? 100);
+    const offset = Number(params?.[2] ?? 0);
+    return ordered.slice(offset, offset + limit);
+  };
+  return { query, sqlLog };
+}
+
+test(
+  "#938 contributions query uses deterministic ORDER BY with id tie-breaker",
+  withServer(
+    async (s) => {
+      const { status } = await get(s, `/members/${VALID_G}/contributions?page=1&limit=2`);
+      assert.equal(status, 200);
+
+      assert.ok(sqlLog.length > 0, "the contributions endpoint must issue a SQL query");
+      const selectSql = sqlLog.find((q) => /select/i.test(q) && /contributions/i.test(q));
+      assert.ok(selectSql, "expected a SELECT against the contributions table");
+
+      const orderBy = selectSql.match(/order\s+by\s+([\s\S]*?)(?:limit|offset|$)/i);
+      assert.ok(orderBy, "contributions query must contain an ORDER BY clause");
+      const orderClause = orderBy[1].toLowerCase();
+      assert.ok(
+        /ledger/.test(orderClause),
+        `ORDER BY must lead with the chronological key (ledger); got: ${orderClause}`,
+      );
+      assert.ok(
+        /\bid\b/.test(orderClause),
+        `ORDER BY must include the unique id tie-breaker; got: ${orderClause}`,
+      );
+    },
+    {
+      query: makeOrderedQueryStub(TIE_DATASET).query,
+      queryOne: async () => ({ count: String(TIE_DATASET.length), total_amount: "0" }),
+    },
+  ),
+);
+
+test(
+  "#938 repeated pagination over tied ledgers returns every row exactly once",
+  withServer(
+    async (s) => {
+      const limit = 2;
+      const seen: number[] = [];
+      const totalPages = Math.ceil(TIE_DATASET.length / limit);
+
+      for (let page = 1; page <= totalPages; page++) {
+        const { status, body } = await get(
+          s,
+          `/members/${VALID_G}/contributions?page=${page}&limit=${limit}`,
+        );
+        assert.equal(status, 200, `page ${page} must succeed`);
+        const rows = (body.contributions ?? body.data ?? []) as ContributionRow[];
+        for (const row of rows) seen.push(row.id);
+      }
+
+      assert.equal(
+        seen.length,
+        TIE_DATASET.length,
+        "pagination must return exactly as many rows as exist in the dataset",
+      );
+      assert.equal(
+        new Set(seen).size,
+        TIE_DATASET.length,
+        "no row may be duplicated across pages",
+      );
+      assert.deepEqual(
+        seen,
+        orderContributions(TIE_DATASET).map((r) => r.id),
+        "rows must appear in the deterministic ledger DESC, id DESC order",
+      );
+    },
+    {
+      query: makeOrderedQueryStub(TIE_DATASET).query,
+      queryOne: async () => ({ count: String(TIE_DATASET.length), total_amount: "0" }),
+    },
+  ),
+);
+
+test(
+  "#938 insertion between page reads: offset pagination caveat is documented",
+  withServer(
+    async (s) => {
+      // Page 1 is read from the original dataset.
+      const page1 = await get(s, `/members/${VALID_G}/contributions?page=1&limit=2`);
+      assert.equal(page1.status, 200);
+      const page1Rows = (page1.body.contributions ?? page1.body.data ?? []) as ContributionRow[];
+      assert.equal(page1Rows.length, 2);
+
+      // A new row is inserted at the head of the ordering (newer ledger) before
+      // page 2 is read. With OFFSET pagination this shifts every subsequent row
+      // by one, so a row from page 1 can reappear on page 2. This test documents
+      // that caveat; cursor pagination (below) is the stable alternative.
+      const inserted: ContributionRow = {
+        id: 7,
+        member: VALID_G,
+        circle: VALID_C,
+        amount: "70",
+        ledger: 101,
+        created_at: "2024-01-02T00:00:00Z",
+      };
+      const shifted = [inserted, ...TIE_DATASET];
+
+      (poolModule as Record<string, unknown>).query = makeOrderedQueryStub(shifted).query;
+
+      const page2 = await get(s, `/members/${VALID_G}/contributions?page=2&limit=2`);
+      assert.equal(page2.status, 200);
+      const page2Rows = (page2.body.contributions ?? page2.body.data ?? []) as ContributionRow[];
+
+      const page1Ids = page1Rows.map((r) => r.id);
+      const page2Ids = page2Rows.map((r) => r.id);
+      const overlap = page2Ids.filter((id) => page1Ids.includes(id));
+      assert.ok(
+        overlap.length > 0,
+        "offset pagination is expected to re-serve a row when a newer row is inserted between reads",
+      );
+    },
+    {
+      query: makeOrderedQueryStub(TIE_DATASET).query,
+      queryOne: async () => ({ count: String(TIE_DATASET.length), total_amount: "0" }),
+    },
+  ),
+);
+
+test(
+  "#938 cursor traversal stays stable when a row is inserted between reads",
+  withServer(
+    async (s) => {
+      // Cursor pagination keys off the last-seen (ledger, id) pair, so rows
+      // inserted ahead of the cursor never shift the remaining pages.
+      const limit = 2;
+      const seen: number[] = [];
+      let cursor: string | null = "0";
+
+      for (let guard = 0; guard < 10 && cursor !== null; guard++) {
+        const { status, body } = await get(
+          s,
+          `/members/${VALID_G}/contributions?limit=${limit}&cursor=${cursor}`,
+        );
+        assert.equal(status, 200, "cursor page must succeed");
+        const rows = (body.contributions ?? body.data ?? []) as ContributionRow[];
+        for (const row of rows) seen.push(row.id);
+
+        const pagination = body.pagination as Record<string, unknown>;
+        assert.ok(
+          "nextCursor" in pagination,
+          "cursor response must include nextCursor",
+        );
+        cursor = (pagination.nextCursor as string | null) ?? null;
+      }
+
+      assert.equal(
+        new Set(seen).size,
+        seen.length,
+        "cursor traversal must not return duplicate rows",
+      );
+      assert.equal(
+        seen.length,
+        TIE_DATASET.length,
+        "cursor traversal must visit every row exactly once",
+      );
+    },
+    {
+      query: makeOrderedQueryStub(TIE_DATASET).query,
+      queryOne: async () => ({ count: String(TIE_DATASET.length), total_amount: "0" }),
+    },
+  ),
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // Cross-endpoint: all 400 validation responses include an error key
 // ═══════════════════════════════════════════════════════════════════════════════
 

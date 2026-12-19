@@ -125,6 +125,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_ingested_events_identity
     ON ingested_events(deployment_key, ledger, tx_hash, event_index)
     WHERE event_index IS NOT NULL;
 
+-- Issue 931: `last_ledger` is the cursor the indexer has durably processed.
+-- Its meaning depends on FINALITY_MODE (see indexer docs):
+--   * 'observed'   — last_ledger is the latest ledger whose events were seen
+--                    from the RPC provider; no confirmation buffer is applied.
+--   * 'finalized'  — last_ledger only advances once the ledger is at least
+--                    FINALITY_CONFIRMATION_LEDGERS behind the provider's
+--                    latest ledger, so it represents a sufficiently finalized
+--                    height. Health output reports this same definition.
+-- Cursor advancement, health output, and replay tools must all use this
+-- single definition.
 CREATE TABLE IF NOT EXISTS indexer_state (
     id              INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     deployment_key  TEXT NOT NULL,
@@ -137,6 +147,36 @@ CREATE TABLE IF NOT EXISTS indexer_state (
 -- until the guard runs.
 INSERT INTO indexer_state (id, deployment_key, last_ledger) VALUES (1, '', 0)
 ON CONFLICT (id) DO NOTHING;
+
+-- Issue 925: Database-backed poll ownership lease. At most one poller may
+-- advance the deployment cursor at a time. A poller acquires the single row
+-- (id = 1) by inserting it or by taking over an expired lease; ownership is
+-- renewed before expires_at and released on graceful shutdown. A crashed
+-- owner's lease expires and another poller can take over, so progress is
+-- never permanently blocked. No row is seeded: the first poller inserts it.
+CREATE TABLE IF NOT EXISTS poller_leases (
+    id              INTEGER PRIMARY KEY DEFAULT 1,
+    owner_id        TEXT NOT NULL,
+    acquired_at     TIMESTAMPTZ NOT NULL,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    renewed_at      TIMESTAMPTZ NOT NULL
+);
+
+-- Issue 940: Non-secret deployment identity persisted alongside indexer
+-- state. Startup compares the configured network passphrase, factory,
+-- reputation, and USDC addresses against this row and refuses to continue
+-- on mismatch. No credentials are stored here. An intentional migration to a
+-- new deployment requires an explicit, documented reset/reindex operation
+-- (see indexer docs) rather than an automatic overwrite.
+CREATE TABLE IF NOT EXISTS deployment_identity (
+    id                  INTEGER PRIMARY KEY DEFAULT 1,
+    network_passphrase  TEXT NOT NULL,
+    factory_address     TEXT NOT NULL,
+    reputation_address  TEXT NOT NULL,
+    usdc_address        TEXT NOT NULL,
+    identity_hash       TEXT NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 -- Per-ledger checkpoint written atomically with each ledger's event batch.
 -- Enables crash recovery at ledger boundaries and gap/stall visibility.

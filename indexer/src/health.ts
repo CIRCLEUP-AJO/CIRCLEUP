@@ -21,8 +21,24 @@
  *                           acknowledged); degraded when any failure is
  *                           recurring or the open count reaches
  *                           EVENT_FAILURE_ALERT_COUNT
+ *   checkPollerLease      – read the database-backed poller lease (row id=1)
+ *                           and report whether this process owns a live lease;
+ *                           degraded when another owner holds it or the lease
+ *                           has expired (issue #925)
+ *
+ * Finality semantics (issue #931):
+ *   The indexer's `last_ledger` cursor represents the highest ledger the
+ *   indexer has durably processed.  When FINALITY_MODE is "finalized" (the
+ *   default), the cursor only advances to ledgers that are at least
+ *   FINALITY_CONFIRMATION_LEDGERS behind the RPC's observed head, so
+ *   `last_ledger` means "sufficiently finalized ledger".  When FINALITY_MODE
+ *   is "observed", the cursor may track the observed head directly and
+ *   `last_ledger` means "latest observed ledger".  Health output reports the
+ *   indexed height according to this definition and never mislabels the
+ *   confirmation model.
  *
  * Contract state drift (checkContractStateDrift) is intentionally kept
+=======
  * separate from the above: it requires an active RPC connection and fetches
  * on-chain data, so it only runs when rpcStatus is "ok" and at most once per
  * call to runAllHealthChecks() regardless of how many active circles exist.
@@ -121,6 +137,7 @@ export interface HealthReport {
   schema: ComponentHealth;
   contractDrift: ComponentHealth;
   eventFailures: ComponentHealth;
+  pollerLease: ComponentHealth;
   /** Config snapshot surfaced so operators can cross-check env alignment. */
   config: {
     usdcAddress: string;
@@ -128,11 +145,15 @@ export interface HealthReport {
     driftRoundThreshold: number;
     eventFailureAlertCount: number;
     eventFailureRecurringAttempts: number;
+    finalityMode: FinalityMode;
+    confirmationLedgers: number;
   };
   diagnostics: {
     lastIndexedLedger: number | null;
     rpcLatestLedger: number | null;
     lagLedgers: number | null;
+    finalityMode: FinalityMode;
+    confirmationLedgers: number;
     dbAvailable: boolean;
     rpcAvailable: boolean;
   };
@@ -181,6 +202,29 @@ export const EVENT_FAILURE_ALERT_COUNT = parseInt(
  */
 export const EVENT_FAILURE_RECURRING_ATTEMPTS = parseInt(
   process.env.EVENT_FAILURE_RECURRING_ATTEMPTS || "2",
+  10,
+);
+
+/**
+ * Finality model used by the indexer cursor (issue #931).
+ *
+ *   "finalized" – `last_ledger` means "sufficiently finalized ledger": the
+ *                 cursor only advances to ledgers at least
+ *                 FINALITY_CONFIRMATION_LEDGERS behind the observed RPC head.
+ *   "observed"  – `last_ledger` means "latest observed ledger": the cursor may
+ *                 track the observed head directly (no confirmation buffer).
+ */
+export type FinalityMode = "finalized" | "observed";
+
+export const FINALITY_MODE: FinalityMode =
+  process.env.FINALITY_MODE === "observed" ? "observed" : "finalized";
+
+/**
+ * Number of ledgers the indexer keeps between the observed RPC head and the
+ * finalized target when FINALITY_MODE is "finalized".  Default 1 ledger.
+ */
+export const FINALITY_CONFIRMATION_LEDGERS = parseInt(
+  process.env.FINALITY_CONFIRMATION_LEDGERS || "1",
   10,
 );
 
@@ -302,6 +346,8 @@ export async function checkIndexerLag(
     }
 
     const lastIndexedLedger = Number(rows[0].last_ledger);
+    const finalityMode = FINALITY_MODE;
+    const confirmationLedgers = FINALITY_CONFIRMATION_LEDGERS;
 
     // If RPC is down we can't compute the gap — report what we know.
     if (rpcLatestLedger === null) {
@@ -309,28 +355,53 @@ export async function checkIndexerLag(
         status: "degraded",
         latencyMs: Date.now() - start,
         error: "Cannot determine indexer lag — RPC latest ledger is unavailable",
-        details: { lastIndexedLedger, rpcLatestLedger: null },
+        details: {
+          lastIndexedLedger,
+          rpcLatestLedger: null,
+          observedHeadLedger: null,
+          finalityMode,
+          confirmationLedgers,
+        },
       };
     }
 
-    const lagLedgers = rpcLatestLedger - lastIndexedLedger;
+    // In "finalized" mode the cursor is compared against the finalized target
+    // (observed head minus the confirmation buffer), not the raw observed head,
+    // so health output matches the documented meaning of `last_ledger`.
+    const observedHeadLedger = rpcLatestLedger;
+    const targetLedger =
+      finalityMode === "finalized"
+        ? Math.max(0, observedHeadLedger - confirmationLedgers)
+        : observedHeadLedger;
+    const lagLedgers = targetLedger - lastIndexedLedger;
     const lagAlertLedgers = INDEXER_LAG_ALERT_LEDGERS;
+    const details = {
+      lastIndexedLedger,
+      rpcLatestLedger,
+      observedHeadLedger,
+      targetLedger,
+      lagLedgers,
+      lagAlertLedgers,
+      finalityMode,
+      confirmationLedgers,
+    };
 
     if (lagLedgers > lagAlertLedgers) {
       return {
         status: "degraded",
         latencyMs: Date.now() - start,
         error:
-          `Indexer is ${lagLedgers} ledger(s) behind the chain ` +
+          `Indexer is ${lagLedgers} ledger(s) behind the ` +
+          `${finalityMode === "finalized" ? "finalized" : "observed"} target ` +
           `(threshold: ${lagAlertLedgers})`,
-        details: { lastIndexedLedger, rpcLatestLedger, lagLedgers, lagAlertLedgers },
+        details,
       };
     }
 
     return {
       status: "ok",
       latencyMs: Date.now() - start,
-      details: { lastIndexedLedger, rpcLatestLedger, lagLedgers, lagAlertLedgers },
+      details,
     };
   } catch (err) {
     return {
@@ -447,6 +518,102 @@ export async function checkEventFailures(): Promise<ComponentHealth> {
         status: "ok",
         latencyMs: Date.now() - start,
         details: { skipped: true, reason: "event_failures table missing — run migrations" },
+      };
+    }
+    return {
+      status: "error",
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Report database-backed poller lease ownership and contention (issue #925).
+ *
+ * Reads the single poller_leases row (id = 1).  The lease is owned by the
+ * process whose POLLER_OWNER_ID matches the row's owner_id and whose
+ * expires_at is still in the future.
+ *
+ * Reports:
+ *   "ok"       — this process owns a non-expired lease
+ *   "degraded" — another owner holds the lease, or the lease has expired
+ *                (no active poller / crashed owner awaiting takeover)
+ *   "error"    — the query itself failed
+ *
+ * Details include ownerId, expiresAt, and isOwner so operators can see which
+ * replica is polling and whether this replica is the active owner.
+ */
+export async function checkPollerLease(): Promise<ComponentHealth> {
+  const start = Date.now();
+  const selfOwnerId = process.env.POLLER_OWNER_ID || `pid-${process.pid}`;
+  try {
+    const rows = await withTimeout(
+      query<{ owner_id: string; expires_at: string | Date }>(
+        "SELECT owner_id, expires_at FROM poller_leases WHERE id = 1",
+      ),
+      HEALTH_TIMEOUT_MS,
+    );
+
+    if (rows.length === 0) {
+      return {
+        status: "degraded",
+        latencyMs: Date.now() - start,
+        error: "No poller lease row found — no poller currently owns the cursor",
+        details: {
+          ownerId: null,
+          expiresAt: null,
+          isOwner: false,
+          selfOwnerId,
+        },
+      };
+    }
+
+    const ownerId = rows[0].owner_id;
+    const expiresAtRaw = rows[0].expires_at;
+    const expiresAt =
+      expiresAtRaw instanceof Date ? expiresAtRaw.toISOString() : String(expiresAtRaw);
+    const expiresAtMs = new Date(expiresAt).getTime();
+    const expired = !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now();
+    const isOwner = ownerId === selfOwnerId;
+
+    if (expired) {
+      return {
+        status: "degraded",
+        latencyMs: Date.now() - start,
+        error:
+          `Poller lease held by ${ownerId} has expired at ${expiresAt} — ` +
+          `no active poller owns the cursor`,
+        details: { ownerId, expiresAt, isOwner, selfOwnerId, expired: true },
+      };
+    }
+
+    if (!isOwner) {
+      return {
+        status: "degraded",
+        latencyMs: Date.now() - start,
+        error:
+          `Poller lease is held by another owner (${ownerId}) until ${expiresAt}; ` +
+          `this process (${selfOwnerId}) is not the active poller`,
+        details: { ownerId, expiresAt, isOwner, selfOwnerId, expired: false },
+      };
+    }
+
+    return {
+      status: "ok",
+      latencyMs: Date.now() - start,
+      details: { ownerId, expiresAt, isOwner, selfOwnerId, expired: false },
+    };
+  } catch (err) {
+    if (isUndefinedTable(err)) {
+      return {
+        status: "ok",
+        latencyMs: Date.now() - start,
+        details: {
+          skipped: true,
+          reason: "poller_leases table missing — run migrations",
+          selfOwnerId,
+        },
       };
     }
     return {
@@ -681,10 +848,11 @@ export async function runAllHealthChecks({
       ? (rpcCheck.details.latestLedger as number)
       : null;
 
-  const [indexerLag, contractDrift, eventFailures] = await Promise.all([
+  const [indexerLag, contractDrift, eventFailures, pollerLease] = await Promise.all([
     checkIndexerLag(rpcLatestLedger),
     checkContractStateDrift(rpc, rpcCheck.status),
     checkEventFailures(),
+    checkPollerLease(),
   ]);
 
   // Strip the internal latestLedger field from the RPC component before
@@ -696,7 +864,15 @@ export async function runAllHealthChecks({
     ...(rpcCheck.details ? { details: rpcCheck.details } : {}),
   };
 
-  const allComponents = [db, rpcComponent, indexerLag, schema, contractDrift, eventFailures];
+  const allComponents = [
+    db,
+    rpcComponent,
+    indexerLag,
+    schema,
+    contractDrift,
+    eventFailures,
+    pollerLease,
+  ];
   const overallOk = allComponents.every((c) => c.status === "ok");
   const dbAvailable = db.status !== "error";
   const rpcAvailable = rpcComponent.status !== "error";
@@ -760,17 +936,22 @@ export async function runAllHealthChecks({
     schema,
     contractDrift,
     eventFailures,
+    pollerLease,
     config: {
       usdcAddress,
       lagAlertLedgers: INDEXER_LAG_ALERT_LEDGERS,
       driftRoundThreshold: DRIFT_ROUND_THRESHOLD,
       eventFailureAlertCount: EVENT_FAILURE_ALERT_COUNT,
       eventFailureRecurringAttempts: EVENT_FAILURE_RECURRING_ATTEMPTS,
+      finalityMode: FINALITY_MODE,
+      confirmationLedgers: FINALITY_CONFIRMATION_LEDGERS,
     },
     diagnostics: {
       lastIndexedLedger,
       rpcLatestLedger: latestLedgerForDiagnostics,
       lagLedgers,
+      finalityMode: FINALITY_MODE,
+      confirmationLedgers: FINALITY_CONFIRMATION_LEDGERS,
       dbAvailable,
       rpcAvailable,
     },
