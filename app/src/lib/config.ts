@@ -30,6 +30,95 @@ const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const MAINNET_PASSPHRASE = "Public Global Stellar Network ; September 2015";
 
 /**
+ * Deployment network identity emitted by the deploy scripts alongside the
+ * contract addresses. `network` is the canonical network name and
+ * `passphraseFingerprint` is a non-secret digest of the network passphrase
+ * (never the passphrase itself). When present, the app configuration must
+ * agree with it before any contract address is trusted.
+ */
+export interface DeploymentNetworkIdentity {
+  network: string;
+  passphraseFingerprint: string;
+}
+
+/**
+ * Compute a non-secret fingerprint of a network passphrase so deployment
+ * output can pin the network identity without embedding the passphrase.
+ * Uses a simple deterministic FNV-1a hash — sufficient for identity checks,
+ * never for cryptographic authentication.
+ */
+export function networkPassphraseFingerprint(passphrase: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < passphrase.length; i++) {
+    hash ^= passphrase.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/**
+ * Validate that the configured network passphrase agrees with a deployment
+ * network identity (network name + passphrase fingerprint). Returns one
+ * diagnostic string per conflict, or an empty array when consistent.
+ * Exported for unit testing.
+ */
+export function getDeploymentIdentityConflicts(
+  identity: DeploymentNetworkIdentity | null | undefined,
+  env: Record<string, string | undefined> = process.env as Record<
+    string,
+    string | undefined
+  >,
+): string[] {
+  if (!identity) return [];
+  const conflicts: string[] = [];
+  const passphrase = (env["NEXT_PUBLIC_NETWORK_PASSPHRASE"] ?? "").trim();
+  const network = (identity.network ?? "").trim().toLowerCase();
+  const fingerprint = (identity.passphraseFingerprint ?? "").trim().toLowerCase();
+
+  if (network === "") {
+    conflicts.push(
+      `Deployment network identity is missing a network name; refusing to trust contract addresses.`,
+    );
+  } else if (network !== "testnet" && network !== "mainnet" && network !== "custom") {
+    conflicts.push(
+      `Deployment network identity "${identity.network}" is not a recognised network name (expected "testnet", "mainnet", or "custom").`,
+    );
+  }
+
+  if (fingerprint === "") {
+    conflicts.push(
+      `Deployment network identity is missing a passphrase fingerprint; refusing to trust contract addresses.`,
+    );
+  }
+
+  if (passphrase === "") {
+    conflicts.push(
+      `NEXT_PUBLIC_NETWORK_PASSPHRASE is not set but deployment output declares network "${identity.network}".`,
+    );
+    return conflicts;
+  }
+
+  if (fingerprint !== "" && networkPassphraseFingerprint(passphrase) !== fingerprint) {
+    conflicts.push(
+      `NEXT_PUBLIC_NETWORK_PASSPHRASE does not match the deployment network identity fingerprint ` +
+        `(expected ${fingerprint}). Contract addresses from this deployment cannot be trusted.`,
+    );
+  }
+
+  if (network !== "" && network !== "custom") {
+    const resolved = resolveNetworkName(passphrase);
+    if (resolved !== network) {
+      conflicts.push(
+        `NEXT_PUBLIC_NETWORK_PASSPHRASE resolves to network "${resolved}" but deployment output declares "${identity.network}". ` +
+          `Contract addresses from this deployment cannot be trusted.`,
+      );
+    }
+  }
+
+  return conflicts;
+}
+
+/**
  * Validate environment variables and return a list of missing keys.
  * Exported for unit testing.
  */
@@ -254,6 +343,28 @@ export function getMalformedServiceUrls(
 }
 
 /**
+ * Read the deployment network identity emitted by the deploy scripts, if any.
+ * The identity is supplied via non-secret env vars:
+ *   • NEXT_PUBLIC_DEPLOYMENT_NETWORK            — "testnet" | "mainnet" | "custom"
+ *   • NEXT_PUBLIC_DEPLOYMENT_PASSPHRASE_FINGERPRINT — non-secret digest
+ * Returns `null` when neither is set (e.g. local development without a
+ * deployment output). Exported for unit testing.
+ */
+export function readDeploymentNetworkIdentity(
+  env: Record<string, string | undefined> = process.env as Record<
+    string,
+    string | undefined
+  >,
+): DeploymentNetworkIdentity | null {
+  const network = (env["NEXT_PUBLIC_DEPLOYMENT_NETWORK"] ?? "").trim();
+  const fingerprint = (
+    env["NEXT_PUBLIC_DEPLOYMENT_PASSPHRASE_FINGERPRINT"] ?? ""
+  ).trim();
+  if (network === "" && fingerprint === "") return null;
+  return { network, passphraseFingerprint: fingerprint };
+}
+
+/**
  * Throw an error listing every missing or malformed variable so the problem is
  * immediately obvious in logs / terminal output.
  * Only runs server-side (typeof window === "undefined").
@@ -265,11 +376,15 @@ function assertEnvVars(): void {
   const malformed = getMalformedContractAddresses();
   const malformedUrls = getMalformedServiceUrls();
   const conflicts = getNetworkConflicts();
+  const identityConflicts = getDeploymentIdentityConflicts(
+    readDeploymentNetworkIdentity(),
+  );
   const problems = [
     ...missing.map((k) => `  • ${k} is missing`),
     ...malformed.map((m) => `  • ${m}`),
     ...malformedUrls.map((u) => `  • ${u}`),
     ...conflicts.map((c) => `  • ${c}`),
+    ...identityConflicts.map((c) => `  • ${c}`),
   ];
   if (problems.length === 0) {
     console.log("[CircleUp] Environment validation passed ✓");
@@ -296,14 +411,29 @@ export const NETWORK_PASSPHRASE: string =
   process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE ||
   "Test SDF Network ; September 2015";
 
-export const CIRCLE_FACTORY_ADDRESS: string =
-  process.env.NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS || "";
+/**
+ * Return a configured contract address only when it is a well-formed Soroban
+ * contract ID. A malformed value is never exposed to callers — it degrades to
+ * an empty string so the app treats the contract as unconfigured rather than
+ * issuing mutations against a bogus address.
+ */
+function validatedContractAddress(raw: string | undefined): string {
+  const value = (raw ?? "").trim();
+  if (value === "") return "";
+  return isSorobanContractId(value) ? value : "";
+}
 
-export const REPUTATION_ADDRESS: string =
-  process.env.NEXT_PUBLIC_REPUTATION_ADDRESS || "";
+export const CIRCLE_FACTORY_ADDRESS: string = validatedContractAddress(
+  process.env.NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS,
+);
 
-export const USDC_ADDRESS: string =
-  process.env.NEXT_PUBLIC_USDC_ADDRESS || "";
+export const REPUTATION_ADDRESS: string = validatedContractAddress(
+  process.env.NEXT_PUBLIC_REPUTATION_ADDRESS,
+);
+
+export const USDC_ADDRESS: string = validatedContractAddress(
+  process.env.NEXT_PUBLIC_USDC_ADDRESS,
+);
 
 export const INDEXER_URL: string =
   process.env.NEXT_PUBLIC_INDEXER_URL || "http://localhost:3001";

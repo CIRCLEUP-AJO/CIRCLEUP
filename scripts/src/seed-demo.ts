@@ -55,10 +55,38 @@ dotenv.config({ path: path.join(__dirname, "../../.env") });
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
-const NETWORK = process.env.NETWORK ?? "testnet";
-const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE ?? "Test SDF Network ; September 2015";
-const RPC_URL = process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
-const FRIENDBOT = "https://friendbot.stellar.org";
+// Explicit allowlist of supported demo networks. Anything else (including
+// mainnet / pubnet) is refused — there is no fallback to a production endpoint.
+const DEMO_NETWORKS: Record<string, { passphrase: string; rpcUrl: string; friendbot: string }> = {
+  testnet: {
+    passphrase: "Test SDF Network ; September 2015",
+    rpcUrl: "https://soroban-testnet.stellar.org",
+    friendbot: "https://friendbot.stellar.org",
+  },
+  futurenet: {
+    passphrase: "Test SDF Future Network ; October 2022",
+    rpcUrl: "https://rpc-futurenet.stellar.org",
+    friendbot: "https://friendbot-futurenet.stellar.org",
+  },
+};
+
+const NETWORK = (process.env.NETWORK ?? "testnet").trim().toLowerCase();
+const DEMO_NETWORK = DEMO_NETWORKS[NETWORK];
+if (!DEMO_NETWORK) {
+  throw new Error(
+    `[seed] Refusing to run on unsupported network "${NETWORK}". ` +
+    `Supported demo networks: ${Object.keys(DEMO_NETWORKS).join(", ")}. ` +
+    `Mainnet is never allowed.`,
+  );
+}
+const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE ?? DEMO_NETWORK.passphrase;
+const RPC_URL = process.env.STELLAR_RPC_URL ?? DEMO_NETWORK.rpcUrl;
+const FRIENDBOT = DEMO_NETWORK.friendbot;
+// Optional explicit demo circle identifier to reuse instead of creating a new one.
+const DEMO_CIRCLE_ID = process.env.DEMO_CIRCLE_ID?.trim() || undefined;
+// Explicit confirmation required to run against a demo network.
+const CONFIRM_DEMO_ENV = process.env.CONFIRM_DEMO_ENV === "1" || process.env.CONFIRM_DEMO_ENV === "true";
+=======
 
 // $100 USDC = 1_000_000_000 stroops (7 decimals)
 const ROUND_AMOUNT = 1_000_000_000n; // $100
@@ -178,10 +206,49 @@ async function readContract<T>(
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
+type PlannedAction = {
+  step: string;
+  contract: string;
+  method: string;
+  args: string[];
+  amount?: string;
+};
+
+function printDryRunSummary(
+  deployed: { contracts: { circleFactory: { contractId: string }; reputation: { contractId: string }; usdc: string } },
+  circleAddress: string | undefined,
+  actions: PlannedAction[],
+) {
+  console.log("\n[seed] DRY RUN — planned actions (no signing, no broadcast):");
+  console.log("------------------------------------------------------------");
+  console.log(`Network:        ${NETWORK}`);
+  console.log(`RPC:            ${RPC_URL}`);
+  console.log(`Factory:        ${deployed.contracts.circleFactory.contractId}`);
+  console.log(`Reputation:     ${deployed.contracts.reputation.contractId}`);
+  console.log(`USDC:           ${deployed.contracts.usdc}`);
+  console.log(`Circle:         ${circleAddress ?? "(new circle will be created)"}`);
+  console.log(`Round amount:   ${ROUND_AMOUNT.toString()} stroops ($100)`);
+  console.log(`Round deadline: ${ROUND_DEADLINE_LEDGERS} ledgers`);
+  console.log("");
+  for (const [i, action] of actions.entries()) {
+    console.log(`  ${i + 1}. [${action.step}] ${action.contract}.${action.method}(${action.args.join(", ")})${action.amount ? ` — ${action.amount}` : ""}`);
+  }
+  console.log("------------------------------------------------------------");
+  console.log("[seed] Dry run complete. Re-run without --dry-run to execute.");
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const dryRun = argv.includes("--dry-run");
+  const cliConfirmed = argv.includes("--confirm-demo");
   if (!dryRun) {
+    if (!CONFIRM_DEMO_ENV && !cliConfirmed) {
+      throw new Error(
+        "[seed] Refusing to run without explicit demo confirmation. " +
+        "Set CONFIRM_DEMO_ENV=1 or pass --confirm-demo. " +
+        "This script is isolated from production and will not run on mainnet.",
+      );
+    }
     assertAlwaysCreate(argv);
   }
 
@@ -221,6 +288,52 @@ async function main() {
   printPreflightReport(preflight);
 
   if (dryRun) {
+    const planned: PlannedAction[] = [];
+    const membersPlaceholder = ["Alice", "Bob", "Carol", "Dave"];
+    if (preflight.decision === "create") {
+      planned.push({
+        step: "create_circle",
+        contract: deployed.contracts.circleFactory.contractId,
+        method: "create_circle",
+        args: ["creator=Alice", `members=[${membersPlaceholder.join(",")}]`, `amount=${ROUND_AMOUNT.toString()}`, `deadline=${ROUND_DEADLINE_LEDGERS}`],
+        amount: "$100/round",
+      });
+    }
+    for (const name of membersPlaceholder) {
+      planned.push({
+        step: `join:${name}`,
+        contract: preflight.circleAddress ?? "(new circle)",
+        method: "join",
+        args: [`member=${name}`],
+        amount: "$100 collateral",
+      });
+    }
+    for (const name of membersPlaceholder) {
+      planned.push({
+        step: `contribute-round-1:${name}`,
+        contract: preflight.circleAddress ?? "(new circle)",
+        method: "contribute",
+        args: [`member=${name}`],
+        amount: "$100",
+      });
+    }
+    planned.push({
+      step: "payout:round-1",
+      contract: preflight.circleAddress ?? "(new circle)",
+      method: "payout",
+      args: [],
+      amount: "$400 to Alice",
+    });
+    for (const name of ["Alice", "Bob", "Carol"]) {
+      planned.push({
+        step: `contribute-round-2:${name}`,
+        contract: preflight.circleAddress ?? "(new circle)",
+        method: "contribute",
+        args: [`member=${name}`],
+        amount: "$100",
+      });
+    }
+    printDryRunSummary(deployed, preflight.circleAddress, planned);
     console.log("\n[seed] --dry-run specified; no funding or contract writes performed.");
     return;
   }
@@ -316,7 +429,11 @@ async function main() {
 
   // Create circle via factory (only when preflight found no prior state)
   let circleAddress: string;
-  if (preflight.decision === "create") {
+  if (DEMO_CIRCLE_ID) {
+    // Explicit demo circle identifier supplied — reuse it, never create a duplicate.
+    circleAddress = DEMO_CIRCLE_ID;
+    console.log(`\n♻️  Using explicit DEMO_CIRCLE_ID: ${circleAddress}`);
+  } else if (preflight.decision === "create") {
     console.log("\n🏗️  Creating 4-member $100/round circle...");
     const membersVec = xdr.ScVal.scvVec(
       members.map((kp) => new Address(kp.publicKey()).toScVal()),
@@ -347,6 +464,7 @@ async function main() {
   activeJournal.circleAddress = circleAddress;
   persistJournal();
   console.log(`  Circle address: ${circleAddress}`);
+  console.log(`  (Persisted to scripts/seeded.json to prevent duplicate creation on re-run.)`);
 
   // All members join (lock collateral)
   console.log("\n🔒 All members join (lock $100 collateral)...");
@@ -452,3 +570,6 @@ main().catch((err) => {
   console.error("[seed] Fatal:", redactSeedError(String(err.message)));
   process.exit(1);
 });
+
+// Export internals for mocked tests.
+export { DEMO_NETWORKS, NETWORK, RPC_URL, FRIENDBOT, ROUND_AMOUNT, ROUND_DEADLINE_LEDGERS };

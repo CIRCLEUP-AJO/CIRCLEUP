@@ -110,7 +110,109 @@ export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentit
 /** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
 const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
 
+/**
+ * Known Stellar network passphrases. Deployment output records the network
+ * name alongside a passphrase fingerprint; the indexer must agree with it so
+ * contract addresses and the RPC endpoint can never be mixed across networks.
+ */
+const NETWORK_PASSPHRASES: Record<string, string> = {
+  mainnet: "Public Global Stellar Network ; September 2015",
+  public: "Public Global Stellar Network ; September 2015",
+  testnet: "Test SDF Network ; September 2015",
+  futurenet: "Test SDF Future Network ; October 2022",
+  local: "Standalone Network ; February 2017",
+  standalone: "Standalone Network ; February 2017",
+};
+
+/** Hex-encoded SHA-256 fingerprint of a network passphrase. */
+const PASSPHRASE_FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+
 type Env = Record<string, string | undefined>;
+
+/** Normalizes a network name to its canonical lowercase form. */
+export function normalizeNetworkName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/**
+ * Resolve the expected network passphrase for a network name. Returns
+ * undefined when the name is not a recognized Stellar network.
+ */
+export function passphraseForNetwork(name: string): string | undefined {
+  return NETWORK_PASSPHRASES[normalizeNetworkName(name)];
+}
+
+/**
+ * Validate that the configured network identity is internally consistent.
+ *
+ * - STELLAR_NETWORK (optional) must be a recognized network name.
+ * - STELLAR_NETWORK_PASSPHRASE (optional) must match the passphrase for
+ *   STELLAR_NETWORK when both are set.
+ * - DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT (optional) must be a 64-char
+ *   lowercase hex SHA-256 digest and, when STELLAR_NETWORK is set, must match
+ *   the fingerprint of that network's passphrase.
+ *
+ * Returns one error string per problem. Exported for unit testing.
+ */
+export function getNetworkIdentityErrors(env: Env = process.env): string[] {
+  const errors: string[] = [];
+  const networkRaw = env.STELLAR_NETWORK?.trim();
+  const passphraseRaw = env.STELLAR_NETWORK_PASSPHRASE?.trim();
+  const fingerprintRaw = env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim();
+
+  let expectedPassphrase: string | undefined;
+  if (networkRaw) {
+    expectedPassphrase = passphraseForNetwork(networkRaw);
+    if (!expectedPassphrase) {
+      errors.push(
+        `STELLAR_NETWORK "${networkRaw}" is not a recognized network (expected one of: ${Object.keys(
+          NETWORK_PASSPHRASES,
+        ).join(", ")})`,
+      );
+    }
+  }
+
+  if (passphraseRaw && expectedPassphrase && passphraseRaw !== expectedPassphrase) {
+    errors.push(
+      `STELLAR_NETWORK_PASSPHRASE does not match STELLAR_NETWORK "${networkRaw}" (expected "${expectedPassphrase}")`,
+    );
+  }
+
+  if (fingerprintRaw) {
+    if (!PASSPHRASE_FINGERPRINT_RE.test(fingerprintRaw)) {
+      errors.push(
+        `DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT must be a 64-char lowercase hex SHA-256 digest, got "${fingerprintRaw}"`,
+      );
+    } else if (expectedPassphrase) {
+      const expectedFingerprint = sha256Hex(expectedPassphrase);
+      if (fingerprintRaw !== expectedFingerprint) {
+        errors.push(
+          `DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT does not match STELLAR_NETWORK "${networkRaw}" (expected "${expectedFingerprint}")`,
+        );
+      }
+    }
+  }
+
+  if (passphraseRaw && fingerprintRaw && PASSPHRASE_FINGERPRINT_RE.test(fingerprintRaw)) {
+    const actualFingerprint = sha256Hex(passphraseRaw);
+    if (actualFingerprint !== fingerprintRaw) {
+      errors.push(
+        `DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT does not match STELLAR_NETWORK_PASSPHRASE (expected "${actualFingerprint}")`,
+      );
+    }
+  }
+
+  return errors;
+}
+
+/** Computes the lowercase hex SHA-256 digest of a UTF-8 string. */
+function sha256Hex(value: string): string {
+  // Lazy require keeps this module usable in environments where node:crypto
+  // is unavailable at import time (e.g. some bundlers).
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { createHash } = require("crypto") as typeof import("crypto");
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
 
 /** Returns the required keys that are missing or blank. Exported for unit testing. */
 export function getMissingEnvVars(env: Env = process.env): string[] {
@@ -143,9 +245,11 @@ export function getMalformedContractAddresses(env: Env = process.env): string[] 
 export function assertEnvVars(env: Env = process.env): void {
   const missing = getMissingEnvVars(env);
   const malformed = getMalformedContractAddresses(env);
+  const networkErrors = getNetworkIdentityErrors(env);
   const problems = [
     ...missing.map((k) => `  • ${k} is missing or blank`),
     ...malformed.map((m) => `  • ${m}`),
+    ...networkErrors.map((m) => `  • ${m}`),
   ];
   if (problems.length === 0) {
     console.log("[circleup-indexer] Environment validation passed ✓");
@@ -337,6 +441,15 @@ export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
 export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
 export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
 export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
+
+// Network identity shared with deployment output. Optional for backwards
+// compatibility, but when present it is validated against the contract
+// addresses above so a mismatched network can never reach the indexer.
+export const STELLAR_NETWORK = process.env.STELLAR_NETWORK?.trim() || undefined;
+export const STELLAR_NETWORK_PASSPHRASE =
+  process.env.STELLAR_NETWORK_PASSPHRASE?.trim() || undefined;
+export const DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT =
+  process.env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim() || undefined;
 
 export const PORT = parsePositiveIntEnv("PORT", process.env.PORT, 3001);
 export const START_LEDGER = parseStartLedger(process.env.START_LEDGER);

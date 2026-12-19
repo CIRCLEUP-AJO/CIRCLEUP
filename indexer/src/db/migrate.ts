@@ -193,6 +193,69 @@ export interface MigrationHealth {
 }
 
 /**
+ * Machine-readable evidence entry produced for the release compatibility gate.
+ * The gate treats any entry with `ok === false` as a mandatory failure when
+ * database checks are required for the release type.
+ */
+export interface MigrationEvidence {
+  // Stable identifier for the check, e.g. "migration-health".
+  check: string;
+  // true only when the schema is clean (no pending, missing, or modified files).
+  ok: boolean;
+  // The classified schema health state, or "error" when the check could not run.
+  state: SchemaHealthState | "error";
+  // Human-readable, actionable description of the outcome.
+  summary: string;
+  // Individual offending migration filenames, grouped by problem kind.
+  details: {
+    pending: string[];
+    missingOnDisk: string[];
+    modified: string[];
+  };
+}
+
+/**
+ * Runs the migration health check and returns a structured evidence record
+ * suitable for inclusion in the release compatibility gate report.
+ *
+ * Unlike `checkMigrationHealth()`, this never throws: connection or query
+ * failures are captured as a failed evidence entry so the gate can report an
+ * actionable failure instead of crashing mid-run.  A missing database service
+ * must never be reported as success.
+ */
+export async function collectMigrationEvidence(
+  existingClient?: import("pg").PoolClient,
+): Promise<MigrationEvidence> {
+  try {
+    const health = await checkMigrationHealth(existingClient);
+    const ok = health.state === "clean";
+    return {
+      check: "migration-health",
+      ok,
+      state: health.state,
+      summary: ok
+        ? health.summary
+        : `${health.summary} (blocking: release candidates requiring database checks must have a clean schema)`,
+      details: {
+        pending: health.status.pending,
+        missingOnDisk: health.status.missingOnDisk,
+        modified: health.status.modified,
+      },
+    };
+  } catch (err) {
+    return {
+      check: "migration-health",
+      ok: false,
+      state: "error",
+      summary:
+        `Migration health check could not run: ${err instanceof Error ? err.message : String(err)}. ` +
+        `Ensure the database service is reachable before running the release gate.`,
+      details: { pending: [], missingOnDisk: [], modified: [] },
+    };
+  }
+}
+
+/**
  * Reads applied-migration state from the DB and compares it against the
  * migration files on disk. Requires schema_migrations to already exist
  * (see schema.sql), so callers should run the base schema first.
@@ -459,8 +522,18 @@ export async function runMigrations(): Promise<MigrationStatus> {
 if (require.main === module) {
   const statusOnly = process.argv.includes("--status");
   const checkOnly = process.argv.includes("--check");
+  const evidenceOnly = process.argv.includes("--evidence");
 
   async function run(): Promise<number> {
+    if (evidenceOnly) {
+      // Emit a single JSON evidence record on stdout for the release gate to
+      // consume.  Exit non-zero on any non-clean state so the gate cannot
+      // mistake a skipped or failed check for success.
+      const evidence = await collectMigrationEvidence();
+      console.log(JSON.stringify(evidence));
+      return evidence.ok ? 0 : 1;
+    }
+
     if (checkOnly) {
       const health = await checkMigrationHealth();
       console.log(`[migrate] Health state: ${health.state}`);
