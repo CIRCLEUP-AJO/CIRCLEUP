@@ -26,6 +26,23 @@
 // used). No external service is queried for countdown precision.
 
 import { ledgerDeadlinePhase, type LedgerDeadlinePhase } from "./gating";
+import {
+  daysToLedgers,
+  validateDurationDays,
+  DurationValidationError,
+  MAX_DURATION_DAYS,
+  MIN_DURATION_DAYS,
+  LEDGERS_PER_DAY,
+} from "@soroban-round/sdk";
+
+export {
+  daysToLedgers,
+  validateDurationDays,
+  DurationValidationError,
+  MAX_DURATION_DAYS,
+  MIN_DURATION_DAYS,
+  LEDGERS_PER_DAY,
+};
 
 /** Maximum age of indexed data before the deadline is treated as stale. */
 export const DEADLINE_MAX_DATA_AGE_MS = 2 * 60 * 1000; // 2 minutes
@@ -106,11 +123,35 @@ export interface DeadlineDisplay {
   /** Seconds-per-ledger assumption used for the estimate. */
   readonly secondsPerLedger: number;
   /**
+   * Requested duration in days, when the caller supplied one. Shown alongside
+   * the authoritative ledger count so the summary never hides the conversion.
+   */
+  readonly requestedDays?: number | null;
+  /**
    * ISO-8601 checkpoint timestamp from the indexer, forwarded for display.
    * null when the field was absent from the response — absence must never be
    * treated as a healthy or "fresh" signal.
    */
   readonly checkpointTime: string | null;
+}
+
+/**
+ * Convert a requested duration in days to the exact ledger count that will be
+ * submitted to the contract.
+ *
+ * Policy (shared with the SDK and enforced by the contract):
+ *   • durations are whole days only — fractional days are rejected;
+ *   • the conversion is integer arithmetic (`days * LEDGERS_PER_DAY`), never
+ *     floating point, so no rounding policy can drift between app and SDK;
+ *   • the result must fit in a `u32` and stay within the contract's
+ *     [MIN_DURATION_DAYS, MAX_DURATION_DAYS] window.
+ *
+ * Throws {@link DurationValidationError} for non-finite, negative, fractional,
+ * sub-ledger, excessively large or overflowing inputs. Callers must run this
+ * before encoding a transaction so unsafe values fail before signing.
+ */
+export function durationDaysToLedgers(days: number): number {
+  return daysToLedgers(days);
 }
 
 /**
@@ -183,6 +224,7 @@ export function computeDeadlineDisplay({
   nowMs = Date.now(),
   maxDataAgeMs = DEADLINE_MAX_DATA_AGE_MS,
   secondsPerLedger = SECONDS_PER_LEDGER,
+  requestedDays = null,
 }: {
   deadlineLedger: number | null | undefined;
   latestLedger: number | null | undefined;
@@ -192,6 +234,7 @@ export function computeDeadlineDisplay({
   nowMs?: number;
   maxDataAgeMs?: number;
   secondsPerLedger?: number;
+  requestedDays?: number | null;
 }): DeadlineDisplay {
   const spl = resolveSecondsPerLedger(secondsPerLedger);
   const phase = ledgerDeadlinePhase(deadlineLedger, latestLedger);
@@ -225,6 +268,7 @@ export function computeDeadlineDisplay({
       isEstimate: true,
       secondsPerLedger: spl,
       checkpointTime,
+      requestedDays,
     };
   }
 
@@ -290,5 +334,6 @@ export function computeDeadlineDisplay({
     isEstimate: true,
     secondsPerLedger: spl,
     checkpointTime,
+    requestedDays,
   };
 }

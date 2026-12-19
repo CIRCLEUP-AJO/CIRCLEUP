@@ -579,11 +579,142 @@ function buildStorageCompatibilitySection(
 
 // ── Report assembly ───────────────────────────────────────────────────────────
 
+/**
+ * A single mandatory-evidence check result supplied by the release gate.
+ *
+ * The gate orchestrates existing commands (artifact verification, contract
+ * fixture tests, migration health checks, API/SDK compatibility tests) and
+ * passes their outcome here so the report can surface skipped or failed
+ * evidence instead of silently reporting success.
+ */
+export interface GateEvidenceResult {
+  /** Stable identifier for the evidence item, e.g. "contract-fixtures". */
+  id: string;
+  /** Human-readable label shown in the report. */
+  label: string;
+  /** Whether this evidence is mandatory for the release type being gated. */
+  mandatory: boolean;
+  /** Outcome of the check. "skipped" is never treated as success. */
+  status: "passed" | "failed" | "skipped";
+  /** Optional command that was executed (or would have been). */
+  command?: string;
+  /** Optional detail / failure output. */
+  detail?: string;
+}
+
 export interface UpgradeReportOptions {
   manifestPath?: string;
   expectedHashesPath?: string;
   provenancePath?: string;
   indexerSrcPath?: string;
+  /** Mandatory-evidence results produced by the release gate. */
+  gateEvidence?: GateEvidenceResult[];
+  /** Release type the gate is evaluating (e.g. "contract", "indexer", "full"). */
+  releaseType?: string;
+}
+
+/**
+ * Section 6 — Release gate mandatory evidence.
+ *
+ * Surfaces the outcome of every gate check.  A mandatory check that was
+ * skipped or failed is a BLOCKING finding: the report must never claim success
+ * when required evidence is missing.  Optional checks that did not pass are
+ * reported as warnings only.
+ */
+function buildGateEvidenceSection(
+  evidence: GateEvidenceResult[] | undefined,
+  releaseType: string | undefined,
+): ReportSection {
+  const section: ReportSection = {
+    title: "Release gate evidence",
+    status: "ok",
+    findings: [],
+  };
+
+  if (!evidence || evidence.length === 0) {
+    section.status = "missing";
+    section.findings.push({
+      severity: "blocking",
+      section: "gate-evidence",
+      message:
+        "No gate evidence was supplied — mandatory compatibility checks were not run.",
+      detail:
+        "Run the release gate (scripts/src/upgrade-compatibility-gate.ts) so that " +
+        "artifact verification, contract fixture tests, migration health checks and " +
+        "API/SDK compatibility tests are executed and recorded.",
+    });
+    return section;
+  }
+
+  if (releaseType) {
+    section.findings.push({
+      severity: "info",
+      section: "gate-evidence",
+      message: `Release type: ${releaseType}`,
+    });
+  }
+
+  let anyMissing = false;
+
+  for (const item of evidence) {
+    const scope = item.mandatory ? "mandatory" : "optional";
+    const cmdDetail = item.command ? `\nCommand: ${item.command}` : "";
+    const extraDetail = item.detail ? `\n${item.detail}` : "";
+
+    if (item.status === "passed") {
+      section.findings.push({
+        severity: "info",
+        section: "gate-evidence",
+        message: `[${scope}] ${item.label}: passed`,
+        detail: `${item.id}${cmdDetail}`,
+      });
+      continue;
+    }
+
+    if (item.status === "skipped") {
+      if (item.mandatory) {
+        anyMissing = true;
+        section.findings.push({
+          severity: "blocking",
+          section: "gate-evidence",
+          message: `[mandatory] ${item.label}: SKIPPED — required evidence is missing.`,
+          detail: `${item.id}${cmdDetail}${extraDetail}`,
+        });
+      } else {
+        section.findings.push({
+          severity: "warning",
+          section: "gate-evidence",
+          message: `[optional] ${item.label}: skipped.`,
+          detail: `${item.id}${cmdDetail}${extraDetail}`,
+        });
+      }
+      continue;
+    }
+
+    // status === "failed"
+    if (item.mandatory) {
+      anyMissing = true;
+      section.findings.push({
+        severity: "blocking",
+        section: "gate-evidence",
+        message: `[mandatory] ${item.label}: FAILED.`,
+        detail: `${item.id}${cmdDetail}${extraDetail}`,
+      });
+    } else {
+      section.findings.push({
+        severity: "warning",
+        section: "gate-evidence",
+        message: `[optional] ${item.label}: failed.`,
+        detail: `${item.id}${cmdDetail}${extraDetail}`,
+      });
+    }
+  }
+
+  if (anyMissing) {
+    section.status = "missing";
+  }
+
+  return section;
 }
 
 /**
@@ -650,6 +781,7 @@ export function generateUpgradeCompatibilityReport(
     buildMethodFixturesSection(expectedHashes, provenanceError),
     buildEventSchemaSection(indexerSrcPath),
     buildStorageCompatibilitySection(manifest),
+    buildGateEvidenceSection(options.gateEvidence, options.releaseType),
   ];
 
   // ── Summary ───────────────────────────────────────────────────────────────
@@ -779,6 +911,7 @@ export function renderReportAsText(report: UpgradeCompatibilityReport): string {
   lines.push("");
   if (report.summary.blocking > 0) {
     lines.push("  ✗  There are BLOCKING findings. Resolve them before authorising the upgrade.");
+    lines.push("     Missing or mismatched mandatory evidence must be resolved before publication.");
   } else {
     lines.push("  ℹ  No blocking findings. Proceed to manual review checklist (docs/UPGRADE_REVIEW.md).");
     lines.push("     This report does NOT prove the upgrade is safe — it only inventories available evidence.");
@@ -808,9 +941,40 @@ if (require.main === module) {
   const provenancePath =
     provIdx !== -1 && args[provIdx + 1] ? args[provIdx + 1] : undefined;
 
+  const evidenceIdx = args.indexOf("--evidence");
+  const evidencePath =
+    evidenceIdx !== -1 && args[evidenceIdx + 1]
+      ? args[evidenceIdx + 1]
+      : undefined;
+
+  const releaseTypeIdx = args.indexOf("--release-type");
+  const releaseType =
+    releaseTypeIdx !== -1 && args[releaseTypeIdx + 1]
+      ? args[releaseTypeIdx + 1]
+      : undefined;
+
+  let gateEvidence: GateEvidenceResult[] | undefined;
+  if (evidencePath) {
+    try {
+      gateEvidence = JSON.parse(
+        fs.readFileSync(evidencePath, "utf-8"),
+      ) as GateEvidenceResult[];
+    } catch (err) {
+      process.stderr.write(
+        `Failed to read gate evidence from ${evidencePath}: ${
+          err instanceof Error ? err.message : String(err)
+        }\n`,
+      );
+      process.exit(1);
+    }
+  }
+
   const report = generateUpgradeCompatibilityReport({
     manifestPath,
     expectedHashesPath: hashesPath,
+    provenancePath,
+    gateEvidence,
+    releaseType,
   });
 
   if (jsonMode) {

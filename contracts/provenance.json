@@ -1,6 +1,11 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "timestamp": "2026-10-18T23:30:30.741Z",
+  "source": {
+    "revision": "728afbd4ca96176937f96d190bad4bca5246f169",
+    "branch": "main",
+    "dirty": true
+  },
   "git": {
     "commit": "728afbd4ca96176937f96d190bad4bca5246f169",
     "branch": "main",
@@ -14,16 +19,23 @@
     "target": "wasm32-unknown-unknown",
     "profile": "release"
   },
+  "build": {
+    "profile": "release",
+    "target": "wasm32-unknown-unknown"
+  },
   "artifacts": {
     "reputation.wasm": {
+      "path": "target/wasm32-unknown-unknown/release/reputation.wasm",
       "sha256": "c8919f9828b4da157d278779c2a024ded0565b7dfec7066eb76e891d8bd349e4",
       "sizeBytes": 15461
     },
     "circle_factory.wasm": {
+      "path": "target/wasm32-unknown-unknown/release/circle_factory.wasm",
       "sha256": "89610a8735da34d9bebe4e0b6459dede6f95016a17ab08f595d779b44d3a394a",
       "sizeBytes": 23240
     },
     "circle.wasm": {
+      "path": "target/wasm32-unknown-unknown/release/circle.wasm",
       "sha256": "1de343ae6804f1cc09623fb7846fa030c3f7f3a03e1b81251ba07f3306a52d6c",
       "sizeBytes": 65558
     }

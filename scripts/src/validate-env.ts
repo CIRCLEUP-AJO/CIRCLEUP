@@ -69,6 +69,29 @@ const CONTRACT_VARS = [
   'USDC_ADDRESS',
 ];
 
+/** Candidate locations of the deployment output emitted by deploy scripts. */
+const DEPLOYMENT_OUTPUT_CANDIDATES = [
+  path.join(ROOT, 'deployments', 'deployment.json'),
+  path.join(ROOT, 'scripts', 'deployment.json'),
+  path.join(ROOT, 'deployment.json'),
+];
+
+/** Stellar contract (C...) address: 56 base32 chars, no 0/1/8/9. */
+const CONTRACT_ADDRESS_PATTERN = /^C[A-Z2-7]{55}$/;
+
+/** Stellar account (G...) address: 56 base32 chars, no 0/1/8/9. */
+const ACCOUNT_ADDRESS_PATTERN = /^G[A-Z2-7]{55}$/;
+
+/** Deployment output schema (see scripts/src/deploy.ts). */
+interface DeploymentOutput {
+  network?: string;
+  networkPassphrase?: string;
+  networkPassphraseFingerprint?: string;
+  rpcUrl?: string;
+  contracts?: Record<string, string>;
+  [key: string]: unknown;
+}
+
 // ── Argument parsing ──────────────────────────────────────────────────────────
 
 function parseArgs(): { profile: Profile; components: Component[] } {
@@ -328,16 +351,176 @@ function ruleNoSecretsInProfileFile(profile: Profile): ValidationResult {
   return pass('no-profile-secrets', `profiles/${profile}.env contains no obvious secrets`);
 }
 
+// ── Deployment output helpers ─────────────────────────────────────────────────
+
+/** Locate the deployment output file, if one exists. */
+function findDeploymentOutput(): string | null {
+  const override = process.env.DEPLOYMENT_OUTPUT_FILE;
+  if (override) {
+    return fs.existsSync(override) ? override : null;
+  }
+  for (const candidate of DEPLOYMENT_OUTPUT_CANDIDATES) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Read and parse the deployment output, returning null when absent/invalid. */
+function loadDeploymentOutput(): { file: string; data: DeploymentOutput } | null {
+  const file = findDeploymentOutput();
+  if (!file) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as DeploymentOutput;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return { file, data: parsed };
+  } catch {
+    return null;
+  }
+}
+
+/** Stable, non-reversible fingerprint of a network passphrase. */
+function passphraseFingerprint(passphrase: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const crypto = require('crypto') as typeof import('crypto');
+  return crypto.createHash('sha256').update(passphrase, 'utf8').digest('hex').slice(0, 16);
+}
+
+/** Resolve a contract address from env, checking both plain and NEXT_PUBLIC_ forms. */
+function resolveContractAddress(env: EnvMap, key: string): string {
+  return env[key] ?? env[`NEXT_PUBLIC_${key}`] ?? '';
+}
+
+/** Resolve the network passphrase from env, checking both plain and NEXT_PUBLIC_ forms. */
+function resolvePassphrase(env: EnvMap): string {
+  return env['NETWORK_PASSPHRASE'] ?? env['NEXT_PUBLIC_NETWORK_PASSPHRASE'] ?? '';
+}
+
+/** Rule: contract addresses must be well-formed Stellar contract (C...) addresses. */
+function ruleContractAddressFormat(env: EnvMap, profile: Profile): ValidationResult {
+  const invalid: string[] = [];
+
+  for (const key of CONTRACT_VARS) {
+    const value = resolveContractAddress(env, key);
+    if (!value) continue; // emptiness handled by ruleContractAddresses
+    if (!CONTRACT_ADDRESS_PATTERN.test(value)) {
+      invalid.push(`${key}="${value}"`);
+    }
+  }
+
+  if (invalid.length > 0) {
+    return fail(
+      'contract-address-format',
+      `[${profile.toUpperCase()}] Malformed contract address(es): ${invalid.join(', ')}\n` +
+        '  Contract addresses must be 56-character Stellar contract IDs starting with "C".',
+    );
+  }
+
+  return pass('contract-address-format', 'All configured contract addresses are well-formed');
+}
+
+/**
+ * Rule: when a deployment output exists, the component configuration must
+ * agree with it on network identity (passphrase fingerprint) and contract
+ * addresses.  This prevents app/indexer configs from being generated from a
+ * deployment output that belongs to a different network.
+ */
+function ruleDeploymentIdentityMatch(
+  env: EnvMap,
+  profile: Profile,
+  deployment: { file: string; data: DeploymentOutput } | null,
+): ValidationResult {
+  if (!deployment) {
+    return pass(
+      'deployment-identity',
+      'No deployment output found — skipping deployment cross-check',
+    );
+  }
+
+  const { file, data } = deployment;
+  const problems: string[] = [];
+
+  // 1. Validate the deployment output itself.
+  const deployPassphrase = typeof data.networkPassphrase === 'string' ? data.networkPassphrase : '';
+  if (!deployPassphrase) {
+    problems.push('deployment output is missing networkPassphrase');
+  }
+
+  const declaredFingerprint =
+    typeof data.networkPassphraseFingerprint === 'string'
+      ? data.networkPassphraseFingerprint
+      : '';
+  if (deployPassphrase && declaredFingerprint) {
+    const actual = passphraseFingerprint(deployPassphrase);
+    if (actual !== declaredFingerprint) {
+      problems.push(
+        `deployment output fingerprint mismatch: declared "${declaredFingerprint}", ` +
+          `computed "${actual}"`,
+      );
+    }
+  }
+
+  // 2. Validate deployment contract addresses.
+  const deployContracts = data.contracts ?? {};
+  for (const key of CONTRACT_VARS) {
+    const value = deployContracts[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || !CONTRACT_ADDRESS_PATTERN.test(value)) {
+      problems.push(`deployment output has malformed ${key}: "${String(value)}"`);
+    }
+  }
+
+  // 3. Cross-check the component's passphrase against the deployment output.
+  const envPassphrase = resolvePassphrase(env);
+  if (deployPassphrase && envPassphrase && envPassphrase !== deployPassphrase) {
+    problems.push(
+      `network passphrase conflict: config has "${envPassphrase}", ` +
+        `deployment output (${path.relative(ROOT, file)}) has "${deployPassphrase}"`,
+    );
+  }
+
+  // 4. Cross-check contract addresses against the deployment output.
+  for (const key of CONTRACT_VARS) {
+    const deployValue = deployContracts[key];
+    const envValue = resolveContractAddress(env, key);
+    if (deployValue && envValue && deployValue !== envValue) {
+      problems.push(
+        `${key} conflict: config has "${envValue}", ` +
+          `deployment output has "${deployValue}"`,
+      );
+    }
+  }
+
+  if (problems.length > 0) {
+    return fail(
+      'deployment-identity',
+      `[${profile.toUpperCase()}] Configuration conflicts with deployment output ` +
+        `(${path.relative(ROOT, file)}):\n  - ${problems.join('\n  - ')}`,
+    );
+  }
+
+  return pass(
+    'deployment-identity',
+    `Configuration matches deployment output network identity (${data.network ?? 'unnamed'}) ` +
+      'and contract addresses',
+  );
+}
+
 // ── Per-component validation ──────────────────────────────────────────────────
 
-function validateComponent(component: Component, profile: Profile): ValidationResult[] {
+function validateComponent(
+  component: Component,
+  profile: Profile,
+  deployment: { file: string; data: DeploymentOutput } | null,
+): ValidationResult[] {
   const env = loadEnv(component, profile);
 
   const rules: Array<() => ValidationResult> = [
     () => ruleNoTestnetRpcInProduction(env, profile),
     () => ruleProductionPassphrase(env, profile),
     () => ruleContractAddresses(env, profile),
+    () => ruleContractAddressFormat(env, profile),
     () => ruleNetworkContractCompatibility(env, profile),
+    () => ruleDeploymentIdentityMatch(env, profile, deployment),
     () => ruleNoSecretsInProfileFile(profile),
   ];
 
@@ -372,11 +555,21 @@ function run(): void {
     }
   }
 
+  const deployment = loadDeploymentOutput();
+  if (deployment) {
+    console.log(
+      `Deployment output: ${path.relative(ROOT, deployment.file)} ` +
+        `(network: ${deployment.data.network ?? 'unnamed'})\n`,
+    );
+  } else {
+    console.log('Deployment output: none found — skipping deployment cross-check\n');
+  }
+
   let allPassed = true;
 
   for (const component of components) {
     console.log(`── ${component} ──`);
-    const results = validateComponent(component, profile);
+    const results = validateComponent(component, profile, deployment);
     for (const r of results) {
       const icon = r.pass ? '✓' : '✗';
       const label = r.pass ? 'PASS' : 'FAIL';

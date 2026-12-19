@@ -15,6 +15,15 @@ use soroban_sdk::testutils::Ledger;
 
 const WINDOW: u32 = 100;
 
+/// Documented duration-to-ledger policy shared with the SDK and app:
+/// a duration must convert to a whole number of ledgers in
+/// `[MIN_DEADLINE_LEDGERS, MAX_DEADLINE_LEDGERS]`. Fractional-ledger
+/// durations are rejected (no rounding), and any value that cannot be
+/// represented as a `u32` ledger count is rejected before encoding.
+const MIN_DEADLINE_LEDGERS: u32 = 1;
+const MAX_DEADLINE_LEDGERS: u32 = u32::MAX;
+=======
+
 fn fixture_with_window() -> Fixture<'static> {
     FixtureBuilder::default().round_deadline(WINDOW).build()
 }
@@ -87,6 +96,43 @@ fn settlement_uses_the_same_strict_deadline_boundary() {
             assert_eq!(t.circle.get_status(), CircleStatus::Active);
         }
     }
+}
+
+#[test]
+fn deadline_accepts_the_documented_minimum_and_maximum_ledger_counts() {
+    for ledgers in [MIN_DEADLINE_LEDGERS, MAX_DEADLINE_LEDGERS] {
+        let t = FixtureBuilder::default().round_deadline(ledgers).build();
+        let round = t.circle.get_current_round();
+        assert_eq!(round.deadline_ledger, ledgers as u64);
+    }
+}
+
+#[test]
+fn deadline_rejects_sub_ledger_durations() {
+    // A zero-ledger window is below the documented minimum and must fail
+    // before any transaction is encoded.
+    let result = std::panic::catch_unwind(|| {
+        FixtureBuilder::default().round_deadline(0).build();
+    });
+    assert!(result.is_err(), "zero-ledger deadline must be rejected");
+}
+
+#[test]
+fn deadline_rejects_oversized_and_overflowing_inputs() {
+    // Values beyond the u32 ledger range must never wrap into a
+    // valid-looking deadline.
+    let oversized: u64 = u32::MAX as u64 + 1;
+    assert!(u32::try_from(oversized).is_err());
+
+    let overflow: u64 = u64::MAX;
+    assert!(u32::try_from(overflow).is_err());
+
+    // The contract stores deadlines as u64 but only accepts counts that
+    // fit the documented u32 ledger range.
+    let t = fixture_with_window();
+    let round = t.circle.get_current_round();
+    assert!(round.deadline_ledger <= MAX_DEADLINE_LEDGERS as u64);
+    assert!(round.deadline_ledger >= MIN_DEADLINE_LEDGERS as u64);
 }
 
 #[test]

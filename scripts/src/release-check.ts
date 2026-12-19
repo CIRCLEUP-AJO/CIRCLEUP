@@ -22,6 +22,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { spawnSync } from 'child_process';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -594,214 +595,368 @@ export function checkSdkCompatibilityPolicy(): CheckResult {
   return pass('sdk-policy', 'SDK compatibility and semantic versioning policy is documented and linked');
 }
 
-// ── Release-note validation (Issue #1094) ─────────────────────────────────────
+// ── Upgrade compatibility gate (Issue #1086) ──────────────────────────────────
 
-/**
- * Categories of change that require a CHANGELOG entry.  These are the agreed
- * release-relevant categories; anything else (tests, docs, CI, tooling) is
- * optional and never blocks a pull request.
- */
-export const RELEASE_NOTE_CATEGORIES = [
-  'contract-behavior',
-  'api-change',
-  'env-var',
-  'migration',
-  'user-visible-flow',
-] as const;
+export type ReleaseType = 'contract' | 'sdk' | 'indexer' | 'app' | 'full';
 
-export type ReleaseNoteCategory = (typeof RELEASE_NOTE_CATEGORIES)[number];
+export type EvidenceStatus = 'pass' | 'fail' | 'warn' | 'skipped';
 
-/**
- * Explicit PR marker convention.  Pull requests declare their release-note
- * intent with a line in the PR body, e.g.
- *
- *   Release-Note: required
- *   Release-Note: not-applicable — test-only change
- *
- * Accepted values: `required`, `not-applicable` (or `n/a`), `optional`.
- */
-export type ReleaseNoteMarker = 'required' | 'not-applicable' | 'optional' | 'missing';
-
-export interface ReleaseNoteInput {
-  /** Paths changed by the pull request, relative to the repository root. */
-  changedFiles: string[];
-  /** Labels applied to the pull request (e.g. `release-note:required`). */
-  labels?: string[];
-  /** Raw pull request body, scanned for a `Release-Note:` marker. */
-  prBody?: string;
-  /** Contents of the [Unreleased] changelog section, if available. */
-  changelogEntry?: string;
-}
-
-export interface ReleaseNoteValidation {
-  pass: boolean;
-  marker: ReleaseNoteMarker;
-  /** Categories inferred from the changed files. */
-  detectedCategories: ReleaseNoteCategory[];
-  /** True when only test/doc/CI files changed. */
-  testOnly: boolean;
+export interface EvidenceResult {
+  /** Stable identifier for the evidence item. */
+  id: string;
+  /** Human-readable description of what was verified. */
+  description: string;
+  /** Whether this evidence is mandatory for the selected release type. */
+  mandatory: boolean;
+  /** Outcome of the check. */
+  status: EvidenceStatus;
+  /** Actionable summary of the outcome. */
   message: string;
+  /** Optional extra detail (command output, remediation hints). */
   detail?: string;
+  /** Command that was executed, when applicable. */
+  command?: string;
 }
 
-/** File-path signals mapped to the agreed release-relevant categories. */
-const CATEGORY_PATH_PATTERNS: Record<ReleaseNoteCategory, RegExp[]> = {
-  'contract-behavior': [
-    /^contracts\/.*\.(rs|toml)$/i,
-    /^contracts\/.*\.wasm$/i,
-  ],
-  'api-change': [
-    /openapi\.(ya?ml|json)$/i,
-    /swagger\.(ya?ml|json)$/i,
-    /^indexer\/src\/api\//i,
-    /^sdk\/src\//i,
-  ],
-  'env-var': [
-    /\.env\.example$/i,
-    /^indexer\/src\/config\//i,
-    /^app\/src\/config\//i,
-    /^sdk\/src\/config\//i,
-  ],
-  'migration': [
-    /^indexer\/src\/db\/migrate\.ts$/i,
-    /^indexer\/src\/db\/schema\.sql$/i,
-    /^indexer\/src\/db\/migrations\//i,
-  ],
-  'user-visible-flow': [
-    /^app\/src\/(pages|components|routes)\//i,
-    /^app\/src\/App\.(tsx?|jsx?)$/i,
-  ],
-};
+export interface GateReport {
+  releaseType: ReleaseType;
+  generatedAt: string;
+  evidence: EvidenceResult[];
+  /** True only when every mandatory evidence item passed. */
+  passed: boolean;
+  /** Mandatory evidence items that did not pass (fail or skipped). */
+  blockers: string[];
+  /** Optional evidence items that did not pass. */
+  warnings: string[];
+}
 
-/** Paths that never require a release note on their own. */
-const NON_RELEASE_PATH_PATTERNS = [
-  /(^|\/)(__tests__|tests?|spec)\//i,
-  /\.(test|spec)\.[cm]?[jt]sx?$/i,
-  /^\.github\//i,
-  /^docs\//i,
-  /^scripts\/src\/.*\.test\.ts$/i,
-  /(^|\/)README\.md$/i,
-  /(^|\/)CHANGELOG\.md$/i,
+interface GateCommandSpec {
+  id: string;
+  description: string;
+  /** npm script name to run in the scripts workspace, or a raw command. */
+  command: string;
+  args: string[];
+  /** Release types for which this evidence is mandatory. */
+  mandatoryFor: ReleaseType[];
+  /** Release types for which this evidence is optional (warn only). */
+  optionalFor: ReleaseType[];
+  /** Whether the check requires a database service. */
+  requiresDatabase?: boolean;
+}
+
+/**
+ * Inventory of existing release commands orchestrated by the gate.
+ *
+ * The gate never re-implements validation logic; it invokes the commands that
+ * already exist in the repository and interprets their exit codes.
+ */
+const GATE_COMMANDS: GateCommandSpec[] = [
+  {
+    id: 'artifact-hashes',
+    description: 'Verify contract WASM artifact hashes against the manifest',
+    command: 'npm',
+    args: ['run', 'verify-artifacts', '--workspace=scripts'],
+    mandatoryFor: ['contract', 'full'],
+    optionalFor: ['sdk', 'indexer', 'app'],
+  },
+  {
+    id: 'contract-fixtures',
+    description: 'Run contract fixture tests',
+    command: 'npm',
+    args: ['run', 'test:fixtures', '--workspace=scripts'],
+    mandatoryFor: ['contract', 'full'],
+    optionalFor: ['sdk', 'indexer', 'app'],
+  },
+  {
+    id: 'migration-health',
+    description: 'Check indexer database migration health',
+    command: 'npm',
+    args: ['run', 'check-migrations', '--workspace=indexer'],
+    mandatoryFor: ['indexer', 'full'],
+    optionalFor: ['contract', 'sdk', 'app'],
+    requiresDatabase: true,
+  },
+  {
+    id: 'sdk-api-compat',
+    description: 'Run SDK/API compatibility tests',
+    command: 'npm',
+    args: ['run', 'test:compat', '--workspace=sdk'],
+    mandatoryFor: ['sdk', 'full'],
+    optionalFor: ['contract', 'indexer', 'app'],
+  },
 ];
 
-/** Labels that explicitly declare release-note intent. */
-const LABEL_REQUIRED = /^release[-_ ]?note\s*[:/]?\s*required$/i;
-const LABEL_NOT_APPLICABLE = /^release[-_ ]?note\s*[:/]?\s*(not[-_ ]?applicable|n\/?a)$/i;
-const LABEL_OPTIONAL = /^release[-_ ]?note\s*[:/]?\s*optional$/i;
+const ALL_RELEASE_TYPES: ReleaseType[] = ['contract', 'sdk', 'indexer', 'app', 'full'];
 
-/**
- * Parse the `Release-Note:` marker from a pull request body.
- * Returns `missing` when no marker line is present.
- */
-export function parseReleaseNoteMarker(prBody?: string): ReleaseNoteMarker {
-  if (!prBody) return 'missing';
-  const match = prBody.match(/^\s*release[-_ ]?note\s*:\s*(.+)$/im);
-  if (!match) return 'missing';
-  const value = match[1].trim().toLowerCase();
-  if (/^(required|yes|true)$/.test(value)) return 'required';
-  if (/^(not[-_ ]?applicable|n\/?a|none|no|false)\b/.test(value)) return 'not-applicable';
-  if (/^optional\b/.test(value)) return 'optional';
-  return 'missing';
+/** Parse `--release-type=<type>` from argv; defaults to `full`. */
+export function parseReleaseType(argv: string[] = process.argv): ReleaseType {
+  const flag = argv.find(a => a.startsWith('--release-type='));
+  if (!flag) return 'full';
+  const value = flag.split('=')[1] as ReleaseType;
+  if (!ALL_RELEASE_TYPES.includes(value)) {
+    throw new Error(
+      `Unknown release type "${value}". Expected one of: ${ALL_RELEASE_TYPES.join(', ')}`,
+    );
+  }
+  return value;
 }
 
-/** Infer the release-relevant categories touched by a set of changed files. */
-export function detectReleaseCategories(changedFiles: string[]): ReleaseNoteCategory[] {
-  const detected = new Set<ReleaseNoteCategory>();
-  for (const raw of changedFiles) {
-    const file = raw.replace(/\\/g, '/').replace(/^\.\//, '');
-    for (const category of RELEASE_NOTE_CATEGORIES) {
-      if (CATEGORY_PATH_PATTERNS[category].some(p => p.test(file))) {
-        detected.add(category);
-      }
+/** Parse `--report=<path>` from argv. */
+function parseReportPath(argv: string[] = process.argv): string | null {
+  const flag = argv.find(a => a.startsWith('--report='));
+  return flag ? flag.split('=')[1] : null;
+}
+
+/**
+ * Verify that the artifact manifest matches the built artifacts on disk.
+ *
+ * Reads `contracts/expected-hashes.json` (or a manifest override) and compares
+ * each declared hash against the corresponding built WASM file.  A missing
+ * manifest, missing artifact, or hash mismatch is a failure.
+ */
+export function checkManifestMatchesArtifacts(
+  manifestPath: string = path.join(ROOT, 'contracts', 'expected-hashes.json'),
+  artifactsDir: string = path.join(ROOT, 'contracts', 'target', 'wasm32-unknown-unknown', 'release'),
+): EvidenceResult {
+  const base: Omit<EvidenceResult, 'status' | 'message'> = {
+    id: 'manifest-artifacts',
+    description: 'Verify artifact manifest matches built WASM artifacts',
+    mandatory: true,
+  };
+
+  const raw = readFile(manifestPath);
+  if (!raw) {
+    return {
+      ...base,
+      status: 'fail',
+      message: 'Artifact manifest not found',
+      detail: `Expected manifest at ${manifestPath}. Build contracts and generate the manifest before releasing.`,
+    };
+  }
+
+  let manifest: Record<string, string>;
+  try {
+    manifest = JSON.parse(raw) as Record<string, string>;
+  } catch (err) {
+    return {
+      ...base,
+      status: 'fail',
+      message: 'Artifact manifest is not valid JSON',
+      detail: (err as Error).message,
+    };
+  }
+
+  const entries = Object.entries(manifest);
+  if (entries.length === 0) {
+    return {
+      ...base,
+      status: 'fail',
+      message: 'Artifact manifest is empty',
+      detail: 'No artifacts declared in the manifest; cannot verify the build.',
+    };
+  }
+
+  const problems: string[] = [];
+  for (const [name, expectedHash] of entries) {
+    const artifactPath = path.join(artifactsDir, name);
+    if (!fs.existsSync(artifactPath)) {
+      problems.push(`missing artifact: ${name}`);
+      continue;
+    }
+    const actualHash = computeSha256(artifactPath);
+    if (actualHash !== expectedHash) {
+      problems.push(
+        `hash mismatch for ${name}: manifest=${expectedHash} built=${actualHash}`,
+      );
     }
   }
-  return RELEASE_NOTE_CATEGORIES.filter(c => detected.has(c));
-}
 
-/** True when every changed file is a test, doc, CI, or tooling file. */
-export function isTestOnlyChange(changedFiles: string[]): boolean {
-  if (changedFiles.length === 0) return false;
-  return changedFiles.every(raw => {
-    const file = raw.replace(/\\/g, '/').replace(/^\.\//, '');
-    return NON_RELEASE_PATH_PATTERNS.some(p => p.test(file));
-  });
-}
-
-/**
- * Validate that release-relevant changes carry a changelog entry.
- *
- * Rules:
- *   • Test/doc/CI-only changes are never blocked.
- *   • An explicit `Release-Note: not-applicable` marker (or label) unblocks
- *     the change even when release-relevant files are touched.
- *   • When release-relevant categories are detected, a non-empty changelog
- *     entry (or `Release-Note: required` plus an entry) is required.
- *   • Exact prose is never enforced — any non-empty entry satisfies the check.
- */
-export function validateReleaseNotes(input: ReleaseNoteInput): ReleaseNoteValidation {
-  const changedFiles = input.changedFiles ?? [];
-  const labels = input.labels ?? [];
-  const detectedCategories = detectReleaseCategories(changedFiles);
-  const testOnly = isTestOnlyChange(changedFiles);
-
-  let marker = parseReleaseNoteMarker(input.prBody);
-  if (labels.some(l => LABEL_NOT_APPLICABLE.test(l))) marker = 'not-applicable';
-  else if (labels.some(l => LABEL_REQUIRED.test(l)) && marker === 'missing') marker = 'required';
-  else if (labels.some(l => LABEL_OPTIONAL.test(l)) && marker === 'missing') marker = 'optional';
-
-  const entry = (input.changelogEntry ?? '').trim();
-  const hasEntry = entry.length > 0;
-
-  if (testOnly) {
+  if (problems.length > 0) {
     return {
-      pass: true,
-      marker,
-      detectedCategories,
-      testOnly,
-      message: 'Test-only change — release note not required',
-    };
-  }
-
-  if (marker === 'not-applicable') {
-    return {
-      pass: true,
-      marker,
-      detectedCategories,
-      testOnly,
-      message: 'Release note explicitly marked not-applicable',
-    };
-  }
-
-  if (detectedCategories.length === 0) {
-    return {
-      pass: true,
-      marker,
-      detectedCategories,
-      testOnly,
-      message: 'No release-relevant categories detected — release note optional',
-    };
-  }
-
-  if (hasEntry) {
-    return {
-      pass: true,
-      marker,
-      detectedCategories,
-      testOnly,
-      message: `Release note present for: ${detectedCategories.join(', ')}`,
+      ...base,
+      status: 'fail',
+      message: `${problems.length} artifact(s) failed manifest verification`,
+      detail: problems.join('\n'),
     };
   }
 
   return {
-    pass: false,
-    marker,
-    detectedCategories,
-    testOnly,
-    message: `Missing release note for: ${detectedCategories.join(', ')}`,
-    detail:
-      'Add an entry to the [Unreleased] section of CHANGELOG.md describing the user-visible effect.\n' +
-      'If this change is genuinely not user-visible, add "Release-Note: not-applicable — <reason>" to the PR body.',
+    ...base,
+    status: 'pass',
+    message: `All ${entries.length} artifact(s) match the manifest`,
   };
+}
+
+function computeSha256(filePath: string): string {
+  // Lazy require keeps the module usable in environments without crypto types.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const crypto = require('crypto') as typeof import('crypto');
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+/**
+ * Run a single gate command and translate its outcome into evidence.
+ *
+ * A command that cannot be executed (missing script, missing binary) is
+ * reported as `skipped`.  Mandatory skipped evidence is treated as a blocker
+ * by the report builder, never as a pass.
+ */
+export function runGateCommand(
+  spec: GateCommandSpec,
+  releaseType: ReleaseType,
+  runner: (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string; error?: Error } = defaultRunner,
+): EvidenceResult {
+  const mandatory = spec.mandatoryFor.includes(releaseType);
+  const optional = spec.optionalFor.includes(releaseType);
+
+  const base: Omit<EvidenceResult, 'status' | 'message'> = {
+    id: spec.id,
+    description: spec.description,
+    mandatory,
+    command: `${spec.command} ${spec.args.join(' ')}`,
+  };
+
+  if (!mandatory && !optional) {
+    return {
+      ...base,
+      status: 'skipped',
+      message: `Not applicable for release type "${releaseType}"`,
+    };
+  }
+
+  const result = runner(spec.command, spec.args);
+
+  if (result.error) {
+    return {
+      ...base,
+      status: 'skipped',
+      message: `Command could not be executed: ${result.error.message}`,
+      detail: mandatory
+        ? 'This evidence is mandatory for the selected release type; install dependencies and re-run the gate.'
+        : undefined,
+    };
+  }
+
+  if (result.status === 0) {
+    return {
+      ...base,
+      status: 'pass',
+      message: 'Command succeeded',
+    };
+  }
+
+  const output = `${result.stdout}\n${result.stderr}`.trim();
+  return {
+    ...base,
+    status: mandatory ? 'fail' : 'warn',
+    message: mandatory
+      ? `Command failed with exit code ${result.status}`
+      : `Optional command failed with exit code ${result.status} (warning only)`,
+    detail: output || undefined,
+  };
+}
+
+function defaultRunner(cmd: string, args: string[]): { status: number | null; stdout: string; stderr: string; error?: Error } {
+  const res = spawnSync(cmd, args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, CI: process.env.CI ?? '1' },
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout ?? '',
+    stderr: res.stderr ?? '',
+    error: res.error,
+  };
+}
+
+/**
+ * Build the full compatibility gate report for a release type.
+ *
+ * Mandatory evidence that is skipped or failed becomes a blocker; optional
+ * evidence that fails becomes a warning.  The report never reports success
+ * when mandatory evidence was skipped.
+ */
+export function buildGateReport(
+  releaseType: ReleaseType,
+  runner: (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string; error?: Error } = defaultRunner,
+  manifestCheck: () => EvidenceResult = () => checkManifestMatchesArtifacts(),
+): GateReport {
+  const evidence: EvidenceResult[] = [];
+
+  // Manifest/artifact consistency is always mandatory.
+  evidence.push(manifestCheck());
+
+  for (const spec of GATE_COMMANDS) {
+    evidence.push(runGateCommand(spec, releaseType, runner));
+  }
+
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  for (const item of evidence) {
+    if (item.mandatory) {
+      if (item.status !== 'pass') {
+        blockers.push(`${item.id}: ${item.message}`);
+      }
+    } else if (item.status === 'fail' || item.status === 'warn' || item.status === 'skipped') {
+      if (item.status !== 'skipped' || item.mandatory) {
+        warnings.push(`${item.id}: ${item.message}`);
+      }
+    }
+  }
+
+  return {
+    releaseType,
+    generatedAt: new Date().toISOString(),
+    evidence,
+    passed: blockers.length === 0,
+    blockers,
+    warnings,
+  };
+}
+
+/** Render the gate report as a human-readable string. */
+export function formatGateReport(report: GateReport): string {
+  const lines: string[] = [];
+  lines.push(`CircleUp upgrade compatibility gate — release type: ${report.releaseType}`);
+  lines.push(`Generated: ${report.generatedAt}`);
+  lines.push('');
+
+  for (const item of report.evidence) {
+    const tag = item.mandatory ? 'MANDATORY' : 'optional';
+    const status = item.status.toUpperCase();
+    lines.push(`  [${status}] (${tag}) ${item.id}: ${item.description}`);
+    lines.push(`          ${item.message}`);
+    if (item.command) {
+      lines.push(`          command: ${item.command}`);
+    }
+    if (item.detail) {
+      for (const detailLine of item.detail.split('\n')) {
+        lines.push(`          ${detailLine}`);
+      }
+    }
+  }
+
+  lines.push('');
+  if (report.passed) {
+    lines.push('GATE PASSED: all mandatory compatibility evidence is present.');
+  } else {
+    lines.push(`GATE FAILED: ${report.blockers.length} blocker(s) must be resolved:`);
+    for (const blocker of report.blockers) {
+      lines.push(`  - ${blocker}`);
+    }
+  }
+
+  if (report.warnings.length > 0) {
+    lines.push('');
+    lines.push(`Warnings (${report.warnings.length}):`);
+    for (const warning of report.warnings) {
+      lines.push(`  - ${warning}`);
+    }
+  }
+
+  return lines.join('\n');
 }
 
 // ── Runner ────────────────────────────────────────────────────────────────────
@@ -856,6 +1011,27 @@ function runChecks(): void {
   }
 }
 
+function runGate(): void {
+  const releaseType = parseReleaseType();
+  const report = buildGateReport(releaseType);
+  const formatted = formatGateReport(report);
+  console.log(formatted);
+
+  const reportPath = parseReportPath();
+  if (reportPath) {
+    const resolved = path.isAbsolute(reportPath) ? reportPath : path.join(ROOT, reportPath);
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    fs.writeFileSync(resolved, JSON.stringify(report, null, 2));
+    console.log(`\nReport written to ${resolved}`);
+  }
+
+  process.exit(report.passed ? 0 : 1);
+}
+
 if ((typeof require !== 'undefined' && require.main === module) || (typeof process !== 'undefined' && process.argv[1] && process.argv[1].includes('release-check.ts'))) {
-  runChecks();
+  if (process.argv.includes('--gate')) {
+    runGate();
+  } else {
+    runChecks();
+  }
 }

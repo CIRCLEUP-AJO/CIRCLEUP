@@ -135,7 +135,11 @@ export function validateCircleUpConfig(config: unknown): asserts config is Circl
  *   description of the first problem found.
  */
 export function validateContractArgs(
-  params: Array<{ name: string; value: unknown; type: "address" | "u32" | "i128" | "bool" | "addressVec" }>,
+  params: Array<{
+    name: string;
+    value: unknown;
+    type: "address" | "u32" | "i128" | "bool" | "addressVec" | "exactAmount" | "deadlineLedgers";
+  }>,
 ): string | null {
   for (const { name, value, type } of params) {
     switch (type) {
@@ -181,6 +185,22 @@ export function validateContractArgs(
           }
         } else {
           return `"${name}" must be a bigint or integer number for i128 encoding, got ${describeArgValue(value)}.`;
+        }
+        break;
+      }
+      case "exactAmount": {
+        try {
+          validateExactAmount(value, name);
+        } catch (err) {
+          return err instanceof Error ? err.message : String(err);
+        }
+        break;
+      }
+      case "deadlineLedgers": {
+        try {
+          validateDeadlineLedgers(value, name);
+        } catch (err) {
+          return err instanceof Error ? err.message : String(err);
         }
         break;
       }
@@ -775,6 +795,209 @@ export function decodeAddressList(
 const MIN_ROUND_DEADLINE_LEDGERS = 100;
 const MAX_ROUND_DEADLINE_LEDGERS = 1_036_800;
 const MAX_CIRCLE_MEMBERS = 256;
+
+// ─── Exact amount validation (issue #919) ─────────────────────────────────────
+//
+// The SDK distinguishes three representations of a USDC amount:
+//
+//   1. **Base units (stroops)** — an exact integer `bigint` (1 USDC = 10_000_000n).
+//      This is the only representation accepted by write paths.
+//   2. **Exact decimal USDC string** — e.g. `"12.3456789"`, at most 7 decimal
+//      places (the precision of one stroop). Converted losslessly to stroops.
+//   3. **Display-only label** — e.g. `"12.35"` produced by a two-decimal
+//      formatter. This is *lossy* and must never be fed back into a write path.
+//
+// `validateExactAmount` accepts only (1) and (2). JavaScript `number` values
+// are rejected outright because floating-point arithmetic cannot represent
+// decimal USDC amounts exactly.
+
+/** Number of decimal places in one USDC (1 USDC = 10^7 stroops). */
+export const USDC_DECIMALS = 7;
+/** Stroops per whole USDC. */
+export const STROOPS_PER_USDC = 10_000_000n;
+
+/** Exact decimal USDC string: optional sign, digits, optional fraction of ≤7 places. */
+const EXACT_USDC_STRING_RE = /^(\d+)(?:\.(\d{1,7}))?$/;
+
+/**
+ * Parse an exact decimal USDC string into stroops (base units).
+ *
+ * Accepts only plain decimal strings with at most 7 fractional digits — the
+ * precision of a single stroop. Anything that would require rounding (e.g.
+ * `"1.23456789"`), scientific notation, thousands separators, or a leading
+ * `+`/`-` is rejected, so a value can never be silently truncated.
+ *
+ * @throws `TypeError` when `value` is not an exact decimal USDC string.
+ */
+export function usdcStringToStroops(value: string): bigint {
+  if (typeof value !== "string") {
+    throw new TypeError(
+      `usdcStringToStroops: expected an exact decimal USDC string, got ${describeArgValue(value)}.`,
+    );
+  }
+  const trimmed = value.trim();
+  const match = EXACT_USDC_STRING_RE.exec(trimmed);
+  if (!match) {
+    throw new TypeError(
+      `usdcStringToStroops: "${value}" is not an exact decimal USDC amount. ` +
+        `Expected a plain decimal string with at most ${USDC_DECIMALS} decimal places ` +
+        `(e.g. "12.5"). Display-formatted labels and floating-point numbers are not accepted.`,
+    );
+  }
+  const whole = BigInt(match[1]);
+  const fraction = (match[2] ?? "").padEnd(USDC_DECIMALS, "0");
+  return whole * STROOPS_PER_USDC + BigInt(fraction);
+}
+
+/**
+ * Validate an exact amount for a write path and return it as stroops.
+ *
+ * Accepted inputs:
+ *   - `bigint` — already in base units (stroops); returned unchanged.
+ *   - `string` — an exact decimal USDC string (≤7 decimal places), converted
+ *     losslessly via {@link usdcStringToStroops}.
+ *
+ * Rejected inputs:
+ *   - `number` — JavaScript floating point cannot represent decimal USDC
+ *     exactly; callers must pass a `bigint` or an exact decimal string.
+ *   - Any string that is not a plain decimal with ≤7 fractional digits
+ *     (including two-decimal display labels that would lose precision).
+ *
+ * @param value The candidate amount.
+ * @param name  Parameter name used in error messages.
+ * @param options.min Minimum allowed value in stroops (inclusive).
+ * @throws `TypeError` when the value is not an exact, validated amount.
+ */
+export function validateExactAmount(
+  value: unknown,
+  name: string,
+  options: { min?: bigint } = {},
+): bigint {
+  let stroops: bigint;
+  if (typeof value === "bigint") {
+    stroops = value;
+  } else if (typeof value === "string") {
+    stroops = usdcStringToStroops(value);
+  } else if (typeof value === "number") {
+    throw new TypeError(
+      `"${name}" must be an exact amount: pass a bigint in stroops or an exact decimal ` +
+        `USDC string. Floating-point numbers are not accepted because they cannot ` +
+        `represent decimal USDC exactly (got ${describeArgValue(value)}).`,
+    );
+  } else {
+    throw new TypeError(
+      `"${name}" must be a bigint (stroops) or an exact decimal USDC string, ` +
+        `got ${describeArgValue(value)}.`,
+    );
+  }
+  if (stroops < 0n) {
+    throw new TypeError(`"${name}" must not be negative, got ${stroops} stroops.`);
+  }
+  if (options.min !== undefined && stroops < options.min) {
+    throw new TypeError(
+      `"${name}" must be at least ${options.min} stroops, got ${stroops}.`,
+    );
+  }
+  return stroops;
+}
+
+// ─── Ledger duration policy (issue #920) ──────────────────────────────────────
+//
+// One documented policy shared by the app, SDK, and contract:
+//
+//   - A duration is expressed in whole days and converted to ledgers using
+//     `LEDGERS_PER_DAY` (17_280 ledgers/day at the Stellar 5-second close time).
+//   - Only whole-day inputs are accepted. Fractional-day inputs are rejected
+//     rather than rounded, so the displayed schedule always equals the deadline
+//     actually submitted.
+//   - The resulting ledger count must be an integer in
+//     `[MIN_ROUND_DEADLINE_LEDGERS, MAX_ROUND_DEADLINE_LEDGERS]` (100–1_036_800),
+//     matching the contract's `initialize` bounds.
+//   - Non-finite, negative, zero, sub-ledger, oversized, and overflow values are
+//     rejected before any transaction encoding or signing occurs.
+
+/** Ledgers per day at Stellar's 5-second ledger close time. */
+export const LEDGERS_PER_DAY = 17_280;
+
+/** Minimum round deadline in ledgers (contract `MIN_ROUND_DEADLINE_LEDGERS`). */
+export const MIN_DEADLINE_LEDGERS = MIN_ROUND_DEADLINE_LEDGERS;
+/** Maximum round deadline in ledgers (contract `MAX_ROUND_DEADLINE_LEDGERS`). */
+export const MAX_DEADLINE_LEDGERS = MAX_ROUND_DEADLINE_LEDGERS;
+
+/**
+ * Convert a whole-day duration to a validated ledger count.
+ *
+ * Policy: whole days only, `days * LEDGERS_PER_DAY`, no rounding. The result
+ * must be an integer within `[MIN_DEADLINE_LEDGERS, MAX_DEADLINE_LEDGERS]`.
+ *
+ * @param days Requested duration in whole days.
+ * @throws `TypeError` for non-finite, fractional, negative, zero, sub-ledger,
+ *   oversized, or overflowing inputs.
+ */
+export function daysToLedgers(days: number): number {
+  if (typeof days !== "number" || !Number.isFinite(days)) {
+    throw new TypeError(
+      `daysToLedgers: duration must be a finite number of whole days, got ${describeArgValue(days)}.`,
+    );
+  }
+  if (!Number.isInteger(days)) {
+    throw new TypeError(
+      `daysToLedgers: duration must be a whole number of days (fractional days are not ` +
+        `accepted), got ${days}.`,
+    );
+  }
+  if (days <= 0) {
+    throw new TypeError(`daysToLedgers: duration must be positive, got ${days} days.`);
+  }
+  const ledgers = days * LEDGERS_PER_DAY;
+  if (!Number.isSafeInteger(ledgers)) {
+    throw new TypeError(
+      `daysToLedgers: ${days} days overflows the safe integer range when converted to ledgers.`,
+    );
+  }
+  return validateDeadlineLedgers(ledgers, "daysToLedgers");
+}
+
+/**
+ * Validate a ledger count against the contract's deadline bounds.
+ *
+ * Rejects non-integers, non-finite values, values outside
+ * `[MIN_DEADLINE_LEDGERS, MAX_DEADLINE_LEDGERS]`, and anything that would
+ * overflow a `u32` when encoded.
+ *
+ * @param ledgers Candidate ledger count.
+ * @param name    Parameter name used in error messages.
+ * @throws `TypeError` when the value is not a valid deadline ledger count.
+ */
+export function validateDeadlineLedgers(ledgers: unknown, name = "deadlineLedgers"): number {
+  if (typeof ledgers !== "number" || !Number.isFinite(ledgers)) {
+    throw new TypeError(
+      `"${name}" must be a finite number of ledgers, got ${describeArgValue(ledgers)}.`,
+    );
+  }
+  if (!Number.isInteger(ledgers)) {
+    throw new TypeError(
+      `"${name}" must be a whole number of ledgers, got ${ledgers}.`,
+    );
+  }
+  if (ledgers < MIN_DEADLINE_LEDGERS) {
+    throw new TypeError(
+      `"${name}" must be at least ${MIN_DEADLINE_LEDGERS} ledgers ` +
+        `(sub-ledger or too-short deadlines are not accepted), got ${ledgers}.`,
+    );
+  }
+  if (ledgers > MAX_DEADLINE_LEDGERS) {
+    throw new TypeError(
+      `"${name}" must be at most ${MAX_DEADLINE_LEDGERS} ledgers, got ${ledgers}.`,
+    );
+  }
+  if (ledgers > 0xffffffff) {
+    throw new TypeError(
+      `"${name}" (${ledgers}) overflows u32 and cannot be encoded.`,
+    );
+  }
+  return ledgers;
+}
 
 const CONFIG_FIELDS = [
   "members",

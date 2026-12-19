@@ -2,6 +2,106 @@
 
 This document provides a complete reference for all events emitted by the CircleUp contracts. Events are part of the permanent public history and are used by the indexer to project state into PostgreSQL.
 
+## Decoding Events in the SDK
+
+Event decoding is a **supported, versioned public SDK boundary**. Integrators who consume Soroban events directly (from RPC `getEvents`, a stream, or an archive) should use the SDK decoder rather than re-implementing topic/data parsing. The indexer uses the same decoder internally; the SDK does **not** expose indexer database projections (PostgreSQL tables, columns, or upsert semantics) as contract semantics.
+
+### Entry point
+
+```ts
+import { decodeCircleUpEvent, decodeCircleUpEvents } from "@circleup/sdk";
+
+const result = decodeCircleUpEvent({
+  topics: rawEvent.topic,   // XDR-decoded ScVal[]
+  data: rawEvent.value,     // XDR-decoded ScVal
+  ledger: rawEvent.ledger,
+  txHash: rawEvent.txHash,
+  eventIndex: rawEvent.index,
+});
+
+switch (result.kind) {
+  case "known":
+    // result.event is a discriminated union member (see below)
+    break;
+  case "unknown":
+    // A well-formed event this SDK version does not model yet.
+    // result.source / result.name are preserved; payload is NOT defaulted.
+    break;
+  case "malformed":
+    // Topics/data did not match any documented shape.
+    // result.reason explains why; never treat as a valid event.
+    break;
+}
+```
+
+`decodeCircleUpEvents` applies the same logic to a batch and returns results in input order, so a single bad event never aborts a stream.
+
+### Result contract
+
+Decoding never throws for bad input and never fabricates default values. Every call returns exactly one of:
+
+| `kind` | Meaning | Guarantees |
+|--------|---------|------------|
+| `"known"` | Topics matched a documented event **and** the data tuple matched a supported shape (including historical/legacy shapes). | `event` is fully typed; all fields are present and validated. |
+| `"unknown"` | Topics are a well-formed `(family, name)` pair that this SDK version does not model (e.g. a newly added event variant). | `source`, `name`, and the raw `topics`/`data` are preserved. No payload fields are synthesized. |
+| `"malformed"` | Topics are not a valid `(family, name)` pair, or the data tuple does not match any supported shape for that event (wrong arity, wrong type, truncated). | `reason` is a machine-readable string; no `event` is returned. |
+
+Rules integrators can rely on:
+
+- An `"unknown"` or `"malformed"` result is **never** returned as a `"known"` event with default/zero fields.
+- Unknown variants are representable, so a new contract event is surfaced (not silently dropped) and can be logged or forwarded.
+- Malformed events are distinguishable from unknown ones, so alerting can treat them differently.
+
+### Event envelope
+
+Every `"known"` result carries a common envelope plus a typed payload:
+
+```ts
+interface CircleUpEventEnvelope {
+  source: "factory" | "circle" | "reputation"; // event family from topic[0]
+  name: string;                                // event name from topic[1]
+  ledger: number;                              // ledger sequence
+  txHash: string;                              // transaction hash
+  eventIndex: number;                          // index within the transaction
+  payload: CircleUpEventPayload;               // discriminated union, see below
+}
+```
+
+`payload` is a discriminated union keyed by `type` (e.g. `"circle/payout"`, `"factory/circle_created"`, `"reputation/score_updated"`), with one member per documented event below. Ordering is preserved from the chain: events are ordered by `(ledger, txHash, eventIndex)`.
+
+### Versioning of the decoder
+
+- The decoder is versioned with the SDK package. A given SDK version decodes every event shape documented in this catalog up to and including that version, **plus** historical/legacy shapes (e.g. `reputation/increment`, v1 `circle/initialized` without `members`).
+- New event variants or appended data fields are additive: older SDK versions return `"unknown"` (or `"malformed"` if the arity changed) rather than mis-decoding.
+- Breaking changes require a new event name (see Compatibility Rules), so existing union members remain stable.
+
+### What is intentionally not part of the SDK boundary
+
+- PostgreSQL tables, columns, and projection/upsert logic (indexer-only).
+- Indexer-internal ordering or dedup keys beyond `(ledger, txHash, eventIndex)`.
+- Any assumption that an event was already projected into a database.
+
+### Example: consuming events directly
+
+```ts
+import { decodeCircleUpEvents } from "@circleup/sdk";
+
+for (const raw of await fetchEventsFromRpc(cursor)) {
+  const results = decodeCircleUpEvents(raw.map(toDecodeInput));
+  for (const r of results) {
+    if (r.kind === "known" && r.event.payload.type === "circle/payout") {
+      console.log(r.event.payload.recipient, r.event.payload.amount);
+    } else if (r.kind === "unknown") {
+      console.warn("unmodelled event", r.source, r.name);
+    } else {
+      console.error("malformed event", r.reason);
+    }
+  }
+}
+```
+
+Fixture coverage for historical event shapes lives alongside the decoder tests; see `indexer/src/fixtures/event-fixtures.ts` for the encoded fixtures and the SDK decoder test suite for the expected `known`/`unknown`/`malformed` outcomes.
+
 ## Event Schema Versioning
 
 - **Topics** (family + name) are immutable for a given event name
@@ -424,6 +524,99 @@ When adding a new field:
 
 ---
 
+## Failed-Event Quarantine
+
+Malformed or undecodable events do not halt ingestion. Each event is processed inside its own savepoint; when decoding or projection fails, the savepoint is rolled back, the failure is recorded, and the checkpoint advances so later events keep flowing. The failure is never silent: it is persisted as a bounded **failed-event record** and surfaced in checkpoint/replay reporting.
+
+### Canonical identity
+
+Every failed-event record is keyed by the stable event identity, which is also the replay key:
+
+| Field | Description |
+|-------|-------------|
+| `ledger` | Ledger sequence of the emitting transaction |
+| `tx_index` | Transaction index within the ledger |
+| `event_index` | Event index within the transaction |
+| `event_name` | Canonical `family/name` from the topic pair (e.g. `circle/payout`), or `unknown` if topics are unreadable |
+| `contract_id` | Emitting contract address |
+
+`(ledger, tx_index, event_index)` is unique. A duplicate delivery of the same failure (e.g. a re-scan of the same ledger range) updates the existing record rather than inserting a second one, so retries and re-scans are idempotent.
+
+### Record contents
+
+| Field | Description |
+|-------|-------------|
+| `id` | Canonical identity above |
+| `decoder_category` | Failure category (see below) |
+| `ledger` | Ledger sequence (also stored for range queries) |
+| `replay_status` | `pending` \| `replayed` \| `resolved` \| `abandoned` |
+| `attempts` | Number of replay attempts made |
+| `first_seen_at` / `last_attempt_at` | Timestamps for retention and triage |
+| `payload` | Bounded, redacted minimal payload (see below) |
+| `error_summary` | Short, bounded decoder error message (no stack traces, no raw bytes) |
+
+### Failure categories
+
+| Category | Meaning |
+|----------|---------|
+| `unknown_event` | Topic pair is not present in `eventSchemas.ts` |
+| `schema_mismatch` | Known event, but data tuple arity/types do not match the registered schema |
+| `decode_error` | ScVal could not be decoded into the expected shape |
+| `projection_error` | Event decoded, but the PostgreSQL projection failed (constraint, missing parent row, etc.) |
+| `internal_error` | Unexpected indexer error; treat as a bug |
+
+### Bounded payload and redaction
+
+Only the minimum payload needed for deterministic reprocessing is stored:
+
+- **Size limit:** the serialized payload is capped (default **4 KiB**). Oversized payloads are truncated and the record is marked `payload_truncated = true`; the canonical identity and `decoder_category` are always retained so the event can still be located and re-fetched from the chain.
+- **Redaction:** fields whose names match secret patterns (`secret`, `private`, `key`, `signature`, `auth`, `token`, `password`) are replaced with `"[redacted]"` before persistence. Raw transaction envelopes, signatures, and full XDR blobs are never stored.
+- **Retention:** failed-event records are retained for a bounded window (default **30 days** for `resolved`/`abandoned`, **90 days** for `pending`). A cleanup job deletes expired records; the checkpoint counters retain the aggregate failure count so history is not lost.
+
+### Operator query / command
+
+Failed events are located by identity or category without scanning logs:
+
+```bash
+# List pending failures in a ledger range
+indexer failures list --status pending --from-ledger 1000 --to-ledger 2000
+
+# Inspect a single failure by canonical identity
+indexer failures show --ledger 1234 --tx-index 2 --event-index 0
+
+# Filter by decoder category
+indexer failures list --category schema_mismatch
+```
+
+The same data is exposed via the `failed_events` table for SQL queries, and checkpoint reporting includes `failed_count` and `pending_replay_count` per checkpoint.
+
+### Replay procedure
+
+1. Identify the failure with `indexer failures list` / `show` and note its canonical identity and `decoder_category`.
+2. Fix the decoder or projection (e.g. update `eventSchemas.ts` or the projector).
+3. Replay the affected event(s):
+
+```bash
+# Replay a single failed event by identity
+indexer replay --ledger 1234 --tx-index 2 --event-index 0
+
+# Replay all pending failures in a range
+indexer replay --status pending --from-ledger 1000 --to-ledger 2000
+```
+
+4. Replay re-fetches the event from the chain by identity, re-runs decode + projection inside a savepoint, and updates `replay_status`:
+   - `resolved` — decode and projection succeeded; the projection is applied **once**.
+   - `pending` — still failing; `attempts` is incremented and `last_attempt_at` updated.
+   - `abandoned` — operator explicitly gave up (requires `--abandon`).
+
+### Safety guarantees
+
+- **No double projection:** replay is idempotent on canonical identity. If the event was already projected (e.g. a duplicate failure delivery or a partially applied retry), the projection is skipped and the record is marked `resolved` without re-applying state changes.
+- **Visible outcome:** every replay attempt updates `replay_status`, `attempts`, and the checkpoint's replay counters, so retry outcomes are observable in checkpoint/replay reporting.
+- **No invisible advancement:** a failure always produces a record; the checkpoint never advances past a failure without one.
+
+---
+
 ## Fixture Tests
 
-See `indexer/src/fixtures/event-fixtures.ts` for encoded event fixtures that verify decoder correctness. Each event in this catalog has a corresponding fixture test.
+See `indexer/src/fixtures/event-fixtures.ts` for encoded event fixtures that verify decoder correctness. Each event in this catalog has a corresponding fixture test. Quarantine behavior is covered by tests for retry after decoder repair, duplicate failure delivery, and retention/cleanup.

@@ -43,6 +43,12 @@ import {
   FIELD_KEYS,
   type FieldError,
 } from "../app/create/fieldErrors";
+import {
+  daysToLedgers,
+  MAX_LEDGER_DURATION,
+  MIN_LEDGER_DURATION,
+  LEDGERS_PER_DAY,
+} from "../lib/duration";
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -967,5 +973,106 @@ describe("validateCreateForm — validMembers output purity", () => {
     values.validMembers.forEach((m, i) => {
       expect(validateMemberEntry(m, i)).toBeUndefined();
     });
+  });
+});
+
+// ─── Centralized duration-to-ledger policy (Issue #84) ────────────────────────
+//
+// The app form, the SDK, and the contract must agree on one duration policy:
+// whole days only, converted with a single documented ledgers-per-day factor,
+// and validated against the contract's finite ledger range *before* signing.
+// These tests pin the app-side half of that agreement and prove the same input
+// yields the same ledger count as the SDK helper.
+
+describe("duration policy — app and SDK agree on the ledger count", () => {
+  it("produces the same ledger count as the SDK helper for every accepted day count", () => {
+    for (const days of [1, 2, 7, 14, 30, 90, MAX_ROUND_DAYS]) {
+      const values = assertOk(valid({ days: String(days) }));
+      const sdkLedgers = daysToLedgers(days);
+      expect(sdkLedgers.ok).toBe(true);
+      if (!sdkLedgers.ok) continue;
+      expect(values.roundDays).toBe(days);
+      expect(values.roundLedgers).toBe(sdkLedgers.ledgers);
+      expect(values.roundLedgers).toBe(days * LEDGERS_PER_DAY);
+    }
+  });
+
+  it("rejects a day count whose ledger count would exceed the contract maximum", () => {
+    const overMaxDays = Math.floor(MAX_LEDGER_DURATION / LEDGERS_PER_DAY) + 1;
+    const errors = assertErrors(valid({ days: String(overMaxDays) }));
+    expect(errors.days).toMatch(/cannot exceed/i);
+  });
+
+  it("rejects a day count below the contract minimum ledger duration", () => {
+    // 1 day is the form minimum; if the contract minimum is larger, the form
+    // must surface that before signing rather than encoding an unsafe value.
+    const minDays = Math.ceil(MIN_LEDGER_DURATION / LEDGERS_PER_DAY);
+    if (minDays > 1) {
+      const errors = assertErrors(valid({ days: "1" }));
+      expect(errors.days).toBeDefined();
+    } else {
+      expect(assertOk(valid({ days: "1" })).roundLedgers).toBeGreaterThanOrEqual(
+        MIN_LEDGER_DURATION,
+      );
+    }
+  });
+
+  it("rejects non-finite and non-numeric day inputs before signing", () => {
+    for (const raw of ["Infinity", "NaN", "1e309", "abc", "0x10"]) {
+      const errors = assertErrors(valid({ days: raw }));
+      expect(errors.days).toBeDefined();
+    }
+  });
+
+  it("rejects fractional-ledger durations (fractional days)", () => {
+    for (const raw of ["1.5", "0.5", "30.0001"]) {
+      const errors = assertErrors(valid({ days: raw }));
+      expect(errors.days).toMatch(/whole number/i);
+    }
+  });
+
+  it("never wraps an oversized day count into a valid-looking u32 ledger count", () => {
+    const huge = "4294967296"; // 2^32 days — would wrap a u32 if cast blindly
+    const errors = assertErrors(valid({ days: huge }));
+    expect(errors.days).toBeDefined();
+    const sdk = daysToLedgers(Number(huge));
+    expect(sdk.ok).toBe(false);
+  });
+});
+
+// ─── Exact amount input handling (Issue #83) ──────────────────────────────────
+//
+// Write paths must accept only exact base-unit values or exact decimal strings.
+// A value whose seventh decimal place would be lost by a two-decimal display
+// formatter must still round-trip exactly through stroops.
+
+describe("exact amount input — no lossy display value reaches the write path", () => {
+  it("preserves a seventh-decimal-place amount exactly through stroops", () => {
+    // 1.2345678 USDC — a two-decimal display would show "1.23".
+    const values = assertOk(valid({ amount: "1.2345678" }));
+    expect(values.amountStroops).toBe(12_345_678n);
+    // Round-trip back to the exact decimal string.
+    const whole = values.amountStroops / 10_000_000n;
+    const frac = (values.amountStroops % 10_000_000n).toString().padStart(7, "0");
+    expect(`${whole}.${frac}`).toBe("1.2345678");
+  });
+
+  it("rejects an amount with an eighth decimal place instead of truncating it", () => {
+    const errors = assertErrors(valid({ amount: "1.23456789" }));
+    expect(errors.amount).toMatch(/decimal places/i);
+  });
+
+  it("rejects non-finite and exponential amount strings", () => {
+    for (const raw of ["Infinity", "NaN", "1e3", "1e-7"]) {
+      const errors = assertErrors(valid({ amount: raw }));
+      expect(errors.amount).toBeDefined();
+    }
+  });
+
+  it("accepts exact decimal strings and base-unit-equivalent integers identically", () => {
+    const fromDecimal = assertOk(valid({ amount: "0.0000001" }));
+    const fromInteger = assertOk(valid({ amount: "0.00000010" }));
+    expect(fromDecimal.amountStroops).toBe(1n);
+    expect(fromInteger.amountStroops).toBe(1n);
   });
 });
