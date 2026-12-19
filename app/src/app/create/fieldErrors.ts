@@ -221,8 +221,14 @@ export function buildFieldErrors(
   if (errors.amount) {
     list.push({ key: "amount", message: errors.amount, source: "input" });
   }
+  if (errors.amountExact) {
+    list.push({ key: "amount", message: errors.amountExact, source: "input" });
+  }
   if (errors.days) {
     list.push({ key: "days", message: errors.days, source: "input" });
+  }
+  if (errors.duration) {
+    list.push({ key: "days", message: errors.duration, source: "input" });
   }
   errors.members?.forEach((message, i) => {
     if (message) {
@@ -237,4 +243,62 @@ export function buildFieldErrors(
   list.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
   return list;
+}
+
+// ─── Unsafe deadline / lossy amount error helpers ────────────────────────────
+
+/**
+ * Reasons a requested deadline duration cannot be safely converted to a
+ * ledger count. Mirrors the SDK's centralized duration policy so the form
+ * surfaces the same failure before any transaction is encoded or signed.
+ */
+export type DeadlineErrorReason =
+  | "non-finite"
+  | "sub-ledger"
+  | "oversized"
+  | "overflow";
+
+/**
+ * Build a clear, user-facing message for an unsafe deadline input.
+ *
+ * The message names the specific failure so callers never see a generic
+ * "invalid days" string, and it is always attached to the `days` field key
+ * via `buildFieldErrors`.
+ */
+export function deadlineErrorMessage(reason: DeadlineErrorReason): string {
+  switch (reason) {
+    case "non-finite":
+      return "Duration must be a finite number of days.";
+    case "sub-ledger":
+      return "Duration is too short to map to at least one ledger.";
+    case "oversized":
+      return "Duration exceeds the maximum supported ledger range.";
+    case "overflow":
+      return "Duration is too large and would overflow the ledger count.";
+  }
+}
+
+/**
+ * Reasons an amount input is rejected by the exact write path. Lossy
+ * two-decimal display formatting must never be reused as a transferable
+ * amount, and JavaScript floating-point values are not accepted where exact
+ * user input is required.
+ */
+export type AmountErrorReason =
+  | "float-input"
+  | "lossy-display"
+  | "invalid-decimal";
+
+/**
+ * Build a clear, user-facing message for an amount rejected by the write path.
+ */
+export function amountErrorMessage(reason: AmountErrorReason): string {
+  switch (reason) {
+    case "float-input":
+      return "Enter the amount as an exact decimal string, not a floating-point number.";
+    case "lossy-display":
+      return "Displayed amounts are rounded for presentation only and cannot be submitted.";
+    case "invalid-decimal":
+      return "Amount must be a valid decimal string with at most 7 decimal places.";
+  }
 }

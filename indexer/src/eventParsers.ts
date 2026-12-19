@@ -97,6 +97,9 @@ export function parseInitializedEvent(value: unknown): {
     );
   }
 
+  // Historical shape: the original `circle/initialized` payload was a 3-tuple
+  // without `members`.  A 4th element, when present, must be a valid address
+  // array matching `member_count`; anything else is malformed.
   let members: string[] | null = null;
   if (value.length > 3) {
     const rawMembers = value[3];
@@ -241,4 +244,48 @@ export function parseCircleCreatedEvent(value: unknown): {
     );
   }
   return { circleAddress, creator, circleIndex };
+}
+
+/**
+ * Decode a raw event into a discriminated union result.
+ *
+ * - `{ kind: "known", topic, payload }` — a documented event decoded by the
+ *   matching parser above.
+ * - `{ kind: "unknown", topic, rawData }` — a topic outside the documented
+ *   catalog; the raw payload is preserved verbatim so integrators can inspect
+ *   or forward it.
+ *
+ * Malformed payloads for a *known* topic throw (via the underlying parser) so
+ * they can never be mistaken for a valid event with default values.
+ */
+export type DecodedEvent =
+  | {
+      kind: "known";
+      topic: KnownEventTopic;
+      payload: unknown;
+    }
+  | {
+      kind: "unknown";
+      topic: string;
+      rawData: unknown;
+    };
+
+export function decodeEvent(topic: unknown, data: unknown): DecodedEvent {
+  const classification = classifyEventTopic(topic);
+  if (classification.kind === "unknown") {
+    return { kind: "unknown", topic: classification.topic, rawData: data };
+  }
+
+  switch (classification.topic) {
+    case "circle/initialized":
+      return { kind: "known", topic: classification.topic, payload: parseInitializedEvent(data) };
+    case "circle/joined":
+      return { kind: "known", topic: classification.topic, payload: parseJoinedEvent(data) };
+    case "factory/circle_created":
+      return { kind: "known", topic: classification.topic, payload: parseCircleCreatedEvent(data) };
+    default:
+      // Known topic without a dedicated parser yet: preserve the raw payload
+      // rather than inventing a shape.
+      return { kind: "known", topic: classification.topic, payload: data };
+  }
 }

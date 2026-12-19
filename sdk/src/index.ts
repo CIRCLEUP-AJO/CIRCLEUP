@@ -40,8 +40,22 @@
 //   Diagnostics    summarizeSimulation, SimulationEstimate — log-safe
 //                  resource/fee estimates, plus ContractErrorDiagnostic on
 //                  TxFailure for stable contract/method/code classification.
+//   Runtime        UnsupportedRuntimeError, detectRuntime, isBrowserRuntime,
+//                  isNodeRuntime, assertRuntime — runtime guards for
+//                  environment-specific methods (issue #917)
+//   Events         decodeCircleUpEvent, EVENT_DECODER_VERSION,
+//                  CircleUpEvent, DecodedEventResult, EventDecodeError —
+//                  versioned, typed Soroban event decoding (issue #918)
+//
+// Runtime support (issue #917): the root entry point is import-safe in
+// browsers, Node.js (>= 18) and server-side rendering. Importing this module
+// must never touch browser globals (window/document/navigator/localStorage)
+// or open a network connection; all such work is deferred to explicit method
+// calls. Methods that require a specific runtime throw UnsupportedRuntimeError
+// when invoked in an unsupported environment.
 //
 // Internal modules (test files, and any module not re-exported below) are
+=======
 // private: they are excluded from the published build and carry no stability
 // guarantee. See examples/public-api.ts for a root-only usage sample.
 //

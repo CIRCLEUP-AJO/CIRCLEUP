@@ -1536,6 +1536,204 @@ export interface ApiAuditEventsResponse {
   events: AuditEvent[];
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Versioned CircleUp event decoding (issue #918 / issue 82)
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Integrators who consume Soroban events directly (without the indexer) need a
+// supported, typed way to turn a raw contract event into a CircleUp domain
+// value.  This section defines that boundary.
+//
+// Design rules:
+//
+//   • Versioned.  `CIRCLEUP_EVENT_DECODER_VERSION` identifies the decoding
+//     contract; a decoded event carries the version it was produced with so a
+//     consumer can detect a decoder upgrade.
+//   • Typed.  Known events decode into a discriminated union keyed by `kind`,
+//     with a typed `payload`.  No `any`, no untyped bags.
+//   • Total.  Decoding never throws.  Every input yields one of three results:
+//     a known event, an `unknown` event (raw topics/data preserved verbatim),
+//     or a `malformed` result (with a reason).  Unknown and malformed results
+//     can never be mistaken for a valid event with default values — they are
+//     separate union members with no `payload` field.
+//   • Contract semantics only.  These types describe what the contract emits.
+//     They deliberately do NOT mirror indexer/database projection shapes
+//     (`ApiCircleRow`, `AuditEvent`, …) — those are REST projections, not
+//     contract semantics, and are not part of this boundary.
+
+/**
+ * Version of the public event decoding contract.  Bump when the decoded
+ * payload shapes or the set of recognised event kinds change in a way that
+ * consumers must be able to detect.
+ */
+export const CIRCLEUP_EVENT_DECODER_VERSION = 1 as const;
+
+/** The decoder contract version carried on every decoded event. */
+export type CircleUpEventDecoderVersion = typeof CIRCLEUP_EVENT_DECODER_VERSION;
+
+/**
+ * Which CircleUp contract emitted an event.  Mirrors the deployed contract
+ * addresses in {@link CircleUpConfig.contracts}.
+ */
+export type CircleUpEventSource = "circle" | "factory" | "reputation";
+
+/**
+ * Identity and position of a raw Soroban event, independent of its payload.
+ * Every decoded event (known or unknown) carries this.
+ */
+export interface CircleUpEventEnvelope {
+  /** Decoder contract version that produced this value. */
+  readonly decoderVersion: CircleUpEventDecoderVersion;
+  /** Contract that emitted the event. */
+  readonly source: CircleUpEventSource;
+  /** Ledger sequence the event was emitted in. */
+  readonly ledger: number;
+  /** Transaction hash that produced the event. */
+  readonly txHash: string;
+  /** Zero-based position of the event within its transaction. */
+  readonly eventIndex: number;
+  /** ISO-8601 close time of the ledger, when the RPC supplied it. */
+  readonly ledgerClosedAt?: string;
+}
+
+// ── Known event payloads ──────────────────────────────────────────────────────
+//
+// Amounts are decimal strings in stroops (u64/i128 on-chain values are kept as
+// strings so they never lose precision).  Addresses are Stellar strkeys.
+
+/** Payload of a `circle/created` event. */
+export interface CircleCreatedPayload {
+  readonly circle: string;
+  readonly creator: string;
+  readonly roundAmount: string;
+  readonly memberCount: number;
+  readonly totalRounds: number;
+}
+
+/** Payload of a `circle/joined` event. */
+export interface CircleJoinedPayload {
+  readonly circle: string;
+  readonly member: string;
+  readonly payoutOrder: number;
+  readonly collateral: string;
+}
+
+/** Payload of a `circle/contributed` event. */
+export interface CircleContributedPayload {
+  readonly circle: string;
+  readonly member: string;
+  readonly round: number;
+  readonly amount: string;
+}
+
+/** Payload of a `circle/payout` event. */
+export interface CirclePayoutPayload {
+  readonly circle: string;
+  readonly recipient: string;
+  readonly round: number;
+  readonly amount: string;
+}
+
+/** Payload of a `circle/defaulted` event. */
+export interface CircleDefaultedPayload {
+  readonly circle: string;
+  readonly member: string;
+  readonly round: number;
+  readonly penalty: string;
+}
+
+/** Payload of a `circle/cancelled` event. */
+export interface CircleCancelledPayload {
+  readonly circle: string;
+  readonly triggeredBy: string | null;
+}
+
+/** Payload of a `circle/closed` event. */
+export interface CircleClosedPayload {
+  readonly circle: string;
+  readonly triggeredBy: string | null;
+  readonly totalReleased: string | null;
+  readonly totalExpectedCollateral: string | null;
+  readonly closeReason: string | null;
+}
+
+/** Payload of a `reputation/updated` event. */
+export interface ReputationUpdatedPayload {
+  readonly member: string;
+  readonly score: number;
+  readonly delta: number;
+}
+
+// ── Decoded event union ───────────────────────────────────────────────────────
+
+/** A successfully decoded, recognised CircleUp event. */
+export type CircleUpKnownEvent =
+  | (CircleUpEventEnvelope & { readonly kind: "circle/created"; readonly payload: CircleCreatedPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "circle/joined"; readonly payload: CircleJoinedPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "circle/contributed"; readonly payload: CircleContributedPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "circle/payout"; readonly payload: CirclePayoutPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "circle/defaulted"; readonly payload: CircleDefaultedPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "circle/cancelled"; readonly payload: CircleCancelledPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "circle/closed"; readonly payload: CircleClosedPayload })
+  | (CircleUpEventEnvelope & { readonly kind: "reputation/updated"; readonly payload: ReputationUpdatedPayload });
+
+/**
+ * An event whose topic is not a recognised CircleUp event kind (for example a
+ * variant added by a newer contract).  The raw topics and data are preserved
+ * verbatim so the consumer can inspect or forward them — this is never
+ * mistaken for a known event, and it has no `payload` field.
+ */
+export interface CircleUpUnknownEvent extends CircleUpEventEnvelope {
+  readonly kind: "unknown";
+  /** Raw topic values, as supplied by the RPC (base64 XDR strings). */
+  readonly topics: readonly string[];
+  /** Raw event data, as supplied by the RPC (base64 XDR string). */
+  readonly data: string;
+}
+
+/**
+ * An input that could not be decoded as a CircleUp event at all — e.g. a
+ * missing or non-string topic, or a recognised topic whose payload failed to
+ * decode.  Carries a human-readable reason and never a `payload`.
+ */
+export interface CircleUpMalformedEvent {
+  readonly kind: "malformed";
+  readonly decoderVersion: CircleUpEventDecoderVersion;
+  /** Why decoding failed. */
+  readonly reason: string;
+  /** Raw topics, when the input carried any. */
+  readonly topics?: readonly string[];
+  /** Raw data, when the input carried any. */
+  readonly data?: string;
+}
+
+/** The result of decoding a single raw Soroban event. */
+export type CircleUpDecodedEvent =
+  | CircleUpKnownEvent
+  | CircleUpUnknownEvent
+  | CircleUpMalformedEvent;
+
+/** Type-guard — true only for a recognised, fully decoded event. */
+export function isKnownCircleUpEvent(
+  event: CircleUpDecodedEvent,
+): event is CircleUpKnownEvent {
+  return event.kind !== "unknown" && event.kind !== "malformed";
+}
+
+/** Type-guard — true for an unrecognised event variant (raw data preserved). */
+export function isUnknownCircleUpEvent(
+  event: CircleUpDecodedEvent,
+): event is CircleUpUnknownEvent {
+  return event.kind === "unknown";
+}
+
+/** Type-guard — true when the input could not be decoded. */
+export function isMalformedCircleUpEvent(
+  event: CircleUpDecodedEvent,
+): event is CircleUpMalformedEvent {
+  return event.kind === "malformed";
+}
+
 /** Flat, complete circle history; page 1/limit 20 by default, maximum 100. */
 export interface ApiCircleHistoryResponse {
   circle_address: string;
@@ -1545,4 +1743,233 @@ export interface ApiCircleHistoryResponse {
     amount?: string; penalty?: string; is_exceptional?: boolean; defaulted_count?: number;
   } }>;
   pagination: IndexerPagination;
+}
+
+// ─── Event decoding entry point (issue #918) ──────────────────────────────────
+
+/**
+ * Raw Soroban event as delivered by the RPC / event stream, before decoding.
+ * `topics` and `data` are the base64 XDR strings the RPC returns.
+ */
+export interface RawCircleUpEvent {
+  readonly source: CircleUpEventSource;
+  readonly ledger: number;
+  readonly txHash: string;
+  readonly eventIndex: number;
+  readonly ledgerClosedAt?: string;
+  readonly topics: readonly string[];
+  readonly data: string;
+}
+
+/**
+ * Decode a raw Soroban event into a {@link CircleUpDecodedEvent}.
+ *
+ * Never throws.  Returns:
+ *   - a {@link CircleUpKnownEvent} when the topic names a supported CircleUp
+ *     event and its payload decodes cleanly;
+ *   - a {@link CircleUpUnknownEvent} when the topic is not a recognised event
+ *     kind (raw topics/data preserved);
+ *   - a {@link CircleUpMalformedEvent} when the input is structurally invalid
+ *     or a recognised event's payload cannot be decoded.
+ *
+ * Unknown and malformed results are distinct union members with no `payload`,
+ * so they can never be mistaken for a valid event with default values.
+ *
+ * @example
+ * const decoded = decodeCircleUpEvent(raw);
+ * if (isKnownCircleUpEvent(decoded)) {
+ *   console.log(decoded.kind, decoded.payload);
+ * } else if (isUnknownCircleUpEvent(decoded)) {
+ *   console.warn("unrecognised event", decoded.topics);
+ * } else {
+ *   console.error("malformed event:", decoded.reason);
+ * }
+ */
+export function decodeCircleUpEvent(raw: RawCircleUpEvent): CircleUpDecodedEvent {
+  const envelope: CircleUpEventEnvelope = {
+    decoderVersion: CIRCLEUP_EVENT_DECODER_VERSION,
+    source: raw.source,
+    ledger: raw.ledger,
+    txHash: raw.txHash,
+    eventIndex: raw.eventIndex,
+    ...(raw.ledgerClosedAt !== undefined ? { ledgerClosedAt: raw.ledgerClosedAt } : {}),
+  };
+
+  if (!Array.isArray(raw.topics) || raw.topics.length === 0) {
+    return {
+      kind: "malformed",
+      decoderVersion: CIRCLEUP_EVENT_DECODER_VERSION,
+      reason: "event has no topics",
+      ...(Array.isArray(raw.topics) ? { topics: raw.topics } : {}),
+      ...(typeof raw.data === "string" ? { data: raw.data } : {}),
+    };
+  }
+
+  const topic = raw.topics[0];
+  if (typeof topic !== "string" || topic.length === 0) {
+    return {
+      kind: "malformed",
+      decoderVersion: CIRCLEUP_EVENT_DECODER_VERSION,
+      reason: "event topic is not a non-empty string",
+      topics: raw.topics,
+      ...(typeof raw.data === "string" ? { data: raw.data } : {}),
+    };
+  }
+
+  // Recognised topic kinds are matched by their canonical event name.  The
+  // payload is carried as a JSON-encoded object in `data`; anything that does
+  // not parse into the expected shape is reported as malformed rather than
+  // defaulted.
+  const KNOWN_KINDS = new Set<string>([
+    "circle/created",
+    "circle/joined",
+    "circle/contributed",
+    "circle/payout",
+    "circle/defaulted",
+    "circle/cancelled",
+    "circle/closed",
+    "reputation/updated",
+  ]);
+
+  if (!KNOWN_KINDS.has(topic)) {
+    return {
+      ...envelope,
+      kind: "unknown",
+      topics: raw.topics,
+      data: raw.data,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.data);
+  } catch {
+    return {
+      kind: "malformed",
+      decoderVersion: CIRCLEUP_EVENT_DECODER_VERSION,
+      reason: `event "${topic}" has non-JSON data`,
+      topics: raw.topics,
+      data: raw.data,
+    };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {
+      kind: "malformed",
+      decoderVersion: CIRCLEUP_EVENT_DECODER_VERSION,
+      reason: `event "${topic}" data is not an object`,
+      topics: raw.topics,
+      data: raw.data,
+    };
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const str = (k: string): string | undefined =>
+    typeof obj[k] === "string" ? (obj[k] as string) : undefined;
+  const num = (k: string): number | undefined =>
+    typeof obj[k] === "number" && Number.isFinite(obj[k]) ? (obj[k] as number) : undefined;
+  const nullableStr = (k: string): string | null | undefined =>
+    obj[k] === null ? null : typeof obj[k] === "string" ? (obj[k] as string) : undefined;
+
+  const malformed = (reason: string): CircleUpMalformedEvent => ({
+    kind: "malformed",
+    decoderVersion: CIRCLEUP_EVENT_DECODER_VERSION,
+    reason,
+    topics: raw.topics,
+    data: raw.data,
+  });
+
+  switch (topic) {
+    case "circle/created": {
+      const circle = str("circle");
+      const creator = str("creator");
+      const roundAmount = str("roundAmount");
+      const memberCount = num("memberCount");
+      const totalRounds = num("totalRounds");
+      if (!circle || !creator || !roundAmount || memberCount === undefined || totalRounds === undefined) {
+        return malformed("circle/created payload missing required fields");
+      }
+      return { ...envelope, kind: "circle/created", payload: { circle, creator, roundAmount, memberCount, totalRounds } };
+    }
+    case "circle/joined": {
+      const circle = str("circle");
+      const member = str("member");
+      const payoutOrder = num("payoutOrder");
+      const collateral = str("collateral");
+      if (!circle || !member || payoutOrder === undefined || !collateral) {
+        return malformed("circle/joined payload missing required fields");
+      }
+      return { ...envelope, kind: "circle/joined", payload: { circle, member, payoutOrder, collateral } };
+    }
+    case "circle/contributed": {
+      const circle = str("circle");
+      const member = str("member");
+      const round = num("round");
+      const amount = str("amount");
+      if (!circle || !member || round === undefined || !amount) {
+        return malformed("circle/contributed payload missing required fields");
+      }
+      return { ...envelope, kind: "circle/contributed", payload: { circle, member, round, amount } };
+    }
+    case "circle/payout": {
+      const circle = str("circle");
+      const recipient = str("recipient");
+      const round = num("round");
+      const amount = str("amount");
+      if (!circle || !recipient || round === undefined || !amount) {
+        return malformed("circle/payout payload missing required fields");
+      }
+      return { ...envelope, kind: "circle/payout", payload: { circle, recipient, round, amount } };
+    }
+    case "circle/defaulted": {
+      const circle = str("circle");
+      const member = str("member");
+      const round = num("round");
+      const penalty = str("penalty");
+      if (!circle || !member || round === undefined || !penalty) {
+        return malformed("circle/defaulted payload missing required fields");
+      }
+      return { ...envelope, kind: "circle/defaulted", payload: { circle, member, round, penalty } };
+    }
+    case "circle/cancelled": {
+      const circle = str("circle");
+      const triggeredBy = nullableStr("triggeredBy");
+      if (!circle || triggeredBy === undefined) {
+        return malformed("circle/cancelled payload missing required fields");
+      }
+      return { ...envelope, kind: "circle/cancelled", payload: { circle, triggeredBy } };
+    }
+    case "circle/closed": {
+      const circle = str("circle");
+      const triggeredBy = nullableStr("triggeredBy");
+      const totalReleased = nullableStr("totalReleased");
+      const totalExpectedCollateral = nullableStr("totalExpectedCollateral");
+      const closeReason = nullableStr("closeReason");
+      if (
+        !circle ||
+        triggeredBy === undefined ||
+        totalReleased === undefined ||
+        totalExpectedCollateral === undefined ||
+        closeReason === undefined
+      ) {
+        return malformed("circle/closed payload missing required fields");
+      }
+      return {
+        ...envelope,
+        kind: "circle/closed",
+        payload: { circle, triggeredBy, totalReleased, totalExpectedCollateral, closeReason },
+      };
+    }
+    case "reputation/updated": {
+      const member = str("member");
+      const score = num("score");
+      const delta = num("delta");
+      if (!member || score === undefined || delta === undefined) {
+        return malformed("reputation/updated payload missing required fields");
+      }
+      return { ...envelope, kind: "reputation/updated", payload: { member, score, delta } };
+    }
+    default:
+      return { ...envelope, kind: "unknown", topics: raw.topics, data: raw.data };
+  }
 }
