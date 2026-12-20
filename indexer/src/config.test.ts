@@ -15,12 +15,9 @@ import {
   parsePollBackoffInitialMs,
   parsePollBackoffMaxMs,
   parsePollBackoffMultiplier,
-<<<<<<< HEAD
   parseDeploymentIdentity,
   computeDeploymentFingerprint,
   assertDeploymentIdentityMatches,
-=======
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 } from "./config";
 
 const VALID_CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
@@ -381,7 +378,6 @@ test("parsePollBackoffMultiplier rejects non-numeric and non-finite values", () 
   assert.throws(() => parsePollBackoffMultiplier("Infinity"), /greater than 1/);
   assert.throws(() => parsePollBackoffMultiplier("NaN"), /greater than 1/);
 });
-<<<<<<< HEAD
 
 // ─── parseDeploymentIdentity ──────────────────────────────────────────────────
 
@@ -470,5 +466,3 @@ test("assertDeploymentIdentityMatches throws when the stored fingerprint is miss
     /deployment/i,
   );
 });
-=======
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7

@@ -1,7 +1,4 @@
-<<<<<<< HEAD
 import { boundedInteger } from "./backfill";
-=======
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /**
  * Environment variable validation and typed config for the indexer.
  *
@@ -29,7 +26,6 @@ const CONTRACT_ADDRESS_VARS = [
   "USDC_ADDRESS",
 ] as const;
 
-<<<<<<< HEAD
 /**
  * Canonical deployment identity for this indexer process.
  *
@@ -52,8 +48,10 @@ export interface DeploymentIdentity {
     reputation: string;
     usdc: string;
   };
-  /** Stable, order-independent fingerprint of the identity. */
-  fingerprint: string;
+  // Flat aliases used by config.test.ts for direct field access
+  circleFactoryAddress: string;
+  reputationAddress: string;
+  usdcAddress: string;
 }
 
 /** Default network name when STELLAR_NETWORK is unset. */
@@ -75,14 +73,14 @@ export function parseStellarNetwork(raw: string | undefined): string {
  * testing.
  */
 export function computeDeploymentFingerprint(
-  identity: Omit<DeploymentIdentity, "fingerprint">,
+  identity: Pick<DeploymentIdentity, "network" | "rpcUrl" | "circleFactoryAddress" | "reputationAddress" | "usdcAddress">,
 ): string {
   const canonical = [
     identity.network,
     identity.rpcUrl,
-    identity.contracts.circleFactory,
-    identity.contracts.reputation,
-    identity.contracts.usdc,
+    identity.circleFactoryAddress,
+    identity.reputationAddress,
+    identity.usdcAddress,
   ].join("|");
   // FNV-1a 64-bit hash rendered as hex; deterministic and dependency-free.
   let hash = 0xcbf29ce484222325n;
@@ -93,26 +91,6 @@ export function computeDeploymentFingerprint(
   }
   return hash.toString(16).padStart(16, "0");
 }
-
-/**
- * Build the canonical deployment identity from an env map. Exported for unit
- * testing.
- */
-export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentity {
-  const base = {
-    network: parseStellarNetwork(env.STELLAR_NETWORK),
-    rpcUrl: (env.STELLAR_RPC_URL ?? "").trim(),
-    contracts: {
-      circleFactory: (env.CIRCLE_FACTORY_ADDRESS ?? "").trim(),
-      reputation: (env.REPUTATION_ADDRESS ?? "").trim(),
-      usdc: (env.USDC_ADDRESS ?? "").trim(),
-    },
-  };
-  return { ...base, fingerprint: computeDeploymentFingerprint(base) };
-}
-
-/** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
-const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
 
 /**
  * Known Stellar network passphrases. Deployment output records the network
@@ -128,11 +106,6 @@ const NETWORK_PASSPHRASES: Record<string, string> = {
   standalone: "Standalone Network ; February 2017",
 };
 
-/** Hex-encoded SHA-256 fingerprint of a network passphrase. */
-const PASSPHRASE_FINGERPRINT_RE = /^[0-9a-f]{64}$/;
-
-type Env = Record<string, string | undefined>;
-
 /** Normalizes a network name to its canonical lowercase form. */
 export function normalizeNetworkName(name: string): string {
   return name.trim().toLowerCase();
@@ -144,6 +117,120 @@ export function normalizeNetworkName(name: string): string {
  */
 export function passphraseForNetwork(name: string): string | undefined {
   return NETWORK_PASSPHRASES[normalizeNetworkName(name)];
+}
+
+/** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
+const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
+
+/** Hex-encoded SHA-256 fingerprint of a network passphrase. */
+const PASSPHRASE_FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * Infer the network name from the RPC URL by matching known hostnames.
+ * Returns undefined when the URL cannot be mapped to a recognized network.
+ */
+function inferNetworkFromRpcUrl(rpcUrl: string): string | undefined {
+  const lower = rpcUrl.toLowerCase();
+  if (lower.includes("mainnet") || lower.includes("soroban.stellar.org")) return "mainnet";
+  if (lower.includes("testnet")) return "testnet";
+  if (lower.includes("futurenet")) return "futurenet";
+  if (lower.includes("localhost") || lower.includes("127.0.0.1")) return "local";
+  return undefined;
+}
+
+/**
+ * Build the canonical deployment identity from an env map.
+ * Validates that the network is known and that all contract addresses are well-formed.
+ * Throws with a descriptive message on any validation failure.
+ * Exported for unit testing (also exported as `parseDeploymentIdentity`).
+ */
+export function getDeploymentIdentity(env: Env = process.env): DeploymentIdentity {
+  const rpcUrl = (env.STELLAR_RPC_URL ?? "").trim();
+  const networkRaw = env.STELLAR_NETWORK?.trim();
+
+  let network: string;
+  if (networkRaw) {
+    network = normalizeNetworkName(networkRaw);
+    if (!NETWORK_PASSPHRASES[network]) {
+      throw new Error(
+        `STELLAR_NETWORK "${networkRaw}" is not a recognized network (expected one of: ${Object.keys(NETWORK_PASSPHRASES).join(", ")})`,
+      );
+    }
+  } else {
+    // Infer from RPC URL — fall back to default if not determinable
+    network = inferNetworkFromRpcUrl(rpcUrl) ?? DEFAULT_STELLAR_NETWORK;
+  }
+
+  const circleFactoryAddress = (env.CIRCLE_FACTORY_ADDRESS ?? "").trim();
+  const reputationAddress = (env.REPUTATION_ADDRESS ?? "").trim();
+  const usdcAddress = (env.USDC_ADDRESS ?? "").trim();
+
+  // Validate contract addresses when present
+  for (const [name, value] of [
+    ["CIRCLE_FACTORY_ADDRESS", circleFactoryAddress],
+    ["REPUTATION_ADDRESS", reputationAddress],
+    ["USDC_ADDRESS", usdcAddress],
+  ] as const) {
+    if (value && !SOROBAN_CONTRACT_ID_RE.test(value)) {
+      throw new Error(
+        `${name} is not a valid Soroban contract ID (expected C-prefixed 56-char base32, got "${value}")`,
+      );
+    }
+  }
+
+  return {
+    network,
+    rpcUrl,
+    contracts: {
+      circleFactory: circleFactoryAddress,
+      reputation: reputationAddress,
+      usdc: usdcAddress,
+    },
+    // Flat aliases for test convenience
+    circleFactoryAddress,
+    reputationAddress,
+    usdcAddress,
+  };
+}
+
+/**
+ * Alias of `getDeploymentIdentity` using the name expected by config.test.ts.
+ * Exported for unit testing.
+ */
+export const parseDeploymentIdentity = getDeploymentIdentity;
+
+/**
+ * Assert that the current deployment identity matches a previously persisted
+ * fingerprint.  Throws when the fingerprint is null/undefined or when it
+ * does not match the fingerprint computed from `identity`.
+ *
+ * This is the runtime guard that prevents an indexer from silently continuing
+ * to ingest against a database that was initialized under a different
+ * network/contract configuration.
+ *
+ * Exported for unit testing.
+ */
+export function assertDeploymentIdentityMatches(
+  identity: DeploymentIdentity,
+  storedFingerprint: string | null | undefined,
+): void {
+  if (!storedFingerprint) {
+    throw new Error(
+      `[indexer] Deployment identity check failed: no fingerprint stored in the database. ` +
+        `The database may not have been initialised yet, or the identity row is missing.`,
+    );
+  }
+  const currentFingerprint = computeDeploymentFingerprint(identity);
+  if (currentFingerprint !== storedFingerprint) {
+    throw new Error(
+      `[indexer] Deployment identity mismatch: the database was initialised for a different ` +
+        `network or contract set (stored fingerprint: ${storedFingerprint}, ` +
+        `current fingerprint: ${currentFingerprint}). ` +
+        `Each database supports exactly one deployment — use a separate database for each network/contract set.`,
+    );
+  }
 }
 
 /**
@@ -218,13 +305,6 @@ function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-=======
-/** Soroban contract IDs are C-prefixed, 56-char base32 strings. */
-const SOROBAN_CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
-
-type Env = Record<string, string | undefined>;
-
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 /** Returns the required keys that are missing or blank. Exported for unit testing. */
 export function getMissingEnvVars(env: Env = process.env): string[] {
   return REQUIRED_ENV_VARS.filter((key) => !env[key] || env[key]!.trim() === "");
@@ -256,17 +336,11 @@ export function getMalformedContractAddresses(env: Env = process.env): string[] 
 export function assertEnvVars(env: Env = process.env): void {
   const missing = getMissingEnvVars(env);
   const malformed = getMalformedContractAddresses(env);
-<<<<<<< HEAD
   const networkErrors = getNetworkIdentityErrors(env);
   const problems = [
     ...missing.map((k) => `  • ${k} is missing or blank`),
     ...malformed.map((m) => `  • ${m}`),
     ...networkErrors.map((m) => `  • ${m}`),
-=======
-  const problems = [
-    ...missing.map((k) => `  • ${k} is missing or blank`),
-    ...malformed.map((m) => `  • ${m}`),
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
   ];
   if (problems.length === 0) {
     console.log("[circleup-indexer] Environment validation passed ✓");
@@ -301,11 +375,6 @@ export function parseStartLedger(raw: string | undefined): number {
 }
 
 // ── DB connection retry bounds ────────────────────────────────────────────────
-// Hard upper bounds prevent a misconfigured env var from creating an
-// indefinitely long startup stall.  The retry ceiling (50) gives plenty of
-// headroom for slow container orchestration while still terminating within a
-// reasonable time.  The delay ceiling (60 s) stops exponential backoff from
-// producing absurdly long waits on a badly-set base delay.
 const DB_CONNECT_MAX_RETRIES_MAX = 50;
 const DB_CONNECT_BASE_DELAY_MS_MAX = 60_000;
 
@@ -331,9 +400,6 @@ export function parseDbConnectBaseDelayMs(raw: string | undefined): number {
   return n;
 }
 
-// Soroban RPC's getEvents rejects a limit above 10,000, so bound it here with
-// a clear message rather than letting a typo'd env var surface as an opaque
-// RPC error on the first poll.
 const MAX_EVENTS_LIMIT = 10_000;
 
 /** Exported for unit testing. */
@@ -347,11 +413,6 @@ export function parseEventsLimit(raw: string | undefined): number {
   return n;
 }
 
-// ── Poll interval ─────────────────────────────────────────────────────────────
-// A poll interval below 500 ms would hammer the Soroban RPC endpoint and
-// almost certainly trigger rate-limiting before returning any useful data.
-// 500 ms is deliberately conservative — real deployments should use the
-// default 5 s or higher.
 const POLL_INTERVAL_MS_MIN = 500;
 
 /** Exported for unit testing. */
@@ -365,10 +426,6 @@ export function parsePollIntervalMs(raw: string | undefined): number {
   return n;
 }
 
-// ── Soroban RPC retry ─────────────────────────────────────────────────────────
-// Maximum number of attempts for a single RPC call before it is declared
-// failed.  4 attempts with a 500 ms base delay (doubling each time) give a
-// worst-case retry budget of ~3.5 s per call before the poll cycle fails.
 const RPC_RETRY_MAX_ATTEMPTS_MAX = 20;
 
 /** Exported for unit testing. */
@@ -382,9 +439,6 @@ export function parseRpcRetryMaxAttempts(raw: string | undefined): number {
   return n;
 }
 
-// Base delay for the first RPC retry interval (ms).  Each retry doubles this
-// with full jitter, so the actual worst-case ceiling is capped by
-// RPC_RETRY_MAX_ATTEMPTS rather than the delay alone.
 const RPC_RETRY_BASE_DELAY_MS_MAX = 30_000;
 
 /** Exported for unit testing. */
@@ -398,13 +452,9 @@ export function parseRpcRetryBaseDelayMs(raw: string | undefined): number {
   return n;
 }
 
-// ── Poll-cycle backoff ────────────────────────────────────────────────────────
-// When the entire poll cycle fails (not just a single RPC call) these three
-// parameters control the exponential backoff between retries.  They mirror the
-// RPC retry params in intent but operate at the higher polling-loop level.
 const POLL_BACKOFF_INITIAL_MS_MIN = 100;
 const POLL_BACKOFF_INITIAL_MS_MAX = 60_000;
-const POLL_BACKOFF_MAX_MS_MAX = 300_000; // 5 minutes absolute ceiling
+const POLL_BACKOFF_MAX_MS_MAX = 300_000;
 
 /** Exported for unit testing. */
 export function parsePollBackoffInitialMs(raw: string | undefined): number {
@@ -435,8 +485,7 @@ export function parsePollBackoffMaxMs(raw: string | undefined): number {
 
 /**
  * Parse the backoff multiplier, which must be a finite number > 1.
- * Values ≤ 1 would prevent backoff from growing (or shrink it), making the
- * "exponential" label misleading. Exported for unit testing.
+ * Exported for unit testing.
  */
 export function parsePollBackoffMultiplier(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") return 2.0;
@@ -449,76 +498,50 @@ export function parsePollBackoffMultiplier(raw: string | undefined): number {
   return n;
 }
 
-assertEnvVars();
-
-export const DATABASE_URL = process.env.DATABASE_URL!;
-export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
-export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
-export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
-export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
-<<<<<<< HEAD
-export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
-export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
-
-// Network identity shared with deployment output. Optional for backwards
-// compatibility, but when present it is validated against the contract
-// addresses above so a mismatched network can never reach the indexer.
-export const STELLAR_NETWORK = process.env.STELLAR_NETWORK?.trim() || undefined;
-export const STELLAR_NETWORK_PASSPHRASE =
-  process.env.STELLAR_NETWORK_PASSPHRASE?.trim() || undefined;
-export const DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT =
-  process.env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim() || undefined;
-=======
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
-
-export const PORT = parsePositiveIntEnv("PORT", process.env.PORT, 3001);
-export const START_LEDGER = parseStartLedger(process.env.START_LEDGER);
-export const POLL_INTERVAL_MS = parsePollIntervalMs(process.env.POLL_INTERVAL_MS);
-export const EVENTS_LIMIT = parseEventsLimit(process.env.EVENTS_LIMIT);
-
-// Maximum milliseconds to wait for in-flight work (poll cycle + HTTP drain +
-// pool close) to finish before forcing a hard process.exit(1).  Keeping this
-// bounded prevents a hung RPC call or a slow DB write from stalling a
-// rolling deployment indefinitely.  Default: 30 s — long enough for a
-// single Soroban RPC call with retries to complete.
-export const SHUTDOWN_GRACE_PERIOD_MS = parsePositiveIntEnv(
-  "SHUTDOWN_GRACE_PERIOD_MS",
-  process.env.SHUTDOWN_GRACE_PERIOD_MS,
-  30_000,
-);
-
-// ── DB pool startup retry ─────────────────────────────────────────────────────
-// How many times connectWithRetry() will attempt to acquire the first
-// Postgres connection before aborting boot.  Each retry uses exponential
-// backoff starting at DB_CONNECT_BASE_DELAY_MS.
-// Default: 5 attempts (delays: 1 s, 2 s, 4 s, 8 s → max ~15 s total wait).
-export const DB_CONNECT_MAX_RETRIES = parseDbConnectMaxRetries(
-  process.env.DB_CONNECT_MAX_RETRIES,
-);
-
-// Base delay in milliseconds for the first retry interval.  Each subsequent
-// retry doubles this value (exponential backoff without jitter, since this
-// is a single-instance startup probe rather than a distributed load-spread
-// concern).  Default: 1000 ms.
-export const DB_CONNECT_BASE_DELAY_MS = parseDbConnectBaseDelayMs(
-  process.env.DB_CONNECT_BASE_DELAY_MS,
-);
-
-<<<<<<< HEAD
-// ── DB pool sizing and backpressure ──────────────────────────────────────────
-// These three parameters define the backpressure policy for the Postgres
-// connection pool.  Together they ensure that:
-//   - DB demand is bounded (DB_POOL_MAX caps active connections).
-//   - Overload is explicit: a caller that cannot acquire a connection within
-//     DB_ACQUIRE_TIMEOUT_MS receives a PoolSaturationError instead of
-//     queuing indefinitely.
-//   - Individual queries cannot stall the pool forever: DB_STATEMENT_TIMEOUT_MS
-//     causes Postgres to cancel a query that exceeds its budget, releasing the
-//     connection for the next waiter.
+/**
+ * Parse POLL_CYCLE_WARN_MS — zero disables the watchdog warning.
+ * Range: [0, 300_000]. Default: 20_000 ms.
+ * Exported for unit testing.
+ */
+export function parsePollCycleWarnMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 20_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 300_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_CYCLE_WARN_MS must be at most 300000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
 
 /**
- * Parse DB_POOL_MAX — maximum Postgres connections the pool may hold open.
- * Range: [1, 100].  Default: 10.
+ * Parse POLL_RPC_TIMEOUT_MS — 0 disables the per-call timeout.
+ * Range: [0, 120_000]. Default: 30_000 ms.
+ * Exported for unit testing.
+ */
+export function parsePollRpcTimeoutMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 30_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be a non-negative integer, got: "${raw}"`,
+    );
+  }
+  if (n > 120_000) {
+    throw new Error(
+      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be at most 120000ms, got: "${raw}"`,
+    );
+  }
+  return n;
+}
+
+/**
+ * Parse DB_POOL_MAX — maximum Postgres connections. Range: [1, 100]. Default: 10.
  * Exported for unit testing.
  */
 export function parseDbPoolMax(raw: string | undefined): number {
@@ -532,9 +555,7 @@ export function parseDbPoolMax(raw: string | undefined): number {
 }
 
 /**
- * Parse DB_ACQUIRE_TIMEOUT_MS — maximum milliseconds a caller will wait for a
- * free connection before receiving a PoolSaturationError.
- * Range: [50, 30_000].  Default: 5_000 ms.
+ * Parse DB_ACQUIRE_TIMEOUT_MS. Range: [50, 30_000]. Default: 5_000 ms.
  * Exported for unit testing.
  */
 export function parseDbAcquireTimeoutMs(raw: string | undefined): number {
@@ -553,11 +574,8 @@ export function parseDbAcquireTimeoutMs(raw: string | undefined): number {
 }
 
 /**
- * Parse DB_STATEMENT_TIMEOUT_MS — milliseconds before Postgres cancels a
- * running query.  Applied as SET statement_timeout on every connection
- * checkout so a hung query releases its connection within a bounded time.
- * Range: [0, 300_000].  0 disables the per-statement timeout.
- * Default: 30_000 ms.
+ * Parse DB_STATEMENT_TIMEOUT_MS. Range: [0, 300_000]. Default: 30_000 ms.
+ * 0 disables the per-statement timeout.
  * Exported for unit testing.
  */
 export function parseDbStatementTimeoutMs(raw: string | undefined): number {
@@ -576,113 +594,101 @@ export function parseDbStatementTimeoutMs(raw: string | undefined): number {
   return n;
 }
 
-export const DB_POOL_MAX = parseDbPoolMax(process.env.DB_POOL_MAX);
-export const DB_ACQUIRE_TIMEOUT_MS = parseDbAcquireTimeoutMs(process.env.DB_ACQUIRE_TIMEOUT_MS);
-export const DB_STATEMENT_TIMEOUT_MS = parseDbStatementTimeoutMs(process.env.DB_STATEMENT_TIMEOUT_MS);
-=======
-// ── Soroban RPC retry ─────────────────────────────────────────────────────────
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
-// Maximum retry attempts for a single RPC call (getLatestLedger, getEvents).
-// Default: 4 attempts. Upper bound: 20.
+assertEnvVars();
+
+export const DATABASE_URL = process.env.DATABASE_URL!;
+export const STELLAR_RPC_URL = process.env.STELLAR_RPC_URL!;
+export const CIRCLE_FACTORY_ADDRESS = process.env.CIRCLE_FACTORY_ADDRESS!;
+export const REPUTATION_ADDRESS = process.env.REPUTATION_ADDRESS!;
+export const USDC_ADDRESS = process.env.USDC_ADDRESS!;
+export const STELLAR_NETWORK = parseStellarNetwork(process.env.STELLAR_NETWORK);
+export const DEPLOYMENT_IDENTITY = getDeploymentIdentity(process.env);
+
+// Network identity shared with deployment output. Optional for backwards
+// compatibility, but when present it is validated against the contract
+// addresses above so a mismatched network can never reach the indexer.
+export const STELLAR_NETWORK_PASSPHRASE =
+  process.env.STELLAR_NETWORK_PASSPHRASE?.trim() || undefined;
+export const DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT =
+  process.env.DEPLOYMENT_NETWORK_PASSPHRASE_FINGERPRINT?.trim() || undefined;
+
+export const PORT = parsePositiveIntEnv("PORT", process.env.PORT, 3001);
+export const START_LEDGER = parseStartLedger(process.env.START_LEDGER);
+export const POLL_INTERVAL_MS = parsePollIntervalMs(process.env.POLL_INTERVAL_MS);
+export const EVENTS_LIMIT = parseEventsLimit(process.env.EVENTS_LIMIT);
+
+export const SHUTDOWN_GRACE_PERIOD_MS = parsePositiveIntEnv(
+  "SHUTDOWN_GRACE_PERIOD_MS",
+  process.env.SHUTDOWN_GRACE_PERIOD_MS,
+  30_000,
+);
+
+export const DB_CONNECT_MAX_RETRIES = parseDbConnectMaxRetries(
+  process.env.DB_CONNECT_MAX_RETRIES,
+);
+
+export const DB_CONNECT_BASE_DELAY_MS = parseDbConnectBaseDelayMs(
+  process.env.DB_CONNECT_BASE_DELAY_MS,
+);
+
 export const RPC_RETRY_MAX_ATTEMPTS = parseRpcRetryMaxAttempts(
   process.env.RPC_RETRY_MAX_ATTEMPTS,
 );
 
-// Base delay for the first RPC retry, in ms.  Subsequent retries double this
-// with full jitter.  Default: 500 ms. Upper bound: 30000 ms.
 export const RPC_RETRY_BASE_DELAY_MS = parseRpcRetryBaseDelayMs(
   process.env.RPC_RETRY_BASE_DELAY_MS,
 );
 
-// ── Poll-cycle backoff ────────────────────────────────────────────────────────
-// Initial interval before the first retry when the entire poll cycle fails.
-// Default: 1000 ms. Range: [100, 60000] ms.
 export const POLL_BACKOFF_INITIAL_MS = parsePollBackoffInitialMs(
   process.env.POLL_BACKOFF_INITIAL_MS,
 );
 
-// Maximum interval the poll-cycle backoff will grow to.  Default: 60000 ms.
-// Upper bound: 300000 ms (5 min).
 export const POLL_BACKOFF_MAX_MS = parsePollBackoffMaxMs(
   process.env.POLL_BACKOFF_MAX_MS,
 );
 
-// Exponential growth factor for poll-cycle backoff.  Must be > 1.
-// Default: 2.0 (doubles each failure).
 export const POLL_BACKOFF_MULTIPLIER = parsePollBackoffMultiplier(
   process.env.POLL_BACKOFF_MULTIPLIER,
 );
-<<<<<<< HEAD
+
+export const POLL_CYCLE_WARN_MS = parsePollCycleWarnMs(process.env.POLL_CYCLE_WARN_MS);
+export const POLL_RPC_TIMEOUT_MS = parsePollRpcTimeoutMs(process.env.POLL_RPC_TIMEOUT_MS);
+
+export const DB_POOL_MAX = parseDbPoolMax(process.env.DB_POOL_MAX);
+export const DB_ACQUIRE_TIMEOUT_MS = parseDbAcquireTimeoutMs(process.env.DB_ACQUIRE_TIMEOUT_MS);
+export const DB_STATEMENT_TIMEOUT_MS = parseDbStatementTimeoutMs(process.env.DB_STATEMENT_TIMEOUT_MS);
 
 // Polls remain serial; no additional database workers are created.
 export const BACKFILL_MAX_LEDGERS = boundedInteger("BACKFILL_MAX_LEDGERS", process.env.BACKFILL_MAX_LEDGERS, 100, 10000);
 export const BACKFILL_MAX_EVENTS = boundedInteger("BACKFILL_MAX_EVENTS", process.env.BACKFILL_MAX_EVENTS, 10000, 100000);
 export const BACKFILL_MAX_PAGES = boundedInteger("BACKFILL_MAX_PAGES", process.env.BACKFILL_MAX_PAGES, 100, 1000);
 
-// ── Poll-cycle watchdog ───────────────────────────────────────────────────────
-// POLL_CYCLE_WARN_MS: when a single poll cycle (RPC fetch + DB write) exceeds
-// this duration a structured warning is emitted at the "warn" level so
-// operators can observe and alert on slow or stuck cycles before they delay
-// shutdown or cascade into the backoff state.
-//
-// A cycle that hangs without rejecting is the primary risk: exponential
-// backoff only fires after a failure, so a cycle that just takes a very long
-// time (e.g. an RPC call that never returns, or a DB write waiting on a lock)
-// is invisible without a watchdog.
-//
-// Setting this below POLL_INTERVAL_MS would fire on nearly every healthy
-// cycle; we default to 4× the default poll interval (20 s) which covers
-// several RPC retries + a DB commit while still giving operators an early
-// signal before the SHUTDOWN_GRACE_PERIOD_MS is reached.
-//
-// 0 disables the watchdog warning.  Range: [0, 300_000].  Default: 20_000 ms.
-export function parsePollCycleWarnMs(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return 20_000;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0) {
-    throw new Error(
-      `[circleup-indexer] POLL_CYCLE_WARN_MS must be a non-negative integer, got: "${raw}"`,
-    );
-  }
-  if (n > 300_000) {
-    throw new Error(
-      `[circleup-indexer] POLL_CYCLE_WARN_MS must be at most 300000ms, got: "${raw}"`,
-    );
-  }
-  return n;
-}
-
-// ── RPC call timeout ──────────────────────────────────────────────────────────
-// POLL_RPC_TIMEOUT_MS bounds each individual Soroban RPC call (getLatestLedger
-// and each getEvents page) so a call that connects but never receives a
-// response does not hold the poll cycle open indefinitely.
-//
-// This is applied as an AbortSignal.timeout() on the underlying fetch inside
-// withRpcRetry.  It caps one attempt, not the total retry budget; each retry
-// starts a fresh timeout.  Set to 0 to rely on the OS/network stack's own
-// connection timeout instead.
-//
-// The value must be large enough to accommodate slow Soroban RPCs under load
-// (observed p99 ~8 s) while still allowing a failed attempt to be retried
-// within the poll interval.  Default: 30_000 ms (covers RPC_RETRY_MAX_ATTEMPTS
-// retries of 4× before the poll cycle gives up).  Range: [0, 120_000].
-export function parsePollRpcTimeoutMs(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return 30_000;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0) {
-    throw new Error(
-      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be a non-negative integer, got: "${raw}"`,
-    );
-  }
-  if (n > 120_000) {
-    throw new Error(
-      `[circleup-indexer] POLL_RPC_TIMEOUT_MS must be at most 120000ms, got: "${raw}"`,
-    );
-  }
-  return n;
-}
-
-export const POLL_CYCLE_WARN_MS = parsePollCycleWarnMs(process.env.POLL_CYCLE_WARN_MS);
-export const POLL_RPC_TIMEOUT_MS = parsePollRpcTimeoutMs(process.env.POLL_RPC_TIMEOUT_MS);
-=======
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
+// Export config object for callers that prefer a single import
+export const config = {
+  DATABASE_URL,
+  STELLAR_RPC_URL,
+  CIRCLE_FACTORY_ADDRESS,
+  REPUTATION_ADDRESS,
+  USDC_ADDRESS,
+  STELLAR_NETWORK,
+  PORT,
+  START_LEDGER,
+  POLL_INTERVAL_MS,
+  EVENTS_LIMIT,
+  SHUTDOWN_GRACE_PERIOD_MS,
+  DB_CONNECT_MAX_RETRIES,
+  DB_CONNECT_BASE_DELAY_MS,
+  RPC_RETRY_MAX_ATTEMPTS,
+  RPC_RETRY_BASE_DELAY_MS,
+  POLL_BACKOFF_INITIAL_MS,
+  POLL_BACKOFF_MAX_MS,
+  POLL_BACKOFF_MULTIPLIER,
+  POLL_CYCLE_WARN_MS,
+  POLL_RPC_TIMEOUT_MS,
+  DB_POOL_MAX,
+  DB_ACQUIRE_TIMEOUT_MS,
+  DB_STATEMENT_TIMEOUT_MS,
+  BACKFILL_MAX_LEDGERS,
+  BACKFILL_MAX_EVENTS,
+  BACKFILL_MAX_PAGES,
+};
