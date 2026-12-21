@@ -51,6 +51,15 @@ import {
   isGateBlocked,
   isSnapshotFresh,
 } from "./gating";
+import {
+  buildTxDiagnostic,
+  diagnosticFromTxResult,
+} from "./diagnostics";
+import type {
+  TxDiagnostic,
+  TxDiagnosticInput,
+  TxDiagnosticSink,
+} from "./diagnostics";
 import type {
   ActualState,
   CircleAction,
@@ -654,6 +663,43 @@ export interface WriteOptions {
    * idempotency key — see {@link TxMetadata}.
    */
   metadata?: TxMetadata;
+
+  /**
+   * Opt-in stale-write preflight (issue #347).  When supplied, the mutation
+   * force-refreshes on-chain state and compares it against
+   * `preflight.expected`; any divergence returns a {@link TxFailure} with
+   * `errorCode: "stale_state"` before a transaction is submitted.
+   */
+  preflight?: PreflightOptions;
+
+  /**
+   * Shorthand for `preflight.expected` so callers can write
+   * `client.contribute(kp, { expected: { roundIndex: 2 } })`.  Ignored when
+   * `preflight` is supplied explicitly.
+   */
+  expected?: ExpectedState;
+
+  /**
+   * Member address used to resolve `expected.hasContributed` when only the
+   * shorthand `expected` form is supplied.  Ignored otherwise.
+   */
+  memberAddress?: string;
+}
+
+/**
+ * Normalise a {@link WriteOptions} into the single {@link PreflightOptions}
+ * consumed by the mutation guard, or `undefined` when the caller opted out
+ * (the fast path — no extra RPC round-trip).
+ */
+function preflightOptionsFrom(
+  options: WriteOptions | undefined,
+): PreflightOptions | undefined {
+  if (!options) return undefined;
+  if (options.preflight) return options.preflight;
+  if (options.expected) {
+    return { expected: options.expected, memberAddress: options.memberAddress };
+  }
+  return undefined;
 }
 
 /**
@@ -712,6 +758,8 @@ export class CircleUpClient {
   protected pollConfig: Required<PollConfig>;
   /** Optional structured-log sink; see {@link setTxLogger}. */
   protected txLogger?: TxLogger;
+  /** Optional privacy-safe diagnostic sink; see {@link setDiagnosticSink}. */
+  protected diagnosticSink?: TxDiagnosticSink;
 
   constructor(config: CircleUpConfig, pollConfig?: PollConfig) {
     // Validate upfront so callers get a clear message for misconfiguration
@@ -750,7 +798,7 @@ export class CircleUpClient {
    * A logger that throws must never turn a successful (or already-failed)
    * transaction into a different outcome, so its error is swallowed here.
    */
-  private emitTxLog(event: TxLogEvent): void {
+  protected emitTxLog(event: TxLogEvent): void {
     const logger = this.txLogger;
     if (!logger) return;
     try {
@@ -758,6 +806,73 @@ export class CircleUpClient {
     } catch {
       // A misbehaving logger must not affect the transaction result.
     }
+  }
+
+  // ── Privacy-safe diagnostics (issue #1047) ─────────────────────────────────
+
+  /**
+   * Register a {@link TxDiagnosticSink} to receive the safe-to-log diagnostic
+   * representation of every write — one event per lifecycle phase
+   * (`simulated` → `submitted` → `confirmed` | `failed`).
+   *
+   * Unlike {@link setTxLogger}, which receives rich lifecycle events, the
+   * sink receives only the documented {@link TX_DIAGNOSTIC_FIELDS} allowlist:
+   * schema version, phase, network identifier (`testnet`/`mainnet`), operation
+   * label, transaction hash, ledger, error category, and the fixed labels of
+   * any dropped fields. Credentials, signed XDR, ScVal arguments, raw config
+   * (rpcUrl / passphrase / contract addresses), correlation metadata beyond
+   * the `operation` label, and raw error strings are never delivered.
+   *
+   * Diagnostics are intended for forwarding to a support system; see
+   * `docs/DIAGNOSTICS.md` for the consent and retention expectations that
+   * apply before transmitting them. Opt-in: with no sink registered the SDK
+   * emits nothing. Pass `undefined` to detach. Returns `this` for chaining.
+   */
+  setDiagnosticSink(sink: TxDiagnosticSink | undefined): this {
+    this.diagnosticSink = sink;
+    return this;
+  }
+
+  /**
+   * Deliver one {@link TxDiagnostic} to the registered sink, fire-and-forget.
+   *
+   * A sink that throws must never change the transaction result, so its error
+   * is swallowed here — same contract as the structured tx logger.
+   */
+  protected emitDiagnostic(input: TxDiagnosticInput): void {
+    const sink = this.diagnosticSink;
+    if (!sink) return;
+    try {
+      sink(buildTxDiagnostic(input));
+    } catch {
+      // A misbehaving sink must not affect the transaction result.
+    }
+  }
+
+  /**
+   * Build the privacy-safe {@link TxDiagnostic} for an already-completed
+   * {@link TxResult}.
+   *
+   * Useful when an application catches a failure returned from an earlier call
+   * and wants a support-ready payload for it:
+   *
+   * @example
+   * const result = await client.contribute(keypair, {
+   *   metadata: { operation: "ui-contribute" },
+   * });
+   * if (!result.success) {
+   *   supportTicket.add(serializeTxDiagnostic(client.toDiagnostic(result)));
+   * }
+   *
+   * @param result    Any {@link TxResult} produced by this SDK.
+   * @param operation Optional correlation label; defaults to the result's
+   *                  sanitised `metadata.operation` when present.
+   */
+  toDiagnostic(result: TxResult, operation?: string): TxDiagnostic {
+    return diagnosticFromTxResult(result, {
+      operation,
+      networkPassphrase: this.config.networkPassphrase,
+    });
   }
 
   // ── Tx helpers ──────────────────────────────────────────────────────────────
@@ -807,6 +922,18 @@ export class CircleUpClient {
       ledger: result.success ? result.ledger : undefined,
       errorCode: result.success ? undefined : result.errorCode,
       metadata,
+    });
+
+    // Exactly one terminal diagnostic per call, carrying the same allowlisted
+    // fields the sink documents — see TxDiagnostic (issue #1047).
+    this.emitDiagnostic({
+      phase: result.success ? "confirmed" : "failed",
+      networkPassphrase: this.config.networkPassphrase,
+      operation: metadata?.operation,
+      fallbackOperation: method,
+      txHash: result.txHash || undefined,
+      ledger: result.success ? result.ledger : undefined,
+      errorCode: result.success ? undefined : result.errorCode,
     });
 
     return attachMetadata(result, metadata);
@@ -901,6 +1028,12 @@ export class CircleUpClient {
     // Simulation succeeded: the call is valid against current on-chain state.
     // No hash exists yet — that arrives once the network queues the submission.
     this.emitTxLog({ phase: "simulated", ctx, contractId, method, metadata });
+    this.emitDiagnostic({
+      phase: "simulated",
+      networkPassphrase: this.config.networkPassphrase,
+      operation: metadata?.operation,
+      fallbackOperation: method,
+    });
 
     let preparedTx: ReturnType<TransactionBuilder["build"]>;
     try {
@@ -970,6 +1103,13 @@ export class CircleUpClient {
     // The network has queued the transaction and a hash now exists — this is the
     // first point a UI action can be tied to an on-chain identifier.
     this.emitTxLog({ phase: "submitted", ctx, contractId, method, txHash: hash, metadata });
+    this.emitDiagnostic({
+      phase: "submitted",
+      networkPassphrase: this.config.networkPassphrase,
+      operation: metadata?.operation,
+      fallbackOperation: method,
+      txHash: hash,
+    });
 
     const { timeoutMs, initialIntervalMs, maxIntervalMs, backoffFactor, maxConsecutiveErrors } =
       this.pollConfig;
@@ -1096,13 +1236,23 @@ export class CircleUpClient {
     } catch (err: any) {
       // Preserve correlation metadata even when argument encoding fails, so a
       // caller's failed attempt still ties back to the originating UI action.
+      const metadata = sanitizeTxMetadata(options?.metadata);
+      // The failure precedes buildAndSend, so emit its terminal diagnostic
+      // here to keep the sink's lifecycle complete.
+      this.emitDiagnostic({
+        phase: "failed",
+        networkPassphrase: this.config.networkPassphrase,
+        operation: metadata?.operation,
+        fallbackOperation: method,
+        errorCode: "invalid_argument",
+      });
       return attachMetadata(
         txFailure(
           "",
           `Invalid arguments for ${contractId}.${method}: ${err?.message ?? "unknown"}`,
           "invalid_argument",
         ),
-        sanitizeTxMetadata(options?.metadata),
+        metadata,
       );
     }
     return this.buildAndSend(sourceKeypair, contractId, method, args, options);
@@ -1248,6 +1398,16 @@ export class FactoryClient extends CircleUpClient {
     if (argError) {
       // Echo correlation metadata even on this pre-flight rejection so the
       // caller can tie the failed attempt back to its originating UI action.
+      const metadata = sanitizeTxMetadata(options?.metadata);
+      // This failure never reaches buildAndSend, so emit its terminal
+      // diagnostic here — the sink still sees the failed phase and category.
+      this.emitDiagnostic({
+        phase: "failed",
+        networkPassphrase: this.config.networkPassphrase,
+        operation: metadata?.operation,
+        fallbackOperation: "create_circle",
+        errorCode: "invalid_argument",
+      });
       const result: TxResult = attachMetadata(
         {
           success: false,
@@ -1255,7 +1415,7 @@ export class FactoryClient extends CircleUpClient {
           errorMessage: `Invalid arguments for create_circle: ${argError}`,
           errorCode: "invalid_argument",
         },
-        sanitizeTxMetadata(options?.metadata),
+        metadata,
       );
       return { result };
     }
@@ -1435,6 +1595,8 @@ export class CircleClient extends CircleUpClient {
   // ── Mutations ────────────────────────────────────────────────────────────────
 
   async join(member: Keypair, options?: WriteOptions): Promise<TxResult> {
+    const stale = await this.preflightGuard(preflightOptionsFrom(options));
+    if (stale) return attachMetadata(stale, sanitizeTxMetadata(options?.metadata));
     const result = await this.encodeAndSend(
       member,
       this.circleAddress,
@@ -1447,6 +1609,8 @@ export class CircleClient extends CircleUpClient {
   }
 
   async contribute(member: Keypair, options?: WriteOptions): Promise<TxResult> {
+    const stale = await this.preflightGuard(preflightOptionsFrom(options));
+    if (stale) return attachMetadata(stale, sanitizeTxMetadata(options?.metadata));
     const result = await this.encodeAndSend(
       member,
       this.circleAddress,
@@ -1459,6 +1623,8 @@ export class CircleClient extends CircleUpClient {
   }
 
   async payout(caller: Keypair, options?: WriteOptions): Promise<TxResult> {
+    const stale = await this.preflightGuard(preflightOptionsFrom(options));
+    if (stale) return attachMetadata(stale, sanitizeTxMetadata(options?.metadata));
     const result = await this.buildAndSend(
       caller,
       this.circleAddress,
@@ -1477,6 +1643,8 @@ export class CircleClient extends CircleUpClient {
   ): Promise<TxResult> {
     // Validate the member address early so callers get a clear error that names
     // the field rather than an opaque scAddress throw wrapped in encodeAndSend.
+    // This runs BEFORE the preflight so a bad argument never spends the extra
+    // state-read round-trip.
     const argError = validateContractArgs([
       { name: "member", value: member, type: "address" },
     ]);
@@ -1492,8 +1660,8 @@ export class CircleClient extends CircleUpClient {
         sanitizeTxMetadata(options?.metadata),
       );
     }
-    const stale = await this.preflightGuard(preflight);
-    if (stale) return stale;
+    const stale = await this.preflightGuard(preflightOptionsFrom(options));
+    if (stale) return attachMetadata(stale, sanitizeTxMetadata(options?.metadata));
     const result = await this.encodeAndSend(
       caller,
       this.circleAddress,
@@ -1506,6 +1674,8 @@ export class CircleClient extends CircleUpClient {
   }
 
   async close(caller: Keypair, options?: WriteOptions): Promise<TxResult> {
+    const stale = await this.preflightGuard(preflightOptionsFrom(options));
+    if (stale) return attachMetadata(stale, sanitizeTxMetadata(options?.metadata));
     const result = await this.encodeAndSend(
       caller,
       this.circleAddress,

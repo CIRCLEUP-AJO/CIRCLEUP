@@ -891,6 +891,13 @@ export interface TxFailure {
    */
   readonly errorCode: TxErrorCode;
   /**
+   * Typed divergence list, present only on `errorCode: "stale_state"` failures
+   * produced by the opt-in write preflight.  Each entry names a state field
+   * the caller pinned and the value freshly read from chain — safe field
+   * names and comparable scalars only, never raw RPC payloads.
+   */
+  readonly mismatches?: readonly StateMismatch[];
+  /**
    * Correlation metadata supplied by the caller on the originating write, echoed
    * back verbatim (after {@link sanitizeTxMetadata}).  Present on failures too,
    * so a failed attempt — including one that will be retried — can be tied back
