@@ -146,8 +146,11 @@ Existing tested guarantees:
 
 ---
 
-## 7. Storage cost
+## 7. Storage cost and compatibility
 
+- [ ] **Does this change a storage key, stored type, scope or the meaning of a
+  stored value?**  If so, paste the completed
+  [storage compatibility review](./UPGRADE_COMPATIBILITY.md#storage-compatibility-review).
 - [ ] **How many new persistent storage entries does this change introduce per
   call?**  Refer to the storage budget table in the circle contract module doc
   comment.

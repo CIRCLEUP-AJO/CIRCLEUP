@@ -112,7 +112,11 @@ A release candidate may be promoted only when:
 3. Each remaining **warning** has a named owner and a written reason in the
    release notes. Unbaselined resource cells and max-tier overruns are
    acceptable only on that basis.
-4. Two reviewers sign off for mainnet: one contracts owner and one
+4. If any contract storage changed since the last release, the completed
+   [storage compatibility review](./UPGRADE_COMPATIBILITY.md#storage-compatibility-review)
+   is attached. It covers new deployments and deployed instances separately and
+   includes the rollback answer. If nothing changed, the record says so.
+5. Two reviewers sign off for mainnet: one contracts owner and one
    app/indexer owner.
 
 ## Rollout blocking rules
