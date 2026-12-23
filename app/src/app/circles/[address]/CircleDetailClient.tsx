@@ -253,6 +253,20 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
 // ΓöÇΓöÇΓöÇ Action key type ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 type ActionKey = "join" | "contribute" | "payout" | "default" | "close";
+type ReviewAction = Exclude<ActionKey, "default">;
+
+interface ActionReviewState {
+  action: ReviewAction;
+  args: xdr.ScVal[];
+  memberAddress: string;
+  circleStatus: string;
+  roundIndex: number;
+  roundAmount: string;
+  memberCount: number;
+  payoutAmount: string;
+  recipientAddress: string | null;
+  remainingCollateral: string;
+}
 
 // ΓöÇΓöÇΓöÇ Success state shape ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
@@ -1122,6 +1136,20 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
   const [inviteUrl,           setInviteUrl]           = useState<string | null>(null);
   const [contributionReceipt, setContributionReceipt] = useState<ContributionReceipt | null>(null);
   const [defaultConfirm,      setDefaultConfirm]      = useState<DefaultConfirmState | null>(null);
+  const [actionReview, setActionReview] = useState<ActionReviewState | null>(null);
+  const actionReviewRef = useRef<HTMLDivElement>(null);
+  const actionReviewTriggerRef = useRef<HTMLElement | null>(null);
+  const dismissActionReview = useCallback(() => {
+    setActionReview(null);
+    actionReviewTriggerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!actionReview) return;
+    actionReviewRef.current
+      ?.querySelector<HTMLElement>('button:not([disabled])')
+      ?.focus();
+  }, [actionReview]);
 <<<<<<< HEAD
   const defaultConfirmRef = useRef<HTMLDivElement>(null);
   const defaultConfirmTriggerRef = useRef<HTMLElement | null>(null);
@@ -1942,10 +1970,90 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
 
   // GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½ Action shortcuts GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½
 
-  const handleJoin       = () => doAction("join",       [new Address(walletAddress!).toScVal()]);
-  const handleContribute = () => doAction("contribute", [new Address(walletAddress!).toScVal()]);
-  const handlePayout     = () => doAction("payout",     []);
-  const handleClose      = () => doAction("close",      [new Address(walletAddress!).toScVal()]);
+  function reviewAction(action: ReviewAction) {
+    if (!walletAddress) {
+      setError("Connect your wallet first.");
+      return;
+    }
+    if (typeof document !== "undefined") {
+      actionReviewTriggerRef.current = document.activeElement as HTMLElement | null;
+    }
+
+    const roundAmount = data.circle.round_amount;
+    const args = action === "payout"
+      ? []
+      : [new Address(walletAddress).toScVal()];
+    const recipientAddress = action === "payout"
+      ? data.members.find((member) => member.payout_order === currentRound)?.member_address ?? null
+      : null;
+    if (action === "payout" && recipientAddress === null) {
+      setError("The scheduled payout recipient is unavailable. Refresh the circle data before reviewing the payout.");
+      return;
+    }
+    const remainingCollateral = action === "close"
+      ? data.members.reduce(
+          (total, member) => total + BigInt(member.collateral || "0"),
+          0n,
+        ).toString()
+      : "0";
+
+    setActionReview({
+      action,
+      args,
+      memberAddress: walletAddress,
+      circleStatus: data.circle.status,
+      roundIndex: currentRound,
+      roundAmount,
+      memberCount: data.circle.member_count,
+      payoutAmount: (BigInt(roundAmount) * BigInt(data.circle.member_count)).toString(),
+      recipientAddress,
+      remainingCollateral,
+    });
+  }
+
+  function confirmActionReview() {
+    if (!actionReview) return;
+    if (walletAddress !== actionReview.memberAddress) {
+      dismissActionReview();
+      setError("Wallet changed since this review. Reopen the review with the connected account.");
+      return;
+    }
+
+    const currentRecipient = data.members.find(
+      (member) => member.payout_order === currentRound,
+    )?.member_address ?? null;
+    const currentRemainingCollateral = actionReview.action === "close"
+      ? data.members.reduce(
+          (total, member) => total + BigInt(member.collateral || "0"),
+          0n,
+        ).toString()
+      : actionReview.remainingCollateral;
+    const reviewChanged =
+      actionReview.circleStatus !== data.circle.status ||
+      actionReview.roundAmount !== data.circle.round_amount ||
+      (actionReview.action !== "join" && actionReview.roundIndex !== currentRound) ||
+      (actionReview.action === "payout" &&
+        (actionReview.memberCount !== data.circle.member_count ||
+          actionReview.payoutAmount !==
+            (BigInt(data.circle.round_amount) * BigInt(data.circle.member_count)).toString() ||
+          actionReview.recipientAddress !== currentRecipient)) ||
+      (actionReview.action === "close" &&
+        actionReview.remainingCollateral !== currentRemainingCollateral);
+    if (reviewChanged) {
+      dismissActionReview();
+      setError("Circle details changed since this review. Review the updated action before continuing.");
+      return;
+    }
+
+    const { action, args } = actionReview;
+    setActionReview(null);
+    void doAction(action, args);
+  }
+
+  const handleJoin       = () => reviewAction("join");
+  const handleContribute = () => reviewAction("contribute");
+  const handlePayout     = () => reviewAction("payout");
+  const handleClose      = () => reviewAction("close");
 
   // GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½ Copy helpers GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½GÃ¯Â¿Â½Ã¯Â¿Â½
 
@@ -2190,10 +2298,10 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
 
   // ΓöÇΓöÇ Action shortcuts ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-  const handleJoin       = () => doAction("join",       [new Address(walletAddress!).toScVal()]);
-  const handleContribute = () => doAction("contribute", [new Address(walletAddress!).toScVal()]);
-  const handlePayout     = () => doAction("payout",     []);
-  const handleClose      = () => doAction("close",      [new Address(walletAddress!).toScVal()]);
+  const handleJoin       = () => reviewAction("join");
+  const handleContribute = () => reviewAction("contribute");
+  const handlePayout     = () => reviewAction("payout");
+  const handleClose      = () => reviewAction("close");
 
   // ΓöÇΓöÇ Copy helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
@@ -2645,6 +2753,120 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
           </div>
         )}
 
+        {actionReview && (
+          <div
+            ref={actionReviewRef}
+            role="alertdialog"
+            aria-modal="false"
+            aria-labelledby="action-review-title"
+            className="bg-blue-50 border border-blue-300 rounded-lg p-4 mb-3 space-y-3"
+          >
+            <h3 id="action-review-title" className="font-semibold text-blue-900 text-sm">
+              Review {actionReview.action === "join"
+                ? "joining this circle"
+                : actionReview.action === "contribute"
+                ? "your contribution"
+                : actionReview.action === "payout"
+                ? "this payout"
+                : "closing this circle"}
+            </h3>
+            <dl className="text-sm space-y-1 text-blue-800">
+              <div className="flex gap-2">
+                <dt className="font-medium w-24 shrink-0">Circle</dt>
+                <dd className="font-mono text-xs break-all">{circleAddress}</dd>
+              </div>
+              {actionReview.action !== "payout" && (
+                <div className="flex gap-2">
+                  <dt className="font-medium w-24 shrink-0">Member</dt>
+                  <dd className="font-mono text-xs break-all">{actionReview.memberAddress}</dd>
+                </div>
+              )}
+              {(actionReview.action === "contribute" || actionReview.action === "payout") && (
+                <div className="flex gap-2">
+                  <dt className="font-medium w-24 shrink-0">Round</dt>
+                  <dd>{actionReview.roundIndex}</dd>
+                </div>
+              )}
+              {(actionReview.action === "join" || actionReview.action === "contribute") && (
+                <div className="flex gap-2">
+                  <dt className="font-medium w-24 shrink-0">
+                    {actionReview.action === "join" ? "Collateral" : "Contribution"}
+                  </dt>
+                  <dd>{formatUsdc(actionReview.roundAmount)} USDC</dd>
+                </div>
+              )}
+              {actionReview.action === "payout" && (
+                <>
+                  <div className="flex gap-2">
+                    <dt className="font-medium w-24 shrink-0">Pot</dt>
+                    <dd>{formatUsdc(actionReview.payoutAmount)} USDC</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="font-medium w-24 shrink-0">Recipient</dt>
+                    <dd className="font-mono text-xs break-all">
+                      {actionReview.recipientAddress ?? "Scheduled recipient not available"}
+                    </dd>
+                  </div>
+                </>
+              )}
+              {actionReview.action === "close" && (
+                <>
+                  <div className="flex gap-2">
+                    <dt className="font-medium w-24 shrink-0">Circle status</dt>
+                    <dd>{data.circle.status}</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="font-medium w-24 shrink-0">Members</dt>
+                    <dd>{data.members.length}</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="font-medium w-24 shrink-0">Est. return</dt>
+                    <dd>{formatUsdc(actionReview.remainingCollateral)} USDC</dd>
+                  </div>
+                </>
+              )}
+              <div className="flex gap-2">
+                <dt className="font-medium w-24 shrink-0">Network</dt>
+                <dd>{ACTIVE_NETWORK}</dd>
+              </div>
+            </dl>
+            <p className="text-xs text-blue-800">
+              {actionReview.action === "join"
+                ? "Joining transfers this collateral from your wallet to the circle contract and records your place in the rotation."
+                : actionReview.action === "contribute"
+                ? "This submits your round contribution to the circle contract to be pooled with other members."
+                : actionReview.action === "payout"
+                ? `If confirmed on-chain, this transfers the round pot to the scheduled recipient${actionReview.recipientAddress ? ` ${actionReview.recipientAddress}` : ""}.`
+                : "Closing settles the circle-wide collateral: each member's remaining balance is returned to that member, and the circle cannot be closed again."}
+            </p>
+            {actionReview.action === "close" && (
+              <p className="text-xs text-blue-700">
+                Estimated return is based on currently indexed collateral balances.
+              </p>
+            )}
+            <p className="text-xs text-blue-700">
+              Continuing runs the existing transaction checks before requesting wallet approval; it does not guarantee on-chain confirmation.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={dismissActionReview}
+                className="px-3 py-2 text-sm rounded-lg border border-blue-400 text-blue-800 hover:bg-blue-100 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmActionReview}
+                disabled={loading !== null || !actionsEnabled}
+                className="px-3 py-2 text-sm rounded-lg bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                Continue to wallet
+              </button>
+            </div>
+          </div>
+        )}
+
         {defaultConfirm && (
           <div
 <<<<<<< HEAD
@@ -2682,6 +2904,10 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
                 <dt className="font-medium w-16 shrink-0">Round</dt>
                 <dd>{defaultConfirm.roundIndex}</dd>
               </div>
+              <div className="flex gap-2">
+                <dt className="font-medium w-16 shrink-0">Network</dt>
+                <dd>{ACTIVE_NETWORK}</dd>
+              </div>
 <<<<<<< HEAD
               {(() => {
                 const preview = previewDefaultPenalty(
@@ -2717,8 +2943,8 @@ export function CircleDetailClient({ circleAddress, circleData }: Props) {
             <p className="text-xs text-amber-700">
 <<<<<<< HEAD
               The contract deducts {PENALTY_RULE_TEXT} The forfeited amount stays
-              in the circle contract. This action is irreversible once confirmed
-              on-chain. Cancel if you
+              in the circle contract. If confirmed on {ACTIVE_NETWORK}, this
+              action is irreversible. Cancel if you
 =======
               A penalty will be deducted from this member&apos;s locked collateral.
               This action is irreversible once confirmed on-chain. Cancel if you
