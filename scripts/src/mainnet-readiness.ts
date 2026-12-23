@@ -77,7 +77,11 @@ export function evaluateMainnetContext(options: ReadinessOptions): ReadinessResu
   addCheck(checks, "admin-custody-context", adminKeyValid && !!options.env.ADMIN_IDENTITY);
 
   const manifestPath = path.join(root, "scripts", "deployed-manifest.json");
-  const manifestResult = validateManifest(manifestPath, "mainnet");
+  const manifestResult = validateManifest(
+    manifestPath,
+    "mainnet",
+    path.join(root, "contracts", "target", "wasm32-unknown-unknown", "release"),
+  );
   const manifest = manifestResult.manifest;
   let expected: {
     toolchain?: string;

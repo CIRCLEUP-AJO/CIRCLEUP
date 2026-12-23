@@ -49,6 +49,7 @@ function makeManifestInput(overrides: Partial<ManifestInput> = {}): ManifestInpu
     deployerPublicKey: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
     rustToolchain: "1.81.0",
     sorobanSdkVersion: "21.7.7",
+    gitCommit: "1".repeat(40),
     reputation: {
       contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       wasmHash: fakeHash("reputation"),

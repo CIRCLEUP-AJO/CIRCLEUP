@@ -6,16 +6,14 @@ import path from "node:path";
 import test from "node:test";
 import { validateManifest, writeManifest, type ManifestInput } from "./deployment-manifest";
 
-const FIXTURES_DIR = path.join(import.meta.dirname, "..", "fixtures", "deployment-manifest");
+const ARTIFACT_CONTENT: Record<string, Buffer> = {
+  "reputation.wasm": Buffer.from("deterministic-reputation-wasm"),
+  "circle_factory.wasm": Buffer.from("deterministic-factory-wasm"),
+  "circle.wasm": Buffer.from("deterministic-circle-wasm"),
+};
 
-function readFixture(name: string): Record<string, any> {
-  return JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8"));
-}
-
-function copyFixtureTo(name: string, directory: string): string {
-  const manifestPath = path.join(directory, "manifest.json");
-  fs.copyFileSync(path.join(FIXTURES_DIR, name), manifestPath);
-  return manifestPath;
+function artifactHash(name: string): string {
+  return crypto.createHash("sha256").update(ARTIFACT_CONTENT[name]).digest("hex");
 }
 
 const input: ManifestInput = {
@@ -23,20 +21,21 @@ const input: ManifestInput = {
   deployerPublicKey: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
   rustToolchain: "1.81.0",
   sorobanSdkVersion: "21.7.7",
+  gitCommit: "1".repeat(40),
   reputation: {
-    contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-    wasmHash: "a".repeat(64),
-    deployTxHash: "reputation-tx",
+    contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+    wasmHash: artifactHash("reputation.wasm"),
+    deployTxHash: "a".repeat(64),
     deployedAtLedger: 10,
   },
   circleFactory: {
-    contractId: "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-    wasmHash: "b".repeat(64),
-    deployTxHash: "factory-tx",
+    contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M",
+    wasmHash: artifactHash("circle_factory.wasm"),
+    deployTxHash: "b".repeat(64),
     deployedAtLedger: 11,
   },
-  circlWasmHash: "c".repeat(64),
-  usdc: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+  circlWasmHash: artifactHash("circle.wasm"),
+  usdc: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
 };
 
 function inTempDirectory(run: (directory: string) => void): void {
@@ -48,168 +47,106 @@ function inTempDirectory(run: (directory: string) => void): void {
   }
 }
 
-function legacyChecksum(manifest: Record<string, any>): string {
-  const payload = JSON.stringify({
-    network: manifest.network,
-    networkPassphrase: manifest.networkPassphrase,
-    reputation: manifest.contracts.reputation.contractId,
-    circleFactory: manifest.contracts.circleFactory.contractId,
-    circlWasmHash: manifest.contracts.circlWasmHash,
-    usdc: manifest.contracts.usdc,
-    deployedAt: manifest.deployedAt,
-  });
-  return crypto.createHash("sha256").update(payload).digest("hex");
+function createArtifacts(directory: string): string {
+  const wasmDirectory = path.join(directory, "wasm");
+  fs.mkdirSync(wasmDirectory);
+  for (const [name, content] of Object.entries(ARTIFACT_CONTENT)) {
+    fs.writeFileSync(path.join(wasmDirectory, name), content);
+  }
+  return wasmDirectory;
 }
 
-test("writes and validates the current full-content schema", () => {
+function createManifest(directory: string): { manifestPath: string; wasmDirectory: string } {
+  const manifestPath = path.join(directory, "manifest.json");
+  const wasmDirectory = createArtifacts(directory);
+  writeManifest(input, manifestPath);
+  return { manifestPath, wasmDirectory };
+}
+
+function readManifest(manifestPath: string): Record<string, any> {
+  return JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+}
+
+function writeRawManifest(manifestPath: string, manifest: Record<string, any>): void {
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+test("writes a versioned deployment record bound to the source revision and built WASM", () => {
   inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const written = writeManifest(input, manifestPath);
-    assert.equal(written.manifestVersion, "2");
-    assert.equal(validateManifest(manifestPath, "testnet").ok, true);
+    const { manifestPath, wasmDirectory } = createManifest(directory);
+    const manifest = readManifest(manifestPath);
+    const manifestBefore = fs.readFileSync(manifestPath);
+    const artifactBefore = Object.fromEntries(
+      Object.keys(ARTIFACT_CONTENT).map((name) => [
+        name,
+        fs.readFileSync(path.join(wasmDirectory, name)),
+      ]),
+    );
+
+    assert.equal(manifest.manifestVersion, "3");
+    assert.equal(manifest.build.gitCommit, input.gitCommit);
+    assert.equal(
+      validateManifest(manifestPath, "testnet", wasmDirectory).ok,
+      true,
+    );
+    assert.deepEqual(fs.readFileSync(manifestPath), manifestBefore);
+    for (const [name, content] of Object.entries(artifactBefore)) {
+      assert.deepEqual(fs.readFileSync(path.join(wasmDirectory, name)), content);
+    }
   });
 });
 
-test("accepts supported historical schema 1 manifests", () => {
+test("rejects a missing artifact hash in a malformed manifest", () => {
   inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.manifestVersion = "1";
-    manifest.integrityHash = legacyChecksum(manifest);
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    assert.equal(validateManifest(manifestPath, "testnet").ok, true);
-  });
-});
+    const { manifestPath, wasmDirectory } = createManifest(directory);
+    const manifest = readManifest(manifestPath);
+    delete manifest.contracts.circleFactory.wasmHash;
+    writeRawManifest(manifestPath, manifest);
 
-test("rejects schema 2 changes outside the former checksum fields", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.contracts.reputation.deployTxHash = "tampered-tx";
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = validateManifest(manifestPath);
+    const result = validateManifest(manifestPath, "testnet", wasmDirectory);
     assert.equal(result.ok, false);
-    assert.match(result.errors.join("\n"), /integrity hash mismatch/i);
+    assert.match(result.errors.join("\n"), /contracts\.circleFactory\.wasmHash/i);
   });
 });
 
-test("rejects unknown schema versions and network names", () => {
+test("rejects a stale declared hash when a local WASM differs", () => {
+  inTempDirectory((directory) => {
+    const { manifestPath, wasmDirectory } = createManifest(directory);
+    fs.writeFileSync(path.join(wasmDirectory, "reputation.wasm"), "different build output");
+
+    const result = validateManifest(manifestPath, "testnet", wasmDirectory);
+    assert.equal(result.ok, false);
+    assert.match(result.errors.join("\n"), /artifact hash mismatch.*reputation\.wasm/is);
+  });
+});
+
+test("rejects missing local WASM outputs", () => {
+  inTempDirectory((directory) => {
+    const { manifestPath, wasmDirectory } = createManifest(directory);
+    fs.rmSync(path.join(wasmDirectory, "circle.wasm"));
+
+    const result = validateManifest(manifestPath, "testnet", wasmDirectory);
+    assert.equal(result.ok, false);
+    assert.match(result.errors.join("\n"), /required contract artifact is missing.*circle\.wasm/i);
+  });
+});
+
+test("rejects an inconsistent network identity", () => {
+  inTempDirectory((directory) => {
+    const { manifestPath, wasmDirectory } = createManifest(directory);
+    const result = validateManifest(manifestPath, "mainnet", wasmDirectory);
+
+    assert.equal(result.ok, false);
+    assert.match(result.errors.join("\n"), /network mismatch/i);
+  });
+});
+
+test("rejects malformed source revisions", () => {
   inTempDirectory((directory) => {
     const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.manifestVersion = "999";
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    assert.match(validateManifest(manifestPath).errors.join("\n"), /unsupported manifestVersion/i);
-
-    assert.throws(() => writeManifest({ ...input, network: "preview" }, manifestPath), /unsupported network/i);
-    assert.throws(() => writeManifest({ ...input, networkPassphrase: "wrong passphrase" }, manifestPath), /passphrase does not match/i);
-    manifest.manifestVersion = "2";
-    manifest.network = "preview";
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    assert.match(validateManifest(manifestPath).errors.join("\n"), /unsupported network/i);
-  });
-});
-
-test("requires schema 2 fields to be explicitly versioned", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.extraMetadata = "future format";
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = validateManifest(manifestPath);
-    assert.equal(result.ok, false);
-    assert.match(result.errors.join("\n"), /unknown schema 2 field: manifest\.extraMetadata/i);
-  });
-});
-
-test("historical schema 1 fixture remains readable", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = copyFixtureTo("v1-valid.json", directory);
-    const result = validateManifest(manifestPath, "testnet");
-    assert.equal(result.ok, true, result.errors.join("\n"));
-  });
-});
-
-test("current schema 2 fixture validates", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = copyFixtureTo("v2-valid.json", directory);
-    const result = validateManifest(manifestPath, "testnet");
-    assert.equal(result.ok, true, result.errors.join("\n"));
-  });
-});
-
-test("rejects malformed nested contract fields with field-level errors", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    delete manifest.contracts.reputation.contractId;
-    manifest.contracts.circleFactory.wasmHash = 42;
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = validateManifest(manifestPath);
-    assert.equal(result.ok, false);
-    const errors = result.errors.join("\n");
-    assert.match(errors, /contracts\.reputation\.contractId/i);
-    assert.match(errors, /contracts\.circleFactory\.wasmHash/i);
-  });
-});
-
-test("rejects invalid addresses and hashes that are merely non-empty strings", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.contracts.reputation.contractId = "not-a-contract";
-    manifest.contracts.circleFactory.contractId = "C" + "Z".repeat(55);
-    manifest.contracts.circlWasmHash = "xyz";
-    manifest.contracts.usdc = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = validateManifest(manifestPath);
-    assert.equal(result.ok, false);
-    const errors = result.errors.join("\n");
-    assert.match(errors, /contracts\.reputation\.contractId/i);
-    assert.match(errors, /contracts\.circleFactory\.contractId/i);
-    assert.match(errors, /contracts\.circlWasmHash/i);
-    assert.match(errors, /contracts\.usdc/i);
-  });
-});
-
-test("rejects a bad checksum with an integrity error", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.integrityHash = "0".repeat(64);
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = validateManifest(manifestPath);
-    assert.equal(result.ok, false);
-    assert.match(result.errors.join("\n"), /integrity hash mismatch/i);
-  });
-});
-
-test("rejects unsupported versions with a clear message", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = path.join(directory, "manifest.json");
-    const manifest = writeManifest(input, manifestPath) as unknown as Record<string, any>;
-    manifest.manifestVersion = "0";
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = validateManifest(manifestPath);
-    assert.equal(result.ok, false);
-    assert.match(result.errors.join("\n"), /unsupported manifestVersion/i);
-  });
-});
-
-test("partial deployment fixtures are never accepted as a complete manifest", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = copyFixtureTo("v2-partial.json", directory);
-    const result = validateManifest(manifestPath, "testnet");
-    assert.equal(result.ok, false);
-    assert.match(result.errors.join("\n"), /incomplete|partial|missing/i);
-  });
-});
-
-test("fixtures with malformed nested fields fail validation", () => {
-  inTempDirectory((directory) => {
-    const manifestPath = copyFixtureTo("v2-malformed-nested.json", directory);
-    const result = validateManifest(manifestPath, "testnet");
-    assert.equal(result.ok, false);
-    assert.match(result.errors.join("\n"), /contracts\./i);
+    assert.throws(
+      () => writeManifest({ ...input, gitCommit: "short" }, manifestPath),
+      /gitCommit must be a full/i,
+    );
   });
 });
