@@ -459,16 +459,12 @@ function readSorobanSdkVersion(): string {
   return m ? m[1] : "unknown";
 }
 
-/** Get the current git commit SHA, or undefined if not in a git repo. */
-function gitCommit(): string | undefined {
-  try {
-    return execSync("git rev-parse --short HEAD", {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
-  } catch {
-    return undefined;
-  }
+/** Get the full git commit SHA that identifies this deployment source. */
+function gitCommit(): string {
+  return execSync("git rev-parse HEAD", {
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+  }).trim();
 }
 
 // ── Preflight checks (#397) ───────────────────────────────────────────────────
