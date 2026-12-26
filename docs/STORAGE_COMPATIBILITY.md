@@ -151,7 +151,9 @@ is **required** before merge when a change:
   mandatory.
 
 Adding a new key with a safe absent-default does **not** need a migration
-plan. It still needs a new fixture showing the old layout reads correctly.
+plan. Adding a required field to a stored struct **does**: older values cannot be
+decoded. See the [stability classes and review record](./UPGRADE_COMPATIBILITY.md#stability-classes)
+for the full decision process. An additive key still needs a new fixture showing the old layout reads correctly.
 
 ## Updating fixtures and release reporting
 
