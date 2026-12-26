@@ -55,6 +55,7 @@ payout.
 | Contract | `contracts/circle/tests/member_order_tests.rs`: input order preserved in config and the `initialized` event; 2-member descending-address full cycle with reversed join order; join order independent of rotation (5 members); **256-member** non-sorted full cycle that asserts every recipient and that each member is paid exactly once |
 | Indexer | `eventSchemas.test.ts`: `payout_order` taken from event position, no sorting |
 | SDK | `sdk/src/__tests__/penaltyAndRotation.test.ts`: schedule order, 256-slot permutation, duplicates rejected |
+| Contract, SDK, indexer | Round progression (#1033): `contracts/circle/tests/round_progression_tests.rs`, `sdk/src/__tests__/roundProgression.test.ts` and `indexer/src/roundProgression.test.ts` share the XDR trace `contracts/fixtures/lifecycle/round-progression.json` |
 | App | `app/src/lib/penaltyAndCreateArgs.test.ts`: exact 4-argument encoding, non-sorted members (creator included) preserved |
 
 The 256-member contract test makes real `join` and `payout` calls, but
