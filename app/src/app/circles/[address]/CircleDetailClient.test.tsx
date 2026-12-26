@@ -937,10 +937,32 @@ describe("Duplicate submission guard", () => {
 
     fireEvent.click(btn);
 
+    const review = screen.getByRole("alertdialog", { name: /review your contribution/i });
+    expect(review.textContent).toContain(MEMBER_A);
+    expect(review.textContent).toMatch(/Round\s*0/);
+    expect(review.textContent).toContain("1.00 USDC");
+    fireEvent.click(screen.getByRole("button", { name: /continue to wallet/i }));
+
     // The button disables while the action is in flight, so a real browser
     // cannot fire a second click on it (no duplicate transaction).
     expect(btn).toBeDisabled();
     expect(stellarMock.invokeContract).toHaveBeenCalledTimes(1);
+  });
+
+  test("canceling a contribution review never invokes the contract", async () => {
+    render(<CircleDetailClient circleAddress={CONTRACT} circleData={makeReadyData()} />);
+
+    const btn = await screen.findByRole("button", { name: /contribute round/i });
+    fireEvent.click(btn);
+
+    const review = screen.getByRole("alertdialog", { name: /review your contribution/i });
+    expect(review.textContent).toContain(MEMBER_A);
+    expect(review.textContent).toMatch(/Round\s*0/);
+    expect(review.textContent).toContain("1.00 USDC");
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    expect(screen.queryByRole("alertdialog", { name: /review your contribution/i })).toBeNull();
+    expect(stellarMock.invokeContract).not.toHaveBeenCalled();
   });
 });
 <<<<<<< HEAD
