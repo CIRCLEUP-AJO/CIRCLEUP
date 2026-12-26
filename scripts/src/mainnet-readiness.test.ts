@@ -91,19 +91,20 @@ test("complete mainnet context passes with matching manifest and release artifac
       deployerPublicKey: admin,
       rustToolchain: "1.81.0",
       sorobanSdkVersion: "21.7.7",
+      gitCommit: "2".repeat(40),
       reputation: {
         contractId: reputation,
-        wasmHash: "d".repeat(64),
-        deployTxHash: "reputation-tx",
+        wasmHash: artifactHashes["reputation.wasm"],
+        deployTxHash: "d".repeat(64),
         deployedAtLedger: 10,
       },
       circleFactory: {
         contractId: circleFactory,
-        wasmHash: "e".repeat(64),
-        deployTxHash: "factory-tx",
+        wasmHash: artifactHashes["circle_factory.wasm"],
+        deployTxHash: "e".repeat(64),
         deployedAtLedger: 11,
       },
-      circlWasmHash: "f".repeat(64),
+      circlWasmHash: artifactHashes["circle.wasm"],
       usdc: MAINNET_USDC,
     }, path.join(root, "scripts", "deployed-manifest.json"));
 

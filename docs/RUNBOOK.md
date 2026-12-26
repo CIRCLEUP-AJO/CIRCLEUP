@@ -799,6 +799,35 @@ The deploy script (`scripts/src/deploy.ts`) handles:
 3. Deploying the factory with the reputation address and circle WASM hash.
 4. Transferring admin of the reputation contract to the factory address.
 
+### Deployment Manifest Provenance and Validation
+
+After a successful deployment, the script writes
+`scripts/deployed-manifest.json`. The versioned manifest records the network
+name and passphrase fingerprint, full source Git commit, public contract IDs,
+deployment transaction hashes, and SHA-256 digests for `reputation.wasm`,
+`circle_factory.wasm`, and `circle.wasm`. Before deploying, build the release
+artifacts from the intended source revision:
+
+```bash
+cargo build --release --target wasm32-unknown-unknown --manifest-path contracts/Cargo.toml
+npm run validate-manifest --workspace=scripts -- scripts/deployed-manifest.json testnet
+```
+
+Manifest validation is read-only. It rejects missing local WASM files and any
+digest that differs from the manifest, and checks that the manifest's network
+identity matches the requested network. Run it from the same checkout/build
+whose artifacts are being verified; a manifest for another build will fail
+even if its JSON and integrity checksum are valid.
+
+Keep the manifest with the release/deployment record alongside its source
+revision and archived build artifacts, so operators can later identify the
+exact release. Preserve the generated manifest as evidence rather than editing
+its hashes by hand. The manifest records only the deployer's public key, not
+credentials; never add secret keys, seed phrases, signing credentials, RPC
+credentials, or environment-file contents. Keep credentials in the wallet/secret store
+described above. Although validation does not print deployer credentials,
+review and redact operational logs before sharing them.
+
 <<<<<<< HEAD
 ### Mainnet Release Readiness
 
