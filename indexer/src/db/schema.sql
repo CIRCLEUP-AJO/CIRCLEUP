@@ -105,18 +105,13 @@ CREATE TABLE IF NOT EXISTS reputation (
 );
 
 CREATE TABLE IF NOT EXISTS ingested_events (
-<<<<<<< HEAD
     deployment_key  TEXT NOT NULL,
     event_key       TEXT NOT NULL,
-=======
-    event_key       TEXT PRIMARY KEY,
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     contract_id     TEXT,
     ledger          BIGINT NOT NULL,
     tx_hash         TEXT,
     event_type      TEXT,
     event_index     INTEGER,
-<<<<<<< HEAD
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (deployment_key, event_key)
 );
@@ -128,17 +123,6 @@ CREATE TABLE IF NOT EXISTS ingested_events (
 -- from distinct deployments can never collide or be merged.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ingested_events_identity
     ON ingested_events(deployment_key, ledger, tx_hash, event_index)
-=======
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- Issue 28: Canonical event identity constraint for at-least-once idempotency.
--- The unique index on (ledger, tx_hash, event_index) makes duplicate delivery
--- a silent no-op via ON CONFLICT DO NOTHING, removing the need for application-
--- layer dedup checks.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_ingested_events_identity
-    ON ingested_events(ledger, tx_hash, event_index)
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     WHERE event_index IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS indexer_state (
@@ -157,31 +141,20 @@ ON CONFLICT (id) DO NOTHING;
 -- Per-ledger checkpoint written atomically with each ledger's event batch.
 -- Enables crash recovery at ledger boundaries and gap/stall visibility.
 CREATE TABLE IF NOT EXISTS ledger_checkpoints (
-<<<<<<< HEAD
     deployment_key  TEXT NOT NULL,
     ledger          BIGINT NOT NULL,
     events_count    INTEGER NOT NULL DEFAULT 0,
     failed_count    INTEGER NOT NULL DEFAULT 0,
     processed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (deployment_key, ledger)
-=======
-    ledger          BIGINT PRIMARY KEY,
-    events_count    INTEGER NOT NULL DEFAULT 0,
-    failed_count    INTEGER NOT NULL DEFAULT 0,
-    processed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 );
 
 -- Durable, payload-free evidence for events skipped because their handler
 -- failed. Same DDL as migrations/006_event_failures.sql (see there for the
 -- column semantics) so fresh installs and live upgrades both get it.
 CREATE TABLE IF NOT EXISTS event_failures (
-<<<<<<< HEAD
     deployment_key    TEXT NOT NULL,
     event_id          TEXT NOT NULL,
-=======
-    event_id          TEXT PRIMARY KEY,
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     ledger            BIGINT NOT NULL,
     tx_hash           TEXT,
     contract_id       TEXT,
@@ -194,18 +167,11 @@ CREATE TABLE IF NOT EXISTS event_failures (
     last_failed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     resolved_at       TIMESTAMPTZ,
     acknowledged_at   TIMESTAMPTZ,
-<<<<<<< HEAD
     acknowledged_note TEXT,
     PRIMARY KEY (deployment_key, event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_event_failures_ledger ON event_failures(deployment_key, ledger);
 CREATE INDEX IF NOT EXISTS idx_event_failures_open ON event_failures(deployment_key, ledger)
-=======
-    acknowledged_note TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_event_failures_ledger ON event_failures(ledger);
-CREATE INDEX IF NOT EXISTS idx_event_failures_open ON event_failures(ledger)
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
     WHERE resolved_at IS NULL AND acknowledged_at IS NULL;
 
 -- Tracks which files under src/db/migrations/ have been applied, so
@@ -219,7 +185,6 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 
 -- Indexes
-<<<<<<< HEAD
 CREATE INDEX IF NOT EXISTS idx_circle_members_address ON circle_members(deployment_key, member_address);
 CREATE INDEX IF NOT EXISTS idx_circle_members_join_order ON circle_members(deployment_key, circle_address, join_order) WHERE join_order IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_contributions_member ON contributions(deployment_key, member_address);
@@ -230,18 +195,6 @@ CREATE INDEX IF NOT EXISTS idx_defaults_member ON defaults(deployment_key, membe
 -- query (GET /indexer/state in api.ts).
 CREATE INDEX IF NOT EXISTS idx_ingested_events_event_type ON ingested_events(deployment_key, event_type);
 CREATE INDEX IF NOT EXISTS idx_ledger_checkpoints_ledger ON ledger_checkpoints(deployment_key, ledger DESC);
-=======
-CREATE INDEX IF NOT EXISTS idx_circle_members_address ON circle_members(member_address);
-CREATE INDEX IF NOT EXISTS idx_circle_members_join_order ON circle_members(circle_address, join_order) WHERE join_order IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_contributions_member ON contributions(member_address);
-CREATE INDEX IF NOT EXISTS idx_payouts_recipient ON payouts(recipient);
-CREATE INDEX IF NOT EXISTS idx_defaults_member ON defaults(member_address);
-
--- Supports the GROUP BY event_type aggregate used by the indexer state audit
--- query (GET /indexer/state in api.ts).
-CREATE INDEX IF NOT EXISTS idx_ingested_events_event_type ON ingested_events(event_type);
-CREATE INDEX IF NOT EXISTS idx_ledger_checkpoints_ledger ON ledger_checkpoints(ledger DESC);
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
 
 -- circles.created_ledger: GET /circles orders the full circle list by this
 -- column (see api.ts). circle_members(circle_address, payout_order) and
@@ -251,14 +204,7 @@ CREATE INDEX IF NOT EXISTS idx_ledger_checkpoints_ledger ON ledger_checkpoints(l
 -- already covers equality on circle_address alone, but not the ORDER BY, so
 -- payout_order is added as a second column here to avoid a sort step.
 -- See src/db/explain.ts to re-verify these plans (`npm run explain --workspace=indexer`).
-<<<<<<< HEAD
 CREATE INDEX IF NOT EXISTS idx_circles_created_ledger ON circles(deployment_key, created_ledger DESC);
 CREATE INDEX IF NOT EXISTS idx_circle_members_circle_address ON circle_members(deployment_key, circle_address, payout_order);
 CREATE INDEX IF NOT EXISTS idx_contributions_circle_round ON contributions(deployment_key, circle_address, round_index, created_at);
 CREATE INDEX IF NOT EXISTS idx_defaults_circle_address ON defaults(deployment_key, circle_address, round_index);
-=======
-CREATE INDEX IF NOT EXISTS idx_circles_created_ledger ON circles(created_ledger DESC);
-CREATE INDEX IF NOT EXISTS idx_circle_members_circle_address ON circle_members(circle_address, payout_order);
-CREATE INDEX IF NOT EXISTS idx_contributions_circle_round ON contributions(circle_address, round_index, created_at);
-CREATE INDEX IF NOT EXISTS idx_defaults_circle_address ON defaults(circle_address, round_index);
->>>>>>> 8656d251e2c0c919f4390658b5586de751a526c7
